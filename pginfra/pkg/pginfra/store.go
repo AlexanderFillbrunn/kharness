@@ -1,7 +1,7 @@
-// Package postgresinfra is the Postgres-backed event log: the durable,
+// Package pginfra is the Postgres-backed event log: the durable,
 // queryable source of truth. Redis keeps the ephemeral coordination (work
 // queue, leases, cancellation hub) in redisinfra; this module owns the log.
-package postgresinfra
+package pginfra
 
 import (
 	"context"

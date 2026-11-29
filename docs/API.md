@@ -3,7 +3,7 @@
 The `api` module serves the harness over HTTP: agent definitions, sessions,
 and conversations. It never runs the agent loop — a posted message is persisted
 to the log and enqueued, and a worker (the `agent` module, e.g. via devchat or
-its own cmd) picks it up. The Postgres event log (postgresinfra) is the source
+its own cmd) picks it up. The Postgres event log (pginfra) is the source
 of truth; Redis keeps the work queue, leases and cancellation hub.
 
 Run it: `api/cmd/api` with `DATABASE_URL` (Postgres), `REDIS_URL` (queue and

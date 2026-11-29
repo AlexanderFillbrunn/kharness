@@ -1,4 +1,4 @@
-package postgresinfra
+package pginfra
 
 import (
 	"context"

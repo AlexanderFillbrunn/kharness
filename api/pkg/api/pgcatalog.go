@@ -13,7 +13,7 @@ import (
 var catalogSQL embed.FS
 
 // PGCatalog is the Catalog on Postgres: agents and sessions tables in the same
-// database as the event log (which postgresinfra owns).
+// database as the event log (which pginfra owns).
 type PGCatalog struct {
 	db *sql.DB
 }

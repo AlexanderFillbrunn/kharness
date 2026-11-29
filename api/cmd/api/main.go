@@ -1,6 +1,6 @@
 // Command api serves the REST + SSE API of the harness: agents, sessions,
 // messages, the log, and the token stream. The event log lives in Postgres
-// (postgresinfra); the work queue, leases and cancellation hub stay in Redis
+// (pginfra); the work queue, leases and cancellation hub stay in Redis
 // (redisinfra); streamed tokens move over Redis Pub/Sub.
 //
 // Environment:
@@ -21,7 +21,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"fillbrunn.ai/kube-agent/api/pkg/api"
-	"fillbrunn.ai/kube-agent/postgresinfra/pkg/postgresinfra"
+	"fillbrunn.ai/kube-agent/pginfra/pkg/pginfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/redisinfra/pkg/redisinfra"
 )
@@ -56,7 +56,7 @@ func main() {
 		os.Exit(1)
 	}
 	if dsn != "" {
-		store, err := postgresinfra.New(ctx, dsn)
+		store, err := pginfra.New(ctx, dsn)
 		if err != nil {
 			logger.Error("open postgres", "error", err)
 			os.Exit(1)

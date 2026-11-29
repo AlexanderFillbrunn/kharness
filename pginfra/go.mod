@@ -1,4 +1,4 @@
-module fillbrunn.ai/kube-agent/postgresinfra
+module fillbrunn.ai/kube-agent/pginfra
 
 go 1.27.1
 

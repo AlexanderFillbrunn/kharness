@@ -5,7 +5,7 @@ use (
 	./api
 	./devchat
 	./ingress
-	./postgresinfra
+	./pginfra
 	./proto
 	./redisinfra
 )

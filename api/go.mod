@@ -5,12 +5,12 @@ go 1.27.1
 replace fillbrunn.ai/kube-agent/proto => ../proto
 
 replace (
-	fillbrunn.ai/kube-agent/postgresinfra => ../postgresinfra
+	fillbrunn.ai/kube-agent/pginfra => ../pginfra
 	fillbrunn.ai/kube-agent/redisinfra => ../redisinfra
 )
 
 require (
-	fillbrunn.ai/kube-agent/postgresinfra v0.0.0
+	fillbrunn.ai/kube-agent/pginfra v0.0.0
 	fillbrunn.ai/kube-agent/proto v0.0.0
 	fillbrunn.ai/kube-agent/redisinfra v0.0.0
 	github.com/redis/go-redis/v9 v9.23.0

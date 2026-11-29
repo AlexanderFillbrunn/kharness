@@ -11,7 +11,7 @@ import (
 
 // MemStore is an in-memory EventPersistor and EventSource. The log lives in
 // one process, so it serves tests and single-process tools, never a service:
-// use postgresinfra (or redisinfra) where the log is shared.
+// use pginfra (or redisinfra) where the log is shared.
 type MemStore struct {
 	mu        sync.Mutex
 	logs      map[string][]*events.Event
