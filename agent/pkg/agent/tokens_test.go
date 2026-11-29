@@ -83,8 +83,8 @@ func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	if len(streamed) != 3 {
-		t.Fatalf("streamed %d tokens, want the three the model wrote", len(streamed))
+	if len(streamed) != 4 {
+		t.Fatalf("streamed %d tokens, want the three the model wrote plus the end mark", len(streamed))
 	}
 
 	var recorded string
@@ -107,6 +107,13 @@ func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 	}
 	if text != "two are pending" {
 		t.Errorf("streamed %q, want the reply as it was written", text)
+	}
+
+	// The reply ends with an empty token naming the same message, one seq
+	// past the last streamed piece: the end-of-message mark.
+	end := streamed[len(streamed)-1]
+	if end.Content != "" || end.MessageID != recorded || end.Seq != 3 {
+		t.Errorf("end mark = %+v, want an empty token naming message %q with seq 3", end, recorded)
 	}
 }
 
@@ -175,8 +182,8 @@ func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 		t.Fatalf("Work: %v", err)
 	}
 
-	if len(collected.tokens) != 2 {
-		t.Fatalf("collected %d tokens, want the two the model wrote", len(collected.tokens))
+	if len(collected.tokens) != 3 {
+		t.Fatalf("collected %d tokens, want the two the model wrote plus the end mark", len(collected.tokens))
 	}
 	for _, tok := range collected.tokens {
 		if tok.SessionID != testSessionID || tok.ArcID != resultArc {
@@ -185,6 +192,10 @@ func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 		if tok.MessageID == "" {
 			t.Errorf("token %q names no message", tok.Content)
 		}
+	}
+	end := collected.tokens[len(collected.tokens)-1]
+	if end.Content != "" || end.Seq != 2 {
+		t.Errorf("end mark = %+v, want an empty token with seq one past the last piece (1)", end)
 	}
 }
 

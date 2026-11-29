@@ -174,10 +174,11 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 	}
 	state.logger.DebugContext(ctx, "calling model",
 		"message", messageID, "estimated_tokens", req.EstimatedTokens, "tools", len(tools))
+	sink, endMessage := state.tokenStream(messageID)
 	response, err := a.llm.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
 		Tools:        toolList(tools),
-	}, state.tokenSink(messageID))
+	}, sink)
 	// A rejection the provider recognises as over budget is recovered, not
 	// recorded as a failure: the non-fatal Error, the request and the
 	// suspension say what happened. A partial reply that came with it — a
@@ -189,6 +190,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 			if rerr := a.recordResponse(ctx, response, messageID, state); rerr != nil {
 				return rerr
 			}
+			endMessage()
 		}
 		return a.recoverOverflow(ctx, state, overflow.Error())
 	}
@@ -202,6 +204,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 	if err := a.recordResponse(ctx, response, messageID, state); err != nil {
 		return err
 	}
+	endMessage()
 	return nil
 }
 
@@ -218,19 +221,31 @@ func usageAttrs(usage *TokenUsage) slog.Attr {
 	)
 }
 
-// tokenSink labels the model's text with the message that will record it. A
-// run nobody is watching discards it, and the watcher's error is dropped
-// rather than returned: a screen cannot fail a run.
+// tokenStream wraps the run's token sink for one reply: every token is
+// labelled with the message that will record it, and the returned end
+// function emits an empty token as the end-of-message mark, so a watcher
+// sees message boundaries without new event types. The ASSISTANT_MESSAGE
+// event remains the authoritative record of the reply.
 //
-// The provider is handed a plain common.Sink[string], so no LLM implementation learns
-// what an arc or a message is.
-func (s *agentState) tokenSink(messageID string) common.Sink[RawToken] {
-	return common.SinkFromFunc(func(tok RawToken) error {
+// A run nobody is watching discards everything, and the watcher's error is
+// dropped rather than returned: a screen cannot fail a run.
+//
+// The provider is handed a plain common.Sink[RawToken], so no LLM
+// implementation learns what an arc or a message is.
+func (s *agentState) tokenStream(messageID string) (common.Sink[RawToken], func()) {
+	last := 0
+	sink := common.SinkFromFunc(func(tok RawToken) error {
 		if s.tokens != nil {
+			last = tok.Seq
 			_ = s.tokens.Consume(Token{MessageID: messageID, Content: tok.Content, Seq: tok.Seq})
 		}
 		return nil
 	})
+	return sink, func() {
+		if s.tokens != nil {
+			_ = s.tokens.Consume(Token{MessageID: messageID, Seq: last + 1})
+		}
+	}
 }
 
 // recordResponse writes a reply to the log: the message and one event per call

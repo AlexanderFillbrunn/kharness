@@ -16,8 +16,15 @@ import (
 
 type Token struct {
 	MessageID string
-	Content   string
-	Seq       int
+
+	// Content is one piece of the reply. An empty Content is the
+	// end-of-message mark: the reply finished streaming, and the
+	// ASSISTANT_MESSAGE event records the full text.
+	Content string
+
+	// Seq orders the tokens of one message; the end mark carries one past
+	// the last streamed token.
+	Seq int
 }
 
 type Agent struct {
