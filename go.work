@@ -2,8 +2,10 @@ go 1.27.1
 
 use (
 	./agent
+	./api
 	./devchat
 	./ingress
+	./postgresinfra
 	./proto
 	./redisinfra
 )
