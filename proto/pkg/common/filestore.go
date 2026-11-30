@@ -1,20 +1,18 @@
-// Package filestore keeps an event log in a single file, so the agent can be
-// exercised end to end without standing anything up.
+// This file holds FileStore: an event log kept in a single JSONL file, so a
+// single-process tool (a CLI) or a test can run the agent end to end without
+// standing anything up. It lives next to MemStore for the same reason.
 //
-// It is a development and test store, living in the devchat module so that
-// the framework cannot reach it. It holds the whole log in memory on every
-// read, scans the file for every query, never compacts, and assumes it is the
-// only writer.
+// It is a single-process store: it holds the whole log in memory on every
+// read, scans the file for every query, and assumes it is the only writer.
+// A service uses pginfra (or redisinfra) instead.
 //
 // What it does hold to is the contract the projection depends on. See
 // GetEventsForArc.
-package filestore
+package common
 
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,13 +22,12 @@ import (
 	"sync"
 	"time"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-// Store is an append-only log of JSON events, one per line.
-type Store struct {
+// FileStore is an append-only log of JSON events, one per line, in one file.
+type FileStore struct {
 	mu   sync.Mutex
 	path string
 	file *os.File
@@ -40,10 +37,10 @@ type Store struct {
 	seq int
 }
 
-// Open returns a store over the file at path, creating it and the directory
+// OpenFile returns a store over the file at path, creating it and the directory
 // holding it if they are not there, and picking up where an existing log left
 // off.
-func Open(path string) (*Store, error) {
+func OpenFile(path string) (*FileStore, error) {
 	if dir := filepath.Dir(path); dir != "." {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("create %s: %w", dir, err)
@@ -64,13 +61,13 @@ func Open(path string) (*Store, error) {
 	if len(existing) > 0 {
 		seq = existing[len(existing)-1].Seq
 	}
-	return &Store{path: path, file: file, seq: seq}, nil
+	return &FileStore{path: path, file: file, seq: seq}, nil
 }
 
 // Rotate moves the log aside and starts an empty one in its place, returning
 // the path the old one was moved to, or "" where there was nothing to move. The
 // log is renamed rather than truncated, so the old session stays on disk.
-func (s *Store) Rotate() (string, error) {
+func (s *FileStore) Rotate() (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -111,7 +108,7 @@ func (s *Store) Rotate() (string, error) {
 }
 
 // Close releases the file.
-func (s *Store) Close() error {
+func (s *FileStore) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.file.Close()
@@ -129,7 +126,7 @@ func (s *Store) Close() error {
 // once it is on disk. That is as close to atomic as a file gets: a write that
 // fails part way still leaves a torn line that readFile refuses, which is the
 // kind of thing this store is allowed to do and a real one is not.
-func (s *Store) Persist(_ context.Context, evs ...*events.Event) ([]*events.Event, error) {
+func (s *FileStore) Persist(_ context.Context, evs ...*events.Event) ([]*events.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -174,7 +171,7 @@ func (s *Store) Persist(_ context.Context, evs ...*events.Event) ([]*events.Even
 }
 
 // Events returns the whole log in the order it was written.
-func (s *Store) Events(_ context.Context) ([]*events.Event, error) {
+func (s *FileStore) Events(_ context.Context) ([]*events.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return pointers(readFile(s.path))
@@ -183,7 +180,7 @@ func (s *Store) Events(_ context.Context) ([]*events.Event, error) {
 // snapshotPath names the sidecar file the log's latest fold snapshot lives
 // in. A snapshot never enters the log itself: it is a cache of the fold at
 // one seq, kept beside the log file and replaced by the next save.
-func (s *Store) snapshotPath() string {
+func (s *FileStore) snapshotPath() string {
 	return s.path + ".snapshot"
 }
 
@@ -192,7 +189,7 @@ func (s *Store) snapshotPath() string {
 // one beyond the log, so the snapshot never claims more than the log holds
 // and never regresses; a save that loses that race is a nil error, since the
 // newer snapshot is already on disk.
-func (s *Store) SaveSnapshot(_ context.Context, sessionID string, fold *history.History) error {
+func (s *FileStore) SaveSnapshot(_ context.Context, sessionID string, fold *history.History) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -210,7 +207,7 @@ func (s *Store) SaveSnapshot(_ context.Context, sessionID string, fold *history.
 		return nil
 	}
 
-	record, err := common.EncodeSnapshot(&common.Snapshot{SessionID: sessionID, SavedAt: time.Now().UTC(), Fold: fold})
+	record, err := EncodeSnapshot(&Snapshot{SessionID: sessionID, SavedAt: time.Now().UTC(), Fold: fold})
 	if err != nil {
 		return fmt.Errorf("encode snapshot of %s: %w", sessionID, err)
 	}
@@ -241,7 +238,7 @@ func (s *Store) SaveSnapshot(_ context.Context, sessionID string, fold *history.
 // readSnapshot returns the latest stored snapshot, or nil where none has been
 // saved. The session ID is the one the read is for, and the one the snapshot
 // is filed under. It is called with the lock held.
-func (s *Store) readSnapshot(sessionID string) (*common.Snapshot, error) {
+func (s *FileStore) readSnapshot(sessionID string) (*Snapshot, error) {
 	data, err := os.ReadFile(s.snapshotPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -249,7 +246,7 @@ func (s *Store) readSnapshot(sessionID string) (*common.Snapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", s.snapshotPath(), err)
 	}
-	return common.DecodeSnapshot(data, sessionID)
+	return DecodeSnapshot(data, sessionID)
 }
 
 // GetEventsForSession returns the session's whole log in the order it was
@@ -258,7 +255,7 @@ func (s *Store) readSnapshot(sessionID string) (*common.Snapshot, error) {
 //
 // With UseSnapshots it instead returns the latest stored snapshot, when there
 // is one, plus only the session's events above the snapshot's seq.
-func (s *Store) GetEventsForSession(_ context.Context, sessionID string, opts common.ReadOptions) (*common.Snapshot, []*events.Event, error) {
+func (s *FileStore) GetEventsForSession(_ context.Context, sessionID string, opts ReadOptions) (*Snapshot, []*events.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -316,7 +313,7 @@ func (s *Store) GetEventsForSession(_ context.Context, sessionID string, opts co
 //
 // A file holds one session, so the session in the ref only ever rules events
 // out here. A store that held more than one would partition on it.
-func (s *Store) GetEventsForArc(_ context.Context, ref common.ArcRef, opts common.ReadOptions) (*common.Snapshot, []*events.Event, error) {
+func (s *FileStore) GetEventsForArc(_ context.Context, ref ArcRef, opts ReadOptions) (*Snapshot, []*events.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -336,7 +333,7 @@ func (s *Store) GetEventsForArc(_ context.Context, ref common.ArcRef, opts commo
 					tail = append(tail, &all[i])
 				}
 			}
-			selected, err := common.SelectArcEvents(tail, ref, snap)
+			selected, err := SelectArcEvents(tail, ref, snap)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -358,7 +355,7 @@ func (s *Store) GetEventsForArc(_ context.Context, ref common.ArcRef, opts commo
 	for i := range mine {
 		pointers = append(pointers, &mine[i])
 	}
-	selected, err := common.SelectArcEvents(pointers, ref, nil)
+	selected, err := SelectArcEvents(pointers, ref, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -367,7 +364,7 @@ func (s *Store) GetEventsForArc(_ context.Context, ref common.ArcRef, opts commo
 
 // Cancelled returns the cancel recorded against an arc, or nil where there is
 // none. It scans the log, which is what everything here does.
-func (s *Store) Cancelled(_ context.Context, ref common.ArcRef) (*events.Event, error) {
+func (s *FileStore) Cancelled(_ context.Context, ref ArcRef) (*events.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -386,7 +383,7 @@ func (s *Store) Cancelled(_ context.Context, ref common.ArcRef) (*events.Event, 
 // CancelledTask returns the task-addressed cancel recorded against the task
 // named — a CANCEL whose correlation ID is the task ID — or nil where there is
 // none.
-func (s *Store) CancelledTask(_ context.Context, sessionID, taskID string) (*events.Event, error) {
+func (s *FileStore) CancelledTask(_ context.Context, sessionID, taskID string) (*events.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -405,7 +402,7 @@ func (s *Store) CancelledTask(_ context.Context, sessionID, taskID string) (*eve
 // TaskState reads what the log says about one task with a scan of the file,
 // the way every other query here works. The scan itself lives in the agent
 // package, so every store answers alike.
-func (s *Store) TaskState(_ context.Context, sessionID, taskID string) (*common.TaskState, error) {
+func (s *FileStore) TaskState(_ context.Context, sessionID, taskID string) (*TaskState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -413,17 +410,13 @@ func (s *Store) TaskState(_ context.Context, sessionID, taskID string) (*common.
 	if err != nil {
 		return nil, err
 	}
-	return common.TaskStateOf(sessionID, taskID, all), nil
-}
-
-func correlatesTo(ev *events.Event, arcID string) bool {
-	return ev.CorrelationID != nil && *ev.CorrelationID == arcID
+	return TaskStateOf(sessionID, taskID, all), nil
 }
 
 // belongsTo reports whether an event is part of the arc named, in the session
 // named. An arc ID is unique on its own, so the session only catches a ref
 // that was built wrong.
-func belongsTo(ev *events.Event, ref common.ArcRef) bool {
+func belongsTo(ev *events.Event, ref ArcRef) bool {
 	return ev.SessionID == ref.SessionID && correlatesTo(ev, ref.ArcID)
 }
 
@@ -471,8 +464,3 @@ func pointers(decoded []events.Event, err error) ([]*events.Event, error) {
 }
 
 // NewID mints an identifier for an event or an arc.
-func NewID() string {
-	var buf [16]byte
-	rand.Read(buf[:])
-	return hex.EncodeToString(buf[:])
-}

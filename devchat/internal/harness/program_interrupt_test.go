@@ -11,7 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
-	"fillbrunn.ai/kube-agent/devchat/internal/filestore"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -64,7 +63,7 @@ func TestProgramAnswerFormSubmitSticks(t *testing.T) {
 		sse(`data: {"id":"c2","model":"gpt-5","choices":[{"delta":{"content":"all done, thanks"},"finish_reason":"stop"}]}`),
 	)
 
-	store, err := filestore.Open(t.TempDir() + "/session.jsonl")
+	store, err := common.OpenFile(t.TempDir() + "/session.jsonl")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

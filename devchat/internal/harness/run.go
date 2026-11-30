@@ -15,7 +15,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
-	"fillbrunn.ai/kube-agent/devchat/internal/filestore"
 	"fillbrunn.ai/kube-agent/ingress/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
@@ -44,7 +43,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 		return fmt.Errorf("OPENAI_API_KEY is not set")
 	}
 
-	store, err := filestore.Open(storePath)
+	store, err := common.OpenFile(storePath)
 	if err != nil {
 		return err
 	}

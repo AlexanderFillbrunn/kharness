@@ -15,7 +15,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
-	"fillbrunn.ai/kube-agent/devchat/internal/filestore"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -24,10 +23,10 @@ import (
 
 // interruptibleModel returns a model over a session that writes the way the
 // real one does, with one arc already opened, and no run in flight.
-func interruptibleModel(t *testing.T, arc string) (model, *filestore.Store) {
+func interruptibleModel(t *testing.T, arc string) (model, *common.FileStore) {
 	t.Helper()
 
-	store, err := filestore.Open(filepath.Join(t.TempDir(), "log.jsonl"))
+	store, err := common.OpenFile(filepath.Join(t.TempDir(), "log.jsonl"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -52,7 +51,7 @@ func interruptibleModel(t *testing.T, arc string) (model, *filestore.Store) {
 	return m, store
 }
 
-func storeEvents(t *testing.T, store *filestore.Store) []*events.Event {
+func storeEvents(t *testing.T, store *common.FileStore) []*events.Event {
 	t.Helper()
 	stored, err := store.Events(context.Background())
 	if err != nil {
@@ -61,7 +60,7 @@ func storeEvents(t *testing.T, store *filestore.Store) []*events.Event {
 	return stored
 }
 
-func lastEvent(t *testing.T, store *filestore.Store) *events.Event {
+func lastEvent(t *testing.T, store *common.FileStore) *events.Event {
 	t.Helper()
 	stored := storeEvents(t, store)
 	if len(stored) == 0 {
@@ -70,7 +69,7 @@ func lastEvent(t *testing.T, store *filestore.Store) *events.Event {
 	return stored[len(stored)-1]
 }
 
-func findEvent(t *testing.T, store *filestore.Store, typ events.EventType) *events.Event {
+func findEvent(t *testing.T, store *common.FileStore, typ events.EventType) *events.Event {
 	t.Helper()
 	for _, ev := range storeEvents(t, store) {
 		if ev.Typ == typ {
@@ -373,7 +372,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 	)
 
 	path := filepath.Join(t.TempDir(), "log.jsonl")
-	store, err := filestore.Open(path)
+	store, err := common.OpenFile(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -639,7 +638,7 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 		t.Fatalf("write settings: %v", err)
 	}
 
-	store, err := filestore.Open(filepath.Join(t.TempDir(), "log.jsonl"))
+	store, err := common.OpenFile(filepath.Join(t.TempDir(), "log.jsonl"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -721,7 +720,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 		sse(`data: {"id":"c2","model":"gpt-5","choices":[{"delta":{"content":"deploying to staging"},"finish_reason":"stop"}]}`),
 	)
 
-	store, err := filestore.Open(filepath.Join(t.TempDir(), "log.jsonl"))
+	store, err := common.OpenFile(filepath.Join(t.TempDir(), "log.jsonl"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

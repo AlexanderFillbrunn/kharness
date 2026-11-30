@@ -38,7 +38,7 @@ func (l *scriptLLM) Response(ctx context.Context, t *history.ModelTranscript, op
 
 // harness is devchat's wiring with a scripted model in place of a real one.
 type harness struct {
-	store   *filestore.Store
+	store   *common.FileStore
 	session *session
 	reports *ingress.TaskReports
 	runner  *localTasks
@@ -53,7 +53,7 @@ func newHarness(t *testing.T, replies ...*agent.LLMResponse) *harness {
 	t.Cleanup(func() { auditDelay = 4 * time.Second })
 
 	path := filepath.Join(t.TempDir(), "session.jsonl")
-	store, err := filestore.Open(path)
+	store, err := common.OpenFile(path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
