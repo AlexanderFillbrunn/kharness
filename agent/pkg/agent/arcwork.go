@@ -11,36 +11,11 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-// StreamToken is one piece of a reply as the model writes it, addressed well
-// enough to route from another process.
-type StreamToken struct {
-	SessionID string `json:"session_id"`
-	ArcID     string `json:"arc_id"`
-
-	// MessageID is the assistant message that will record this reply. It is
-	// minted before the model is called, so the tokens can name it.
-	MessageID string `json:"message_id"`
-
-	Content string `json:"content"`
-	Seq     int    `json:"seq"`
-
-	// End marks the end of the message's stream, on top of the empty Content.
-	End bool `json:"end,omitempty"`
-}
-
-// TokenSink takes a reply as it is written.
-//
-// Like common.EventSink it returns nothing, so a watcher cannot fail a run, and it
-// must return promptly: it is called from inside the model's stream.
-//
-// A token is not a record. It is lost on a dropped connection and never
-// replayed, because the ASSISTANT_MESSAGE event behind it carries the same
-// text and is in the log. So a subscriber treats streamed text as provisional:
-// it replaces it with the recorded content when that event arrives, and
-// discards it for an arc that ends without one.
-type TokenSink interface {
-	Token(ctx context.Context, tok StreamToken)
-}
+// StreamToken and TokenSink live in proto/pkg/common, so an interface process
+// (the API's stream endpoint) can subscribe to a run's tokens without
+// importing the worker.
+type StreamToken = common.StreamToken
+type TokenSink = common.TokenSink
 
 // ArcWorker runs the agent over an arc that already exists, under the lease
 // that keeps two runs off it. Every way into an arc shares one worker, because
@@ -96,6 +71,9 @@ func WithLogger(logger *slog.Logger) ArcWorkerOption {
 }
 
 // WithTokenSink gives a worker somewhere to stream replies as they arrive.
+// The agent only knows the common.TokenSink interface; to stream across
+// processes, wrap a broker: agent.WithTokenSink(common.BrokerTokenSink(broker)),
+// with the broker implementation (Redis, in-memory, ...) chosen by the host.
 func WithTokenSink(tokens TokenSink) ArcWorkerOption {
 	return func(w *ArcWorker) { w.tokens = tokens }
 }

@@ -212,25 +212,31 @@ func (s *RedisEventStore) Events(ctx context.Context, sessionID string) ([]*even
 	return s.read(ctx, sessionID)
 }
 
-// GetEventsForSession returns a session's whole log in the order it was
+// GetEventsForSession returns a session's log in the order it was
 // written. With UseSnapshots it instead returns the latest stored snapshot,
 // when there is one, plus only the entries above the snapshot's seq, read
-// from that index rather than from the head of the list.
+// from that index rather than from the head of the list. ReadOptions.After
+// and .Limit page the returned entries: After is the last seq seen and Limit
+// the page size, so a tail reads above its high-water mark in pages.
 func (s *RedisEventStore) GetEventsForSession(ctx context.Context, sessionID string, opts common.ReadOptions) (*common.Snapshot, []*events.Event, error) {
+	after := opts.After
 	if opts.UseSnapshots {
 		snap, err := s.snapshot(ctx, sessionID)
 		if err != nil {
 			return nil, nil, err
 		}
 		if snap != nil {
-			tail, err := s.readFrom(ctx, sessionID, snap.Seq())
+			if snap.Seq() > after {
+				after = snap.Seq()
+			}
+			tail, err := s.readFrom(ctx, sessionID, after, opts.Limit)
 			if err != nil {
 				return nil, nil, err
 			}
 			return snap, tail, nil
 		}
 	}
-	all, err := s.read(ctx, sessionID)
+	all, err := s.readFrom(ctx, sessionID, after, opts.Limit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -262,7 +268,7 @@ func (s *RedisEventStore) GetEventsForArc(ctx context.Context, ref common.ArcRef
 			return nil, nil, err
 		}
 		if snap != nil {
-			tail, err := s.readFrom(ctx, ref.SessionID, snap.Seq())
+			tail, err := s.readFrom(ctx, ref.SessionID, snap.Seq(), opts.Limit)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -329,24 +335,29 @@ func (s *RedisEventStore) TaskState(ctx context.Context, sessionID, taskID strin
 // read decodes a session's whole log. A session nothing has been written to is
 // an empty one, since a session starts by writing its first event.
 func (s *RedisEventStore) read(ctx context.Context, sessionID string) ([]*events.Event, error) {
-	lines, err := s.client.LRange(ctx, logKey(sessionID), 0, -1).Result()
+	evs, err := s.readFrom(ctx, sessionID, 0, 0)
 	if err != nil {
 		s.logger.ErrorContext(ctx, "could not read the log", "session", sessionID, "error", err)
-		return nil, fmt.Errorf("read %s: %w", sessionID, err)
-	}
-	evs, err := decodeLines(sessionID, lines)
-	if err != nil {
-		s.logger.ErrorContext(ctx, "could not decode the log", "session", sessionID, "error", err)
 		return nil, err
 	}
 	s.logger.DebugContext(ctx, "log read", "session", sessionID, "count", len(evs))
 	return evs, nil
 }
 
-// readFrom decodes the entries of a session's log from the given seq on — the
-// tail above a snapshot — in the order they were written.
-func (s *RedisEventStore) readFrom(ctx context.Context, sessionID string, fromSeq int) ([]*events.Event, error) {
-	lines, err := s.client.LRange(ctx, logKey(sessionID), int64(fromSeq+1), -1).Result()
+// readFrom reads the entries with seq > fromSeq, capped at limit entries
+// when limit > 0. The log list is indexed by seq, but this store's seqs start
+// at 0, so fromSeq=0 (the zero value, "from the start") must include index 0;
+// only a positive fromSeq floors the read at fromSeq+1.
+func (s *RedisEventStore) readFrom(ctx context.Context, sessionID string, fromSeq, limit int) ([]*events.Event, error) {
+	start := int64(0)
+	if fromSeq > 0 {
+		start = int64(fromSeq + 1)
+	}
+	end := int64(-1)
+	if limit > 0 {
+		end = start + int64(limit) - 1
+	}
+	lines, err := s.client.LRange(ctx, logKey(sessionID), start, end).Result()
 	if err != nil {
 		return nil, fmt.Errorf("read %s above seq %d: %w", sessionID, fromSeq, err)
 	}

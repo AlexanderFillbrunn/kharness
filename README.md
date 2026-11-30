@@ -10,6 +10,8 @@ each other:
     fillbrunn.ai/kube-agent/ingress     the task-report ingress, in ingress/
     fillbrunn.ai/kube-agent/devchat     the terminal harness, in devchat/
     fillbrunn.ai/kube-agent/redisinfra  Redis-backed lease, cancellation hub and work queue, in redisinfra/
+    fillbrunn.ai/kube-agent/pginfra  Postgres-backed event log, in pginfra/
+    fillbrunn.ai/kube-agent/api         the REST + SSE API, in api/
 
 Each module lives in its own folder under the repository root and is laid out
 the same way: `go.mod` at the root, importable packages under `pkg/`, and

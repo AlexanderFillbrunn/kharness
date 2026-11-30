@@ -255,29 +255,10 @@ func (s *FileStore) readSnapshot(sessionID string) (*Snapshot, error) {
 //
 // With UseSnapshots it instead returns the latest stored snapshot, when there
 // is one, plus only the session's events above the snapshot's seq.
+// ReadOptions.After and .Limit page the returned events.
 func (s *FileStore) GetEventsForSession(_ context.Context, sessionID string, opts ReadOptions) (*Snapshot, []*events.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	if opts.UseSnapshots {
-		snap, err := s.readSnapshot(sessionID)
-		if err != nil {
-			return nil, nil, err
-		}
-		if snap != nil {
-			all, err := readFile(s.path)
-			if err != nil {
-				return nil, nil, err
-			}
-			var tail []*events.Event
-			for i := range all {
-				if all[i].SessionID == sessionID && all[i].Seq > snap.Seq() {
-					tail = append(tail, &all[i])
-				}
-			}
-			return snap, tail, nil
-		}
-	}
 
 	all, err := readFile(s.path)
 	if err != nil {
@@ -287,6 +268,23 @@ func (s *FileStore) GetEventsForSession(_ context.Context, sessionID string, opt
 	for i := range all {
 		if all[i].SessionID == sessionID {
 			selected = append(selected, &all[i])
+		}
+	}
+	selected = page(selected, opts.After, opts.Limit)
+
+	if opts.UseSnapshots {
+		snap, err := s.readSnapshot(sessionID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if snap != nil {
+			var tail []*events.Event
+			for _, ev := range selected {
+				if ev.Seq > snap.Seq() {
+					tail = append(tail, ev)
+				}
+			}
+			return snap, tail, nil
 		}
 	}
 	return nil, selected, nil
