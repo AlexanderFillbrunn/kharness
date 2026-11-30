@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/a2aproject/a2a-go/a2a"
@@ -66,7 +65,7 @@ type A2AConfig struct {
 	Timeout time.Duration
 
 	// Logger receives the bridge's records, tagged component=a2a. Nil means
-	// slog.Default().
+	// the agent's own logger.
 	Logger *slog.Logger
 }
 
@@ -78,6 +77,9 @@ const DefaultA2ATimeout = 10 * time.Second
 // collision with a local tool or task fails NewAgent rather than a run.
 func WithA2A(cfg A2AConfig) AgentOption {
 	return func(a *Agent) error {
+		if cfg.Logger == nil {
+			cfg.Logger = a.logger
+		}
 		src, err := connectA2A(cfg)
 		if err != nil {
 			return err
@@ -165,7 +167,7 @@ func connectA2A(cfg A2AConfig) (TaskSource, error) {
 	logger.InfoContext(ctx, "A2A agent card loaded", "skills", len(card.Skills), "endpoint", card.URL)
 
 	return &a2aSource{set: registry, controller: &a2aController{
-		client: client, timeout: timeout, logger: logger, byTask: map[string]string{},
+		client: client, timeout: timeout, logger: logger,
 	}}, nil
 }
 
@@ -229,28 +231,26 @@ func (s *a2aSource) Get(name string) (common.TaskMetadata, bool) { return s.set.
 func (s *a2aSource) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
 	return s.controller.Start(ctx, name, ref, args)
 }
-func (s *a2aSource) Cancel(ctx context.Context, ref common.TaskRef, reason string) error {
-	return s.controller.Cancel(ctx, ref, reason)
+func (s *a2aSource) Cancel(ctx context.Context, addr common.TaskAddress, reason string) error {
+	return s.controller.Cancel(ctx, addr, reason)
 }
-func (s *a2aSource) ProvideInput(ctx context.Context, ref common.TaskRef, requestID, input string) error {
-	return s.controller.ProvideInput(ctx, ref, requestID, input)
+func (s *a2aSource) ProvideInput(ctx context.Context, addr common.TaskAddress, requestID, input string) error {
+	return s.controller.ProvideInput(ctx, addr, requestID, input)
 }
 
-// a2aController starts remote tasks and reaches them. It is process-bound:
-// the vendor task ID a server assigned is remembered here, keyed by our task
-// ID — the log's launch-result event carries it too, but the controller reads
-// its own table, since it is the process that started the task.
+// a2aController starts remote tasks and reaches them. It is process-bound —
+// it runs in the process that started the task — but holds no per-task state:
+// the vendor task ID a server assigned lives in the log's launch-result event,
+// and callers hand it back in the TaskAddress they read from the fold.
 type a2aController struct {
 	client  *a2aclient.Client
 	timeout time.Duration
 	logger  *slog.Logger
-
-	mu     sync.Mutex
-	byTask map[string]string
 }
 
 // Start sends the task's args as a message with our task ID as the A2A taskId
-// and our session as the contextId, so the server's callbacks echo them back.
+// and the contextId from the launch envelope (empty starts a new context the
+// server generates), so conversations the model continues share one context.
 // The task object in the reply, when there is one, carries the server's own
 // ID, which becomes the launch's ExternalRef.
 func (c *a2aController) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
@@ -271,19 +271,20 @@ func (c *a2aController) Start(ctx context.Context, name string, ref common.TaskR
 	if task, ok := res.(*a2a.Task); ok && task.ID != "" {
 		externalRef = string(task.ID)
 	}
-	c.mu.Lock()
-	c.byTask[ref.ID] = externalRef
-	c.mu.Unlock()
 	c.logger.DebugContext(ctx, "A2A task started", "task", ref.ID, "external_ref", externalRef)
 	return &common.TaskLaunch{ExternalRef: externalRef, Response: res}, nil
 }
 
-// Cancel asks the remote task to stop, addressed by the vendor task ID.
-func (c *a2aController) Cancel(ctx context.Context, ref common.TaskRef, reason string) error {
+// Cancel asks the remote task to stop, addressed by the vendor task ID the
+// launch recorded.
+func (c *a2aController) Cancel(ctx context.Context, addr common.TaskAddress, reason string) error {
+	if addr.ExternalRef == "" {
+		return fmt.Errorf("task has no external ref in the log: it was never launched")
+	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	_, err := c.client.CancelTask(ctx, &a2a.TaskIDParams{
-		ID:       a2a.TaskID(c.vendorID(ref)),
+		ID:       a2a.TaskID(addr.ExternalRef),
 		Metadata: map[string]any{"reason": reason},
 	})
 	return err
@@ -293,28 +294,20 @@ func (c *a2aController) Cancel(ctx context.Context, ref common.TaskRef, reason s
 // addressed by the vendor task ID alone — A2A needs no context id once the
 // task exists. The request ID rides in the message metadata for the server to
 // correlate.
-func (c *a2aController) ProvideInput(ctx context.Context, ref common.TaskRef, requestID, input string) error {
+func (c *a2aController) ProvideInput(ctx context.Context, addr common.TaskAddress, requestID, input string) error {
+	if addr.ExternalRef == "" {
+		return fmt.Errorf("task has no external ref in the log: it was never launched")
+	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	_, err := c.client.SendMessage(ctx, &a2a.MessageSendParams{Message: &a2a.Message{
 		ID:       a2a.NewMessageID(),
 		Role:     a2a.MessageRoleUser,
-		TaskID:   a2a.TaskID(c.vendorID(ref)),
+		TaskID:   a2a.TaskID(addr.ExternalRef),
 		Metadata: map[string]any{"request_id": requestID},
 		Parts:    a2a.ContentParts{a2a.TextPart{Text: input}},
 	}})
 	return err
-}
-
-// vendorID is the ID the remote server knows the task by: the one it assigned,
-// or ours when it took ours.
-func (c *a2aController) vendorID(ref common.TaskRef) string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if id, ok := c.byTask[ref.ID]; ok {
-		return id
-	}
-	return ref.ID
 }
 
 // a2aParts carries the task's args as message parts: a data part when the

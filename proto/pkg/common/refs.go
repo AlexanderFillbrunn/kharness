@@ -31,6 +31,21 @@ type TaskRef struct {
 	ID string
 }
 
+// TaskAddress reaches a running task at its runner, for the outbound calls
+// that reach a task where it runs: cancel, input. The log's TaskRef stays the
+// inbound identity (reports resolve a vendor ID to it through the log); this
+// is the runner-facing address on top of it.
+type TaskAddress struct {
+	// SessionID is the session whose log holds the task, as in TaskRef.
+	SessionID string
+
+	// ExternalRef is the task's ASYNC_TASK_LAUNCH_RESULT external_ref: the
+	// vendor's ID when the runner assigned one, ours when it took ours — so
+	// one field addresses any runner. It is copied from the log at the call
+	// site, never stored; the launch-result event is the record.
+	ExternalRef string
+}
+
 // WorkItem is one unit of work on the queue: an arc, named, and the agent
 // that is to work it. Producers push items when they write an opening event;
 // the agent worker pops them.

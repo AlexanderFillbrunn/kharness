@@ -555,7 +555,7 @@ func (s selectedSkills) Get(name string) (Skill, bool) {
 // one name must mean one task, and a kind the source does not hold has no way
 // to be started.
 func SelectTasks(refs []TaskRef, sources map[string]TaskSource) (TaskSource, error) {
-	selected := &selectedTasks{order: []string{}, byName: map[string]TaskSource{}, byTask: map[string]TaskSource{}}
+	selected := &selectedTasks{order: []string{}, byName: map[string]TaskSource{}}
 	for _, ref := range refs {
 		source, ok := sources[ref.Source]
 		if !ok {
@@ -575,17 +575,17 @@ func SelectTasks(refs []TaskRef, sources map[string]TaskSource) (TaskSource, err
 
 // selectedTasks offers the tasks a definition named, each held by the source
 // that names it. It is itself a TaskSource, so the selected set is handed to
-// WithTasks as it is.
+// WithTasks as it is. It holds no per-task state: a cancel or an answer is
+// routed by the task's kind name, which the log holds.
 type selectedTasks struct {
 	order  []string
 	byName map[string]TaskSource
+}
 
-	// mu guards byTask, which remembers which source started which task, so a
-	// cancel or an answer reaches the source that can answer it. A task
-	// started by another process is not remembered; with one source that
-	// source is the only candidate anyway.
-	mu     sync.Mutex
-	byTask map[string]TaskSource
+// SourceForTaskName returns the source that holds one selected task kind.
+func (s *selectedTasks) SourceForTaskName(name string) (TaskSource, bool) {
+	src, ok := s.byName[name]
+	return src, ok
 }
 
 func (s *selectedTasks) All() []common.TaskMetadata {
@@ -606,48 +606,38 @@ func (s *selectedTasks) Get(name string) (common.TaskMetadata, bool) {
 	return source.Get(name)
 }
 
-// Start launches one kind on the source that holds it, and remembers which
-// source that was, so the task's later cancels and answers are routed back.
+// Start launches one kind on the source that holds it.
 func (s *selectedTasks) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
 	source, ok := s.byName[name]
 	if !ok {
 		return nil, fmt.Errorf("task not selected: %s", name)
 	}
-	s.mu.Lock()
-	s.byTask[ref.ID] = source
-	s.mu.Unlock()
 	return source.Start(ctx, name, ref, args)
 }
 
-func (s *selectedTasks) Cancel(ctx context.Context, ref common.TaskRef, reason string) error {
-	source, err := s.sourceFor(ref)
+func (s *selectedTasks) Cancel(ctx context.Context, addr common.TaskAddress, reason string) error {
+	source, err := s.sourceFor()
 	if err != nil {
 		return err
 	}
-	return source.Cancel(ctx, ref, reason)
+	return source.Cancel(ctx, addr, reason)
 }
 
-func (s *selectedTasks) ProvideInput(ctx context.Context, ref common.TaskRef, requestID, input string) error {
-	source, err := s.sourceFor(ref)
+func (s *selectedTasks) ProvideInput(ctx context.Context, addr common.TaskAddress, requestID, input string) error {
+	source, err := s.sourceFor()
 	if err != nil {
 		return err
 	}
-	return source.ProvideInput(ctx, ref, requestID, input)
+	return source.ProvideInput(ctx, addr, requestID, input)
 }
 
-// sourceFor finds the source that started a task: remembered from the start,
-// or the only source there is where the process holds one.
-func (s *selectedTasks) sourceFor(ref common.TaskRef) (TaskSource, error) {
-	s.mu.Lock()
-	source, ok := s.byTask[ref.ID]
-	s.mu.Unlock()
-	if ok {
-		return source, nil
-	}
+// sourceFor is the fallback for a call that arrived without its kind: with
+// one selected source that source is the only candidate.
+func (s *selectedTasks) sourceFor() (TaskSource, error) {
 	if len(s.byName) == 1 {
 		for _, source := range s.byName {
 			return source, nil
 		}
 	}
-	return nil, fmt.Errorf("task %s was not started by this process", ref.ID)
+	return nil, fmt.Errorf("the address carries no task kind, so the source cannot be told apart")
 }

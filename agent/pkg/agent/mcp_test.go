@@ -3,11 +3,13 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -149,5 +151,54 @@ func TestWithMCPUnreachableFailsBuild(t *testing.T) {
 	}))
 	if err == nil {
 		t.Error("NewAgent succeeded against a closed server")
+	}
+}
+
+// Cancelling the caller's context aborts an in-flight MCP call: the server's
+// handler sees its context end, and the caller gets the cancellation back.
+func TestWithMCPCallCancellation(t *testing.T) {
+	server := mcp.NewServer(&mcp.Implementation{Name: "test-server", Version: "0"}, nil)
+	blocked := make(chan struct{})
+	serverCancelled := make(chan struct{})
+	server.AddTool(&mcp.Tool{
+		Name:        "block",
+		Description: "blocks until the caller's context ends",
+		InputSchema: map[string]any{"type": "object"},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		close(blocked)
+		<-ctx.Done()
+		close(serverCancelled)
+		return nil, ctx.Err()
+	})
+	clientTransport, serverTransport := mcp.NewInMemoryTransports()
+	go func() { _ = server.Run(context.Background(), serverTransport) }()
+
+	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithMCP(MCPServerConfig{
+		Name: "test", Transport: clientTransport,
+	}))
+	if err != nil {
+		t.Fatalf("NewAgent: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := agent.tools.Invoke(ctx, "block", map[string]any{})
+		done <- err
+	}()
+	<-blocked
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("Invoke error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the call did not end when the context was cancelled")
+	}
+	select {
+	case <-serverCancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server's handler never saw the cancellation")
 	}
 }

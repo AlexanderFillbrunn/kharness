@@ -219,23 +219,23 @@ func TestTheGuardServesConcurrentRuns(t *testing.T) {
 // stop, and can refuse.
 type recordingController struct {
 	mu      sync.Mutex
-	stopped []common.TaskRef
+	stopped []common.TaskAddress
 	reasons []string
 	err     error
 }
 
-func (c *recordingController) Cancel(_ context.Context, ref common.TaskRef, reason string) error {
+func (c *recordingController) Cancel(_ context.Context, addr common.TaskAddress, reason string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.err != nil {
 		return c.err
 	}
-	c.stopped = append(c.stopped, ref)
+	c.stopped = append(c.stopped, addr)
 	c.reasons = append(c.reasons, reason)
 	return nil
 }
 
-func (c *recordingController) ProvideInput(context.Context, common.TaskRef, string, string) error {
+func (c *recordingController) ProvideInput(context.Context, common.TaskAddress, string, string) error {
 	return nil
 }
 

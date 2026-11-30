@@ -120,7 +120,7 @@ func (s *session) cancel(ctx context.Context, arcID, reason string) error {
 // cancelTask records that the user withdrew a task, and reaches the runner
 // through the controller. The CANCEL event's correlation ID is the task ID,
 // which is what settles the task in the log, with who cancelled it and when.
-func (s *session) cancelTask(ctx context.Context, taskID, reason string) error {
+func (s *session) cancelTask(ctx context.Context, taskID, externalRef, reason string) error {
 	payload := events.CancelPayload{TaskID: &taskID}
 	if reason != "" {
 		payload.Reason = &reason
@@ -138,7 +138,7 @@ func (s *session) cancelTask(ctx context.Context, taskID, reason string) error {
 	if s.controller == nil {
 		return nil
 	}
-	return s.controller.Cancel(ctx, common.TaskRef{SessionID: s.id, ID: taskID}, reason)
+	return s.controller.Cancel(ctx, common.TaskAddress{SessionID: s.id, ExternalRef: externalRef}, reason)
 }
 
 // cancelArcTasks stops every unfinished task the arc started: a loop over the
@@ -154,7 +154,7 @@ func (s *session) cancelArcTasks(ctx context.Context, arcID, reason string) erro
 		if task.FinishedSeq != nil {
 			continue
 		}
-		if err := s.cancelTask(ctx, task.ID, reason); err != nil {
+		if err := s.cancelTask(ctx, task.ID, task.ExternalRef, reason); err != nil {
 			failures = append(failures, fmt.Errorf("stop task %s: %w", task.ID, err))
 		}
 	}

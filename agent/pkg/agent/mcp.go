@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -142,14 +143,13 @@ func connectMCP(cfg MCPServerConfig) (*mcpToolProvider, error) {
 
 	provider := &mcpToolProvider{
 		session: session,
-		byName:  map[string]string{},
+		prefix:  cfg.Prefix,
 		logger:  logger,
 	}
 	for _, tool := range listed.Tools {
 		offered := *tool
 		offered.Name = cfg.Prefix + tool.Name
 		provider.tools = append(provider.tools, &offered)
-		provider.byName[offered.Name] = tool.Name
 	}
 	logger.InfoContext(ctx, "MCP server connected", "tools", len(provider.tools))
 	return provider, nil
@@ -157,18 +157,33 @@ func connectMCP(cfg MCPServerConfig) (*mcpToolProvider, error) {
 
 // mcpToolProvider is one MCP server's tools as a ToolProvider: the list the
 // model is offered is the one read at connect, and a call by name goes to the
-// session under the name the server knows.
+// session under the name the server knows — the prefix is stored, not a
+// per-tool map, and stripped on the way out.
 type mcpToolProvider struct {
 	session *mcp.ClientSession
 	tools   []*mcp.Tool
-	byName  map[string]string
+	prefix  string
 	logger  *slog.Logger
 }
 
 func (p *mcpToolProvider) All() []*mcp.Tool { return p.tools }
 
+// original strips the prefix and reports whether the offered tool exists.
+func (p *mcpToolProvider) original(name string) (string, bool) {
+	remote, ok := strings.CutPrefix(name, p.prefix)
+	if !ok {
+		return "", false
+	}
+	for _, tool := range p.tools {
+		if tool.Name == name {
+			return remote, true
+		}
+	}
+	return "", false
+}
+
 func (p *mcpToolProvider) Get(name string) (*mcp.Tool, bool) {
-	if _, ok := p.byName[name]; !ok {
+	if _, ok := p.original(name); !ok {
 		return nil, false
 	}
 	for _, tool := range p.tools {
@@ -183,7 +198,7 @@ func (p *mcpToolProvider) Get(name string) (*mcp.Tool, bool) {
 // made; a tool reporting its own failure returns an IsError outcome, the
 // distinction MCP draws and ToolRegistry.Invoke keeps.
 func (p *mcpToolProvider) Invoke(ctx context.Context, name string, args any) (ToolOutcome, error) {
-	remote, ok := p.byName[name]
+	remote, ok := p.original(name)
 	if !ok {
 		return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)
 	}

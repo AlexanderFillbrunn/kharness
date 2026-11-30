@@ -232,10 +232,12 @@ func TestWithA2ACancelAndInputUseVendorID(t *testing.T) {
 		t.Errorf("start message part = %v, want only the inner args, no contextId", parts[0])
 	}
 
-	if err := controller.Cancel(context.Background(), ref, "no longer needed"); err != nil {
+	// Cancel and input are addressed by the external ref the launch recorded.
+	addr := common.TaskAddress{SessionID: testSessionID, ExternalRef: "srv-task-1"}
+	if err := controller.Cancel(context.Background(), addr, "no longer needed"); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
-	if err := controller.ProvideInput(context.Background(), ref, "req-1", "kube-system"); err != nil {
+	if err := controller.ProvideInput(context.Background(), addr, "req-1", "kube-system"); err != nil {
 		t.Fatalf("ProvideInput: %v", err)
 	}
 
