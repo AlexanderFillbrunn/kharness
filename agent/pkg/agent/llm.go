@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"log/slog"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 // RawToken is a token emitted from the LLM during streaming.
 type RawToken struct {
 	Content string
-	Seq int
+	Seq     int
 }
 
 // LLMOptions holds information for an LLM to control how new prompts are handled.
@@ -31,9 +31,9 @@ type LLMOptions struct {
 type LLMError struct {
 	// Status is the HTTP status the error arrived with, or 200 where the
 	// provider sent an error object inside an otherwise successful stream.
-	Status int
-	Type   string
-	Code   string
+	Status  int
+	Type    string
+	Code    string
 	Message string
 }
 
@@ -179,6 +179,10 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 		SystemPrompt: req.SystemPrompt,
 		Tools:        toolList(tools),
 	}, sink)
+	// The stream has ended however the call ended — success, partial reply,
+	// or error — so the end mark goes out now. It says the stream ended and
+	// nothing about what the log recorded.
+	endMessage()
 	// A rejection the provider recognises as over budget is recovered, not
 	// recorded as a failure: the non-fatal Error, the request and the
 	// suspension say what happened. A partial reply that came with it — a
@@ -190,7 +194,6 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 			if rerr := a.recordResponse(ctx, response, messageID, state); rerr != nil {
 				return rerr
 			}
-			endMessage()
 		}
 		return a.recoverOverflow(ctx, state, overflow.Error())
 	}
@@ -204,7 +207,6 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 	if err := a.recordResponse(ctx, response, messageID, state); err != nil {
 		return err
 	}
-	endMessage()
 	return nil
 }
 
@@ -223,9 +225,10 @@ func usageAttrs(usage *TokenUsage) slog.Attr {
 
 // tokenStream wraps the run's token sink for one reply: every token is
 // labelled with the message that will record it, and the returned end
-// function emits an empty token as the end-of-message mark, so a watcher
-// sees message boundaries without new event types. The ASSISTANT_MESSAGE
-// event remains the authoritative record of the reply.
+// function emits the end-of-message mark (empty content, End set, one seq
+// past the last streamed token), so a watcher sees message boundaries
+// without new event types. The mark is a stream-level signal only: the
+// ASSISTANT_MESSAGE event remains the authoritative record of the reply.
 //
 // A run nobody is watching discards everything, and the watcher's error is
 // dropped rather than returned: a screen cannot fail a run.
@@ -243,7 +246,7 @@ func (s *agentState) tokenStream(messageID string) (common.Sink[RawToken], func(
 	})
 	return sink, func() {
 		if s.tokens != nil {
-			_ = s.tokens.Consume(Token{MessageID: messageID, Seq: last + 1})
+			_ = s.tokens.Consume(Token{MessageID: messageID, Seq: last + 1, End: true})
 		}
 	}
 }

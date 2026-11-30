@@ -1,9 +1,12 @@
 package agent
 
 import (
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"encoding/json"
+	"strings"
+
 	"context"
 	"errors"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"testing"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
@@ -109,11 +112,18 @@ func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 		t.Errorf("streamed %q, want the reply as it was written", text)
 	}
 
-	// The reply ends with an empty token naming the same message, one seq
-	// past the last streamed piece: the end-of-message mark.
+	// The reply ends with an end-mark token naming the same message, one seq
+	// past the last streamed piece.
 	end := streamed[len(streamed)-1]
-	if end.Content != "" || end.MessageID != recorded || end.Seq != 3 {
-		t.Errorf("end mark = %+v, want an empty token naming message %q with seq 3", end, recorded)
+	if end.Content != "" || !end.End || end.MessageID != recorded || end.Seq != 3 {
+		t.Errorf("end mark = %+v, want End set, empty content, message %q, seq 3", end, recorded)
+	}
+	// The flag is explicit in JSON and omitted on ordinary tokens.
+	if raw, _ := json.Marshal(end); !strings.Contains(string(raw), `"end":true`) {
+		t.Errorf("end mark JSON = %s, want the end flag present", raw)
+	}
+	if raw, _ := json.Marshal(streamed[0]); strings.Contains(string(raw), `"end"`) {
+		t.Errorf("ordinary token JSON = %s, want the end flag omitted", raw)
 	}
 }
 
@@ -194,8 +204,8 @@ func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 		}
 	}
 	end := collected.tokens[len(collected.tokens)-1]
-	if end.Content != "" || end.Seq != 2 {
-		t.Errorf("end mark = %+v, want an empty token with seq one past the last piece (1)", end)
+	if end.Content != "" || !end.End || end.Seq != 2 {
+		t.Errorf("end mark = %+v, want End set, empty content, seq one past the last piece (1)", end)
 	}
 }
 

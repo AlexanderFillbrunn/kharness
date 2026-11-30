@@ -17,14 +17,17 @@ import (
 type Token struct {
 	MessageID string
 
-	// Content is one piece of the reply. An empty Content is the
-	// end-of-message mark: the reply finished streaming, and the
-	// ASSISTANT_MESSAGE event records the full text.
-	Content string
+	// Content is one piece of the reply.
+	Content string `json:"content"`
 
 	// Seq orders the tokens of one message; the end mark carries one past
 	// the last streamed token.
-	Seq int
+	Seq int `json:"seq"`
+
+	// End marks the end of the message's stream: no more tokens for this
+	// messageID follow. It says the stream ended — nothing about what the
+	// log recorded; the ASSISTANT_MESSAGE event is the record.
+	End bool `json:"end,omitempty"`
 }
 
 type Agent struct {
