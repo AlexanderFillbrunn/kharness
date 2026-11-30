@@ -22,10 +22,10 @@ import (
 type fakeController struct {
 	started      []string
 	startedRefs  []common.TaskRef
-	cancelled    []common.TaskRef
+	cancelled    []common.TaskAddress
 	inputs       []string
 	requests     []string
-	refs         []common.TaskRef
+	refs         []common.TaskAddress
 	failure      error
 	startFailure error
 	externalRef  string
@@ -40,19 +40,19 @@ func (c *fakeController) Start(_ context.Context, name string, ref common.TaskRe
 	return &common.TaskLaunch{ExternalRef: c.externalRef}, nil
 }
 
-func (c *fakeController) Cancel(_ context.Context, ref common.TaskRef, _ string) error {
+func (c *fakeController) Cancel(_ context.Context, addr common.TaskAddress, _ string) error {
 	if c.failure != nil {
 		return c.failure
 	}
-	c.cancelled = append(c.cancelled, ref)
+	c.cancelled = append(c.cancelled, addr)
 	return nil
 }
 
-func (c *fakeController) ProvideInput(_ context.Context, ref common.TaskRef, requestID, input string) error {
+func (c *fakeController) ProvideInput(_ context.Context, addr common.TaskAddress, requestID, input string) error {
 	if c.failure != nil {
 		return c.failure
 	}
-	c.refs = append(c.refs, ref)
+	c.refs = append(c.refs, addr)
 	c.requests = append(c.requests, requestID)
 	c.inputs = append(c.inputs, input)
 	return nil
@@ -254,6 +254,7 @@ var errUnreachable = errors.New("the runner is not answering")
 func taskConversation(t *testing.T, waiting bool) *history.History {
 	t.Helper()
 	first, second := testArcID, "arc-2"
+	taskID := "task-1"
 	actor := users.Actor{UserID: "alice", TenantID: "acme"}
 	at := time.Unix(0, 0)
 
@@ -262,17 +263,21 @@ func taskConversation(t *testing.T, waiting bool) *history.History {
 			Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: actor}},
 		{ID: "msg-1", Seq: 1, Timestamp: at, Typ: events.AssistantMessageEventType, CorrelationID: &first,
 			Payload: events.AssistantMessagePayload{ModelID: "gpt-5", Content: "starting the audit"}},
-		{ID: "task-1", Seq: 2, Timestamp: at, Typ: events.AsyncTaskInvokeEventType, CorrelationID: &first, Actor: actor,
+		{ID: taskID, Seq: 2, Timestamp: at, Typ: events.AsyncTaskInvokeEventType, CorrelationID: &first, Actor: actor,
 			Payload: events.AsyncTaskInvokePayload{TaskName: "auditor", Actor: actor}},
+		// The launch, as recordLaunch writes it: the runner took our ID, so
+		// the external ref falls back to it.
+		{ID: "launch-1", Seq: 3, Timestamp: at, Typ: events.AsyncTaskLaunchResultEventType, CorrelationID: &taskID, Actor: actor,
+			Payload: events.AsyncTaskLaunchResultPayload{CausationID: taskID, ExternalRef: taskID, Launched: true, LLMVisibility: events.LLMVisibilityNone}},
 	}
 	if waiting {
 		// An ask is always AsMessage, so it opens an arc of its own, which is
 		// where the answer is later recorded.
 		askArc := "arc-ask"
-		log = append(log, &events.Event{ID: "ask-1", Seq: 3, Timestamp: at, Typ: events.AsyncTaskInputRequestedEventType, CorrelationID: &askArc, Actor: actor,
-			Payload: events.AsyncTaskInputRequestedPayload{CausationID: "task-1", Message: "which namespace?", LLMVisibility: events.LLMVisibilityAsMessage}})
+		log = append(log, &events.Event{ID: "ask-1", Seq: 4, Timestamp: at, Typ: events.AsyncTaskInputRequestedEventType, CorrelationID: &askArc, Actor: actor,
+			Payload: events.AsyncTaskInputRequestedPayload{CausationID: taskID, Message: "which namespace?", LLMVisibility: events.LLMVisibilityAsMessage}})
 	}
-	log = append(log, &events.Event{ID: second, Seq: 4, Timestamp: at, Typ: events.UserMessageEventType, CorrelationID: &second, Actor: actor,
+	log = append(log, &events.Event{ID: second, Seq: 5, Timestamp: at, Typ: events.UserMessageEventType, CorrelationID: &second, Actor: actor,
 		Payload: events.UserMessagePayload{Content: "kube-system", Actor: actor}})
 
 	h, err := history.Replay(log)
@@ -564,8 +569,8 @@ func TestCancellingATaskWritesACancelAgainstTheTask(t *testing.T) {
 	if got := typesOf(persistor.persisted); got != want {
 		t.Fatalf("wrote %s, want %s", got, want)
 	}
-	if len(controller.cancelled) != 1 || controller.cancelled[0].ID != "task-1" {
-		t.Fatalf("cancelled = %#v, want the one task named", controller.cancelled)
+	if len(controller.cancelled) != 1 || controller.cancelled[0].ExternalRef != "task-1" {
+		t.Fatalf("cancelled = %#v, want the one task's external ref", controller.cancelled)
 	}
 	if got := controller.cancelled[0].SessionID; got != testSessionID {
 		t.Errorf("cancelled session = %q, want %q", got, testSessionID)
@@ -725,7 +730,7 @@ func TestCancellingAFinishedTaskSaysSo(t *testing.T) {
 func settleTask(t *testing.T, h *history.History, taskID string) {
 	t.Helper()
 	ev := &events.Event{
-		ID: "result-" + taskID, Seq: 5, Timestamp: time.Unix(0, 0),
+		ID: "result-" + taskID, Seq: 6, Timestamp: time.Unix(0, 0),
 		Typ: events.AsyncTaskResultEventType, CorrelationID: ptr(taskID),
 		Payload: events.AsyncTaskResultPayload{
 			CausationID: taskID, Result: "14 findings", Outcome: events.AsyncTaskOutcomeSuccess,

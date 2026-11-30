@@ -128,7 +128,7 @@ func cancelTurn(m model, argument string) (model, tea.Cmd) {
 	if argument != "" {
 		if h, err := m.session.fullHistory(ctx); err == nil {
 			if _, ok := h.Tasks[argument]; ok {
-				if err := m.session.cancelTask(ctx, argument, ""); err != nil {
+				if err := m.session.cancelTask(ctx, argument, argument, ""); err != nil {
 					m.transcript.fail(err)
 					return m.refresh(), nil
 				}

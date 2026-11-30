@@ -454,18 +454,18 @@ func TestOnlyTheFirstAnswerToAQuestionReachesTheTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newLocalTasks: %v", err)
 	}
-	ref := common.TaskRef{ID: "task-1"}
-	tasks.running[ref.ID] = &localTask{input: make(chan string, 1)}
-	tasks.await(ref.ID, "ask-1")
+	addr := common.TaskAddress{ExternalRef: "task-1"}
+	tasks.running[addr.ExternalRef] = &localTask{input: make(chan string, 1)}
+	tasks.await(addr.ExternalRef, "ask-1")
 
-	if err := tasks.ProvideInput(context.Background(), ref, "ask-1", "kube-system"); err != nil {
+	if err := tasks.ProvideInput(context.Background(), addr, "ask-1", "kube-system"); err != nil {
 		t.Fatalf("first answer: %v", err)
 	}
-	if err := tasks.ProvideInput(context.Background(), ref, "ask-1", "ingress"); err == nil {
+	if err := tasks.ProvideInput(context.Background(), addr, "ask-1", "ingress"); err == nil {
 		t.Fatal("the second answer to one question was accepted")
 	}
 
-	if got := <-tasks.running[ref.ID].input; got != "kube-system" {
+	if got := <-tasks.running[addr.ExternalRef].input; got != "kube-system" {
 		t.Errorf("the task was given %q, want the answer that arrived first", got)
 	}
 }
@@ -477,14 +477,14 @@ func TestAnAnswerToASupersededQuestionIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newLocalTasks: %v", err)
 	}
-	ref := common.TaskRef{ID: "task-1"}
-	tasks.running[ref.ID] = &localTask{input: make(chan string, 1)}
-	tasks.await(ref.ID, "ask-2")
+	addr := common.TaskAddress{ExternalRef: "task-1"}
+	tasks.running[addr.ExternalRef] = &localTask{input: make(chan string, 1)}
+	tasks.await(addr.ExternalRef, "ask-2")
 
-	if err := tasks.ProvideInput(context.Background(), ref, "ask-1", "kube-system"); err == nil {
+	if err := tasks.ProvideInput(context.Background(), addr, "ask-1", "kube-system"); err == nil {
 		t.Fatal("an answer to the wrong question was accepted")
 	}
-	if len(tasks.running[ref.ID].input) != 0 {
+	if len(tasks.running[addr.ExternalRef].input) != 0 {
 		t.Error("the task was handed input it had not asked for")
 	}
 }
