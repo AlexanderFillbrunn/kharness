@@ -1,7 +1,9 @@
 // Command api serves the REST + SSE API of the harness: agents, sessions,
 // messages, the log, and the token stream. The event log lives in Postgres
 // (pginfra); the work queue, leases and cancellation hub stay in Redis
-// (redisinfra); streamed tokens move over Redis Pub/Sub.
+// (redisinfra); streamed tokens move over Redis Pub/Sub, and every persisted
+// batch publishes an event hint on "kharness:events:{session}" so SSE streams
+// wake on commit instead of polling.
 //
 // Environment:
 //
@@ -48,6 +50,7 @@ func main() {
 	var source common.EventSource
 	var catalog api.Catalog
 	var broker common.TokenBroker
+	var hints common.EventHintBroker
 	var enqueuer common.WorkEnqueuer
 	var cancels api.CancelNotifier
 
@@ -90,14 +93,20 @@ func main() {
 		enqueuer = queue
 		cancels = redisinfra.NewRedisCancels(client)
 		broker = redisinfra.NewRedisTokenBroker(client)
+		hints = redisinfra.NewRedisEventHints(client)
 	} else {
 		enqueuer = logEnqueuer{logger}
 		broker = common.NewMemTokenBroker()
+		hints = common.NewMemEventHints()
 	}
+
+	// Every write announces itself on the hint bus, so the stream endpoint
+	// wakes on commit instead of polling the log.
+	persistor = common.PublishEvents(persistor, common.HintSink(hints))
 
 	srv := &api.Server{
 		Persistor: persistor, Source: source, Enqueuer: enqueuer,
-		Cancels: cancels, Broker: broker, Catalog: catalog,
+		Cancels: cancels, Broker: broker, Hints: hints, Catalog: catalog,
 		Token: token, Logger: logger,
 	}
 	logger.Info("api listening", "addr", addr)

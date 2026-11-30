@@ -82,3 +82,51 @@ func TestPersistAssignsSeqAtomically(t *testing.T) {
 		t.Errorf("external_ref = %q, want vendor-9", ref)
 	}
 }
+
+// Reads page with ReadOptions.After/Limit as indexed range scans: a tail
+// above its high-water mark returns only the new rows, capped at the page.
+func TestGetEventsForSessionPagesWithAfterAndLimit(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	actor := users.Actor{UserID: "alice"}
+	arc := "arc-1"
+	for i := 0; i < 5; i++ {
+		if _, err := s.Persist(ctx, &events.Event{
+			SessionID: "s1", AgentID: "a", Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
+			Payload: events.UserMessagePayload{Content: "m", Actor: actor},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, page, err := s.GetEventsForSession(ctx, "s1", common.ReadOptions{After: 2, Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 2 || page[0].Seq != 3 || page[1].Seq != 4 {
+		t.Fatalf("page = %v, want seqs 3..4", seqsOf(page))
+	}
+	_, tail, err := s.GetEventsForSession(ctx, "s1", common.ReadOptions{After: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tail) != 1 || tail[0].Seq != 5 {
+		t.Fatalf("tail = %v, want seq 5 only", seqsOf(tail))
+	}
+	// After=0 is "from the start", not "above seq 0".
+	_, all, err := s.GetEventsForSession(ctx, "s1", common.ReadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 5 {
+		t.Fatalf("whole log = %v, want 5 events", seqsOf(all))
+	}
+}
+
+func seqsOf(evs []*events.Event) []int {
+	out := make([]int, len(evs))
+	for i, ev := range evs {
+		out[i] = ev.Seq
+	}
+	return out
+}

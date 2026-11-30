@@ -35,14 +35,22 @@ type Catalog interface {
 	DeleteSession(ctx context.Context, id string) error
 }
 
-// Server wires the HTTP surface to the log, the queue and the catalogs.
+// Server wires the HTTP surface to the log, the queue and the catalogs. Every
+// dependency is an interface from proto/common, so a host plugs in its own
+// store, queue, catalog and brokers; the cmd/api binary is one wiring.
 type Server struct {
 	Persistor common.EventPersistor
 	Source    common.EventSource
 	Enqueuer  common.WorkEnqueuer
 	Cancels   CancelNotifier
 	Broker    common.TokenBroker
-	Catalog   Catalog
+
+	// Hints wakes the stream endpoint when the log grows. Writers must go
+	// through a persistor wrapped with common.PublishEvents(p, common.HintSink(Hints)).
+	// Nil means the stream serves its initial read and token frames only —
+	// no live log tail.
+	Hints   common.EventHintBroker
+	Catalog Catalog
 
 	// Token is the bearer token callers must present. Empty disables auth —
 	// for trusted networks only.

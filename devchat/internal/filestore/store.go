@@ -258,29 +258,10 @@ func (s *Store) readSnapshot(sessionID string) (*common.Snapshot, error) {
 //
 // With UseSnapshots it instead returns the latest stored snapshot, when there
 // is one, plus only the session's events above the snapshot's seq.
+// ReadOptions.After and .Limit page the returned events.
 func (s *Store) GetEventsForSession(_ context.Context, sessionID string, opts common.ReadOptions) (*common.Snapshot, []*events.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	if opts.UseSnapshots {
-		snap, err := s.readSnapshot(sessionID)
-		if err != nil {
-			return nil, nil, err
-		}
-		if snap != nil {
-			all, err := readFile(s.path)
-			if err != nil {
-				return nil, nil, err
-			}
-			var tail []*events.Event
-			for i := range all {
-				if all[i].SessionID == sessionID && all[i].Seq > snap.Seq() {
-					tail = append(tail, &all[i])
-				}
-			}
-			return snap, tail, nil
-		}
-	}
 
 	all, err := readFile(s.path)
 	if err != nil {
@@ -292,7 +273,41 @@ func (s *Store) GetEventsForSession(_ context.Context, sessionID string, opts co
 			selected = append(selected, &all[i])
 		}
 	}
+	selected = page(selected, opts.After, opts.Limit)
+
+	if opts.UseSnapshots {
+		snap, err := s.readSnapshot(sessionID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if snap != nil {
+			var tail []*events.Event
+			for _, ev := range selected {
+				if ev.Seq > snap.Seq() {
+					tail = append(tail, ev)
+				}
+			}
+			return snap, tail, nil
+		}
+	}
 	return nil, selected, nil
+}
+
+// page applies ReadOptions.After/Limit to an in-order event list. A file's
+// seqs start at 0, so After=0 (the zero value, "from the start") must not
+// filter anything; only a positive After floors the read.
+func page(all []*events.Event, after, limit int) []*events.Event {
+	var out []*events.Event
+	for _, ev := range all {
+		if after > 0 && ev.Seq <= after {
+			continue
+		}
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+		out = append(out, ev)
+	}
+	return out
 }
 
 // GetEventsForArc returns the events one arc is run from: everything in its

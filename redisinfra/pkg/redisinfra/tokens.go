@@ -11,79 +11,70 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
-const tokenChannelPrefix = "kharness:tokens:"
+const (
+	tokenChannelPrefix = "kharness:tokens:"
+	eventChannelPrefix = "kharness:events:"
+)
 
 func tokenChannel(sessionID string) string { return tokenChannelPrefix + sessionID }
+func eventChannel(sessionID string) string { return eventChannelPrefix + sessionID }
 
-// RedisTokenBroker moves streamed tokens over Redis Pub/Sub, one channel per
-// session: "kharness:tokens:{session}".
-//
-// Scaling: Redis Pub/Sub gives every subscriber its own connection, so a
-// broker that opened one per session would scale with sessions. Instead the
-// broker holds ONE psubscribe connection per process (pattern
-// "kharness:tokens:*") and demultiplexes by channel in memory: connections
-// scale with broker processes, not sessions, and one session's channel always
-// lands on one node, preserving its order. When a single node's fan-out CPU
-// becomes the limit, Redis Cluster shards by channel; past that, swap the
-// common.TokenBroker implementation for NATS JetStream — the interface is the
-// seam.
-type RedisTokenBroker struct {
-	client *redis.Client
+// pubsubDemux fans ONE psubscribe connection per process out to per-key
+// subscriber channels, so connections scale with broker instances, not with
+// the sessions subscribed. One session's channel always lands on one node,
+// preserving its order. When a single node's fan-out CPU becomes the limit,
+// Redis Cluster shards by channel; past that, swap the implementation behind
+// the common.TokenBroker / common.EventHintBroker interfaces — those
+// interfaces are the seam.
+type pubsubDemux[T any] struct {
+	client  *redis.Client
+	pattern string
+	keyOf   func(channel string) string
+	parse   func(payload string) (T, error)
 
 	mu     sync.Mutex
-	subs   map[string]map[chan common.StreamToken]struct{}
+	subs   map[string]map[chan T]struct{}
 	pubsub *redis.PubSub
-	done   chan struct{}
 }
 
-// NewRedisTokenBroker returns the broker over the given client.
-func NewRedisTokenBroker(client *redis.Client) *RedisTokenBroker {
-	return &RedisTokenBroker{
-		client: client,
-		subs:   map[string]map[chan common.StreamToken]struct{}{},
-		done:   make(chan struct{}),
-	}
+func newDemux[T any](client *redis.Client, pattern string, keyOf func(string) string, parse func(string) (T, error)) *pubsubDemux[T] {
+	return &pubsubDemux[T]{client: client, pattern: pattern, keyOf: keyOf, parse: parse, subs: map[string]map[chan T]struct{}{}}
 }
 
-// Publish sends one token to the session's channel.
-func (b *RedisTokenBroker) Publish(ctx context.Context, tok common.StreamToken) error {
-	raw, err := json.Marshal(tok)
-	if err != nil {
-		return err
-	}
-	return b.client.Publish(ctx, tokenChannel(tok.SessionID), raw).Err()
+func (d *pubsubDemux[T]) publish(ctx context.Context, channel, payload string) error {
+	return d.client.Publish(ctx, channel, payload).Err()
 }
 
-// Subscribe registers a channel for the session's tokens and returns it,
-// closed when cancel is called or ctx ends. All subscriptions share the
-// broker's one psubscribe connection.
-func (b *RedisTokenBroker) Subscribe(ctx context.Context, sessionID string) (<-chan common.StreamToken, func(), error) {
-	b.mu.Lock()
-	ch := make(chan common.StreamToken, 64)
-	if b.subs[sessionID] == nil {
-		b.subs[sessionID] = map[chan common.StreamToken]struct{}{}
+// subscribe registers a channel for one key and returns it, closed when
+// cancel is called or ctx ends. All subscriptions share the demux's one
+// psubscribe connection.
+func (d *pubsubDemux[T]) subscribe(ctx context.Context, key string) (<-chan T, func(), error) {
+	d.mu.Lock()
+	ch := make(chan T, 64)
+	if d.subs[key] == nil {
+		d.subs[key] = map[chan T]struct{}{}
 	}
-	b.subs[sessionID][ch] = struct{}{}
-	if b.pubsub == nil {
-		b.pubsub = b.client.PSubscribe(ctx, tokenChannelPrefix+"*")
-		if _, err := b.pubsub.Receive(ctx); err != nil {
-			b.mu.Unlock()
+	d.subs[key][ch] = struct{}{}
+	if d.pubsub == nil {
+		d.pubsub = d.client.PSubscribe(ctx, d.pattern)
+		if _, err := d.pubsub.Receive(ctx); err != nil {
+			d.mu.Unlock()
 			return nil, nil, err
 		}
-		go b.dispatch()
+		go d.dispatch()
 	}
-	b.mu.Unlock()
+	d.mu.Unlock()
 
 	var once sync.Once
 	cancel := func() {
 		once.Do(func() {
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			if set := b.subs[sessionID]; set != nil {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			if set := d.subs[key]; set != nil {
 				delete(set, ch)
 				close(ch)
 				if len(set) == 0 {
-					delete(b.subs, sessionID)
+					delete(d.subs, key)
 				}
 			}
 		})
@@ -96,24 +87,59 @@ func (b *RedisTokenBroker) Subscribe(ctx context.Context, sessionID string) (<-c
 }
 
 // dispatch reads the shared psubscribe connection and fans each message out
-// to the session's subscribers. It ends when the connection closes; a broker
-// that must survive Redis restarts reopens it here (tokens are ephemeral, so
-// a gap costs nothing but the deltas in it).
-func (b *RedisTokenBroker) dispatch() {
-	ch := b.pubsub.Channel()
+// to the key's subscribers. It ends when the connection closes; a broker that
+// must survive Redis restarts reopens it here (hints and tokens are
+// ephemeral, so a gap costs nothing but what was in it).
+func (d *pubsubDemux[T]) dispatch() {
+	ch := d.pubsub.Channel()
 	for msg := range ch {
-		sessionID := strings.TrimPrefix(msg.Channel, tokenChannelPrefix)
-		var tok common.StreamToken
-		if err := json.Unmarshal([]byte(msg.Payload), &tok); err != nil {
+		key := d.keyOf(msg.Channel)
+		v, err := d.parse(msg.Payload)
+		if err != nil {
 			continue
 		}
-		b.mu.Lock()
-		for sub := range b.subs[sessionID] {
+		d.mu.Lock()
+		for sub := range d.subs[key] {
 			select {
-			case sub <- tok:
-			default: // a slow listener drops tokens; they are ephemeral by design
+			case sub <- v:
+			default: // a slow listener drops the message; it is ephemeral by design
 			}
 		}
-		b.mu.Unlock()
+		d.mu.Unlock()
 	}
+}
+
+// RedisTokenBroker moves streamed tokens over Redis Pub/Sub, one channel per
+// session: "kharness:tokens:{session}". It holds ONE psubscribe connection per
+// process ("kharness:tokens:*") and demultiplexes by channel in memory.
+type RedisTokenBroker struct {
+	d *pubsubDemux[common.StreamToken]
+}
+
+var _ common.TokenBroker = (*RedisTokenBroker)(nil)
+
+// NewRedisTokenBroker returns the broker over the given client.
+func NewRedisTokenBroker(client *redis.Client) *RedisTokenBroker {
+	return &RedisTokenBroker{d: newDemux(client, tokenChannelPrefix+"*",
+		func(ch string) string { return strings.TrimPrefix(ch, tokenChannelPrefix) },
+		func(p string) (common.StreamToken, error) {
+			var tok common.StreamToken
+			err := json.Unmarshal([]byte(p), &tok)
+			return tok, err
+		})}
+}
+
+// Publish sends one token to the session's channel.
+func (b *RedisTokenBroker) Publish(ctx context.Context, tok common.StreamToken) error {
+	raw, err := json.Marshal(tok)
+	if err != nil {
+		return err
+	}
+	return b.d.publish(ctx, tokenChannel(tok.SessionID), string(raw))
+}
+
+// Subscribe registers a channel for the session's tokens and returns it,
+// closed when cancel is called or ctx ends.
+func (b *RedisTokenBroker) Subscribe(ctx context.Context, sessionID string) (<-chan common.StreamToken, func(), error) {
+	return b.d.subscribe(ctx, sessionID)
 }

@@ -71,6 +71,9 @@ func WithLogger(logger *slog.Logger) ArcWorkerOption {
 }
 
 // WithTokenSink gives a worker somewhere to stream replies as they arrive.
+// The agent only knows the common.TokenSink interface; to stream across
+// processes, wrap a broker: agent.WithTokenSink(common.BrokerTokenSink(broker)),
+// with the broker implementation (Redis, in-memory, ...) chosen by the host.
 func WithTokenSink(tokens TokenSink) ArcWorkerOption {
 	return func(w *ArcWorker) { w.tokens = tokens }
 }

@@ -325,7 +325,9 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
-	_, evs, err := s.Source.GetEventsForSession(r.Context(), sid, common.ReadOptions{})
+	// One paged read above the caller's high-water mark, served by the
+	// store's index — not a scan of the whole session.
+	_, evs, err := s.Source.GetEventsForSession(r.Context(), sid, common.ReadOptions{After: after, Limit: limit})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -333,12 +335,6 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	out := []*events.Event{}
 	next := after
 	for _, ev := range evs {
-		if ev.Seq <= after {
-			continue
-		}
-		if len(out) >= limit {
-			break
-		}
 		out = append(out, ev)
 		next = ev.Seq
 	}

@@ -72,7 +72,51 @@ vendor webhook receiver (`/webhooks/{source}`).
 
 ## Streaming notes
 
-Token deltas are ephemeral: the worker publishes `common.StreamToken`s to the
-broker (Redis Pub/Sub `kharness:tokens:{session}`), the stream endpoint
-forwards them, and nothing is persisted — the `ASSISTANT_MESSAGE` event is the
-authoritative record. An empty `Content` token is the end-of-message mark.
+The stream never polls. It reads the log once on connect, then wakes only on
+two channels, plus a 15s `: ping` keepalive that carries no query:
+
+- **Event hints**: every write goes through a persistor wrapped with
+  `common.PublishEvents(store, common.HintSink(hints))`, which publishes
+  `common.EventHint{session_id, last_seq}` to `kharness:events:{session}`
+  (Redis Pub/Sub). The stream then does one paged read
+  (`ReadOptions{After: last, Limit: 500}`, an indexed range scan on the
+  `(session_id, seq)` primary key) and frames the new events as `event: log`
+  with the SSE `id` = seq. `Last-Event-ID` resumes on reconnect.
+- **Tokens**: the worker publishes `common.StreamToken`s to
+  `kharness:tokens:{session}` via `common.BrokerTokenSink(broker)`; the stream
+  forwards them as `event: token` with derived `message_start` /
+  `message_end` frames.
+
+Both brokers hold ONE psubscribe connection per process and demux by channel
+in memory, so connections scale with processes, not sessions. Hints and
+tokens are ephemeral signals by design: a lost hint costs latency only,
+because the reader recovers by reading `seq > last` from the log (on
+reconnect, or via `GET /events?after=`); a lost token is recovered from the
+`ASSISTANT_MESSAGE` event. An empty `Content` token is the end-of-message
+mark.
+
+## Wiring it yourself (library use)
+
+Every module takes interfaces from `proto`, so a host plugs in its own
+plumbing:
+
+```go
+store, _ := pginfra.New(ctx, dsn)                    // or redisinfra, or your own common.EventPersistor
+rc := redis.NewClient(opt)
+hints := redisinfra.NewRedisEventHints(rc)           // common.EventHintBroker
+tokens := redisinfra.NewRedisTokenBroker(rc)         // common.TokenBroker
+
+persistor := common.PublishEvents(store, common.HintSink(hints)) // writes announce themselves
+worker := agent.NewArcWorker(..., agent.WithTokenSink(common.BrokerTokenSink(tokens)))
+
+srv := &api.Server{
+    Persistor: persistor, Source: store,
+    Enqueuer: redisinfra.NewRedisWorkQueue(rc),      // common.WorkEnqueuer
+    Cancels: redisinfra.NewRedisCancels(rc),
+    Broker: tokens, Hints: hints, Catalog: catalog,
+}
+```
+
+`cmd/api/main.go` is exactly this wiring with env vars. Swap any piece: the
+agent never imports an infra module, and `ingress` writes only through
+`common.EventPersistor` / `common.WorkEnqueuer`.

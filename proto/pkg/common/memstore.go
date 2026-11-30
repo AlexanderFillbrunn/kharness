@@ -60,17 +60,18 @@ func (m *MemStore) SaveSnapshot(_ context.Context, sessionID string, fold *histo
 }
 
 // GetEventsForSession returns the session's log, or the stored snapshot plus
-// the tail above it when asked for snapshots.
+// the tail above it when asked for snapshots. ReadOptions.After and .Limit
+// page the returned events.
 func (m *MemStore) GetEventsForSession(_ context.Context, sessionID string, opts ReadOptions) (*Snapshot, []*events.Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	all := append([]*events.Event(nil), m.logs[sessionID]...)
 	if opts.UseSnapshots {
 		if snap := m.snapshots[sessionID]; snap != nil {
-			return snap, eventsAbove(all, snap.Seq()), nil
+			return snap, page(eventsAbove(all, snap.Seq()), opts.After, opts.Limit), nil
 		}
 	}
-	return nil, all, nil
+	return nil, page(all, opts.After, opts.Limit), nil
 }
 
 // GetEventsForArc selects the events one arc is run from, exactly as any
@@ -101,6 +102,23 @@ func eventsAbove(all []*events.Event, seq int) []*events.Event {
 		if ev.Seq > seq {
 			out = append(out, ev)
 		}
+	}
+	return out
+}
+
+// page applies ReadOptions.After/Limit to an in-order event list. After=0
+// (the zero value, "from the start") must not filter anything, whatever seq
+// base the store uses; only a positive After floors the read.
+func page(all []*events.Event, after, limit int) []*events.Event {
+	var out []*events.Event
+	for _, ev := range all {
+		if after > 0 && ev.Seq <= after {
+			continue
+		}
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+		out = append(out, ev)
 	}
 	return out
 }

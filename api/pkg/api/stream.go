@@ -12,6 +12,10 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )
 
+// streamPageSize caps one log read behind a hint, so a burst of events is
+// framed in pages instead of one unbounded read.
+const streamPageSize = 500
+
 // stream serves GET /api/v1/sessions/{sid}/stream: an SSE tail of the session
 // log, plus token deltas when ?tokens=true and a broker is wired. Frames:
 //
@@ -20,14 +24,25 @@ import (
 //	event: message_start  first token of a reply
 //	event: message_end    empty token, or the ASSISTANT_MESSAGE event
 //
-// ?after=<seq> starts after that seq (default 0: the whole log, then live).
+// ?after=<seq> starts after that seq (default 0: the whole log, then live);
+// the Last-Event-ID header is honored the same way, so a reconnect resumes.
 // ?arc=<id> narrows log frames to one arc's events.
+//
+// There is no polling: the stream does one initial read, then wakes only on
+// event hints (Server.Hints) and tokens (Server.Broker), plus a 15s ping
+// keepalive that carries no query. A lost hint costs nothing — the client
+// re-reads by seq on reconnect or via GET /events?after=.
 func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	sid := r.PathValue("sid")
 	if s.sessionOr404(w, r, sid) == nil {
 		return
 	}
 	after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+	if after == 0 {
+		if h := r.Header.Get("Last-Event-ID"); h != "" {
+			after, _ = strconv.Atoi(h)
+		}
+	}
 	arc := r.URL.Query().Get("arc")
 	s.streamFrom(w, r, sid, after, r.URL.Query().Get("tokens") == "true", arc, "")
 }
@@ -67,37 +82,18 @@ func (s *Server) streamFrom(w http.ResponseWriter, r *http.Request, sid string, 
 	seenMessages := map[string]bool{}
 	ended := map[string]bool{}
 
-	var tokCh <-chan common.StreamToken
-	var cancelTokens func()
-	if tokens && s.Broker != nil {
-		ch, cancel, err := s.Broker.Subscribe(ctx, sid)
-		if err == nil {
-			tokCh, cancelTokens = ch, cancel
-			defer cancelTokens()
-		}
-	}
-
-	poll := time.NewTicker(200 * time.Millisecond)
-	defer poll.Stop()
-	ping := time.NewTicker(15 * time.Second)
-	defer ping.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ping.C:
-			fmt.Fprint(w, ": ping\n\n")
-			flusher.Flush()
-		case <-poll.C:
-			_, evs, err := s.Source.GetEventsForSession(ctx, sid, common.ReadOptions{})
+	// drain frames every event above last, in pages, and advances last.
+	drain := func() {
+		for {
+			_, evs, err := s.Source.GetEventsForSession(ctx, sid, common.ReadOptions{After: last, Limit: streamPageSize})
 			if err != nil {
-				continue
+				s.logger().WarnContext(ctx, "stream read failed, waiting for the next hint", "session", sid, "error", err)
+				return
+			}
+			if len(evs) == 0 {
+				return
 			}
 			for _, ev := range evs {
-				if ev.Seq <= last {
-					continue
-				}
 				last = ev.Seq
 				if arcFilter != "" && (ev.CorrelationID == nil || *ev.CorrelationID != arcFilter) &&
 					ev.Typ != events.ArcClosedEventType {
@@ -115,6 +111,52 @@ func (s *Server) streamFrom(w http.ResponseWriter, r *http.Request, sid string, 
 					frame("done", strconv.Itoa(ev.Seq), map[string]any{"arc": closeOnArc})
 					return
 				}
+			}
+			if len(evs) < streamPageSize {
+				return
+			}
+		}
+	}
+	drain() // initial read: everything up to now
+
+	var hintCh <-chan common.EventHint
+	if s.Hints != nil {
+		ch, cancel, err := s.Hints.Subscribe(ctx, sid)
+		if err == nil {
+			hintCh = ch
+			defer cancel()
+		} else {
+			s.logger().WarnContext(ctx, "hint subscribe failed, the log tail is frozen", "session", sid, "error", err)
+		}
+	}
+
+	var tokCh <-chan common.StreamToken
+	var cancelTokens func()
+	if tokens && s.Broker != nil {
+		ch, cancel, err := s.Broker.Subscribe(ctx, sid)
+		if err == nil {
+			tokCh, cancelTokens = ch, cancel
+			defer cancelTokens()
+		}
+	}
+
+	ping := time.NewTicker(15 * time.Second)
+	defer ping.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ping.C:
+			fmt.Fprint(w, ": ping\n\n")
+			flusher.Flush()
+		case h, ok := <-hintCh:
+			if !ok {
+				hintCh = nil
+				continue
+			}
+			if h.SessionID == sid && h.LastSeq > last {
+				drain()
 			}
 		case tok, ok := <-tokCh:
 			if !ok {

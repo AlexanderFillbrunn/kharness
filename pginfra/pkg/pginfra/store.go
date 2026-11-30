@@ -134,22 +134,29 @@ func (s *Store) SaveSnapshot(ctx context.Context, sessionID string, fold *histor
 }
 
 // GetEventsForSession returns the session's log, or the stored snapshot plus
-// the tail above it when snapshots are asked for.
+// the tail above it when snapshots are asked for. ReadOptions.After and
+// .Limit page the returned events: After is the last seq seen and Limit the
+// page size, so a tail reads above its high-water mark in cheap indexed
+// range scans on the (session_id, seq) primary key.
 func (s *Store) GetEventsForSession(ctx context.Context, sessionID string, opts common.ReadOptions) (*common.Snapshot, []*events.Event, error) {
+	after := opts.After
 	if opts.UseSnapshots {
 		snap, err := s.snapshot(ctx, sessionID)
 		if err != nil {
 			return nil, nil, err
 		}
 		if snap != nil {
-			tail, err := s.readFrom(ctx, sessionID, snap.Seq())
+			if snap.Seq() > after {
+				after = snap.Seq()
+			}
+			tail, err := s.readFrom(ctx, sessionID, after, opts.Limit)
 			if err != nil {
 				return nil, nil, err
 			}
 			return snap, tail, nil
 		}
 	}
-	all, err := s.readFrom(ctx, sessionID, 0)
+	all, err := s.readFrom(ctx, sessionID, after, opts.Limit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -172,7 +179,7 @@ func (s *Store) GetEventsForArc(ctx context.Context, ref common.ArcRef, opts com
 
 // TaskState reads one task's state with a targeted scan of the session log.
 func (s *Store) TaskState(ctx context.Context, sessionID, taskID string) (*common.TaskState, error) {
-	all, err := s.readFrom(ctx, sessionID, 0)
+	all, err := s.readFrom(ctx, sessionID, 0, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -198,9 +205,17 @@ func (s *Store) snapshot(ctx context.Context, sessionID string) (*common.Snapsho
 	return &common.Snapshot{SessionID: sessionID, SavedAt: time.Now(), Fold: fold}, nil
 }
 
-func (s *Store) readFrom(ctx context.Context, sessionID string, afterSeq int) ([]*events.Event, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT raw FROM kharness_events WHERE session_id = $1 AND seq > $2 ORDER BY seq`, sessionID, afterSeq)
+// readFrom reads the events with seq > afterSeq in seq order, capped at
+// limit rows when limit > 0. The (session_id, seq) primary key makes this an
+// index range scan, so tailing a busy session costs a page, not a scan.
+func (s *Store) readFrom(ctx context.Context, sessionID string, afterSeq, limit int) ([]*events.Event, error) {
+	query := `SELECT raw FROM kharness_events WHERE session_id = $1 AND seq > $2 ORDER BY seq`
+	args := []any{sessionID, afterSeq}
+	if limit > 0 {
+		query += ` LIMIT $3`
+		args = append(args, limit)
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

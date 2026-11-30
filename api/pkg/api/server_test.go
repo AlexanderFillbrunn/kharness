@@ -36,16 +36,19 @@ func (f *fakeEnqueuer) Enqueue(_ context.Context, ref common.ArcRef, agentID str
 	return nil
 }
 
-func newTestServer(t *testing.T) (*Server, *common.MemStore, *fakeEnqueuer, *common.MemTokenBroker) {
+func newTestServer(t *testing.T) (*Server, *common.MemStore, *fakeEnqueuer, *common.MemTokenBroker, *common.MemEventHints) {
 	t.Helper()
 	store := common.NewMemStore()
 	enq := &fakeEnqueuer{}
 	broker := common.NewMemTokenBroker()
+	hints := common.NewMemEventHints()
+	// The same wiring cmd/api uses: writes announce themselves on the hint bus.
+	persistor := common.PublishEvents(store, common.HintSink(hints))
 	srv := &Server{
-		Persistor: store, Source: store, Enqueuer: enq,
-		Broker: broker, Catalog: NewMemCatalog(),
+		Persistor: persistor, Source: store, Enqueuer: enq,
+		Broker: broker, Hints: hints, Catalog: NewMemCatalog(),
 	}
-	return srv, store, enq, broker
+	return srv, store, enq, broker, hints
 }
 
 func do(t *testing.T, srv *Server, method, path string, body any) *httptest.ResponseRecorder {
@@ -82,7 +85,7 @@ func createAgentAndSession(t *testing.T, srv *Server) (agent, sid string) {
 }
 
 func TestAgentCRUD(t *testing.T) {
-	srv, _, _, _ := newTestServer(t)
+	srv, _, _, _, _ := newTestServer(t)
 	if rec := do(t, srv, "POST", "/api/v1/agents", apiproto.AgentRequest{Name: "a1", Description: "d"}); rec.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}
@@ -104,7 +107,7 @@ func TestAgentCRUD(t *testing.T) {
 }
 
 func TestAuthMiddleware(t *testing.T) {
-	srv, _, _, _ := newTestServer(t)
+	srv, _, _, _, _ := newTestServer(t)
 	srv.Token = "secret"
 	if rec := do(t, srv, "GET", "/healthz", nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no token: %d, want 401", rec.Code)
@@ -121,7 +124,7 @@ func TestAuthMiddleware(t *testing.T) {
 // Posting a message writes the opening event under a new arc and enqueues the
 // arc for a worker with the opening event's seq as the trigger.
 func TestPostMessageOpensArcAndEnqueues(t *testing.T) {
-	srv, store, enq, _ := newTestServer(t)
+	srv, store, enq, _, _ := newTestServer(t)
 	_, sid := createAgentAndSession(t, srv)
 
 	rec := do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{Content: "hello"})
@@ -145,7 +148,7 @@ func TestPostMessageOpensArcAndEnqueues(t *testing.T) {
 }
 
 func TestListMessagesAndEvents(t *testing.T) {
-	srv, _, _, _ := newTestServer(t)
+	srv, _, _, _, _ := newTestServer(t)
 	_, sid := createAgentAndSession(t, srv)
 	do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{Content: "hi"})
 
@@ -164,7 +167,7 @@ func TestListMessagesAndEvents(t *testing.T) {
 }
 
 func TestCancelArcWritesCancelAndEnqueues(t *testing.T) {
-	srv, store, enq, _ := newTestServer(t)
+	srv, store, enq, _, _ := newTestServer(t)
 	_, sid := createAgentAndSession(t, srv)
 	rec := do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{Content: "go"})
 	var resp apiproto.SendMessageResponse
@@ -189,7 +192,7 @@ func TestCancelArcWritesCancelAndEnqueues(t *testing.T) {
 // The stream endpoint serves log frames with the seq as the SSE id, then token
 // frames from the broker with message_start/message_end derived.
 func TestStreamServesLogAndTokenFrames(t *testing.T) {
-	srv, _, _, broker := newTestServer(t)
+	srv, _, _, broker, _ := newTestServer(t)
 	_, sid := createAgentAndSession(t, srv)
 	do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{Content: "hi"})
 
@@ -260,7 +263,7 @@ func TestStreamServesLogAndTokenFrames(t *testing.T) {
 // Answering a waiting task requires the pending question's event ID as
 // request_id; anything else is a conflict.
 func TestProvideTaskInputChecksRequestID(t *testing.T) {
-	srv, store, _, _ := newTestServer(t)
+	srv, store, _, _, _ := newTestServer(t)
 	_, sid := createAgentAndSession(t, srv)
 	actor := users.Actor{UserID: "alice"}
 	arc := "arc-1"
@@ -307,5 +310,108 @@ func TestProvideTaskInputChecksRequestID(t *testing.T) {
 	rec = do(t, srv, "POST", "/api/v1/sessions/"+sid+"/tasks/"+taskID+"/input", apiproto.ProvideTaskInputRequest{RequestID: requestID, Input: "again"})
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("second input: %d, want 409", rec.Code)
+	}
+}
+
+// countingSource counts log reads, so a test can prove the stream never polls.
+type countingSource struct {
+	common.EventSource
+	mu    sync.Mutex
+	reads int
+}
+
+func (c *countingSource) GetEventsForSession(ctx context.Context, sessionID string, opts common.ReadOptions) (*common.Snapshot, []*events.Event, error) {
+	c.mu.Lock()
+	c.reads++
+	c.mu.Unlock()
+	return c.EventSource.GetEventsForSession(ctx, sessionID, opts)
+}
+
+func (c *countingSource) readCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reads
+}
+
+// The stream reads the log once on connect and once per event hint — never on
+// a timer. A token frame causes no read at all.
+func TestStreamReadsOnlyOnConnectAndOnHints(t *testing.T) {
+	srv, store, enq, broker, _ := newTestServer(t)
+	src := &countingSource{EventSource: store}
+	srv.Source = src
+	_, sid := createAgentAndSession(t, srv)
+	do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{Content: "hi"})
+	arc := enq.items[0].ref.ArcID
+
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+"/api/v1/sessions/"+sid+"/stream?after=0&tokens=true", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("stream: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	lines := make(chan string, 64)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+	waitFrame := func(wantEvent string) string {
+		t.Helper()
+		var event, data string
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case l := <-lines:
+				switch {
+				case strings.HasPrefix(l, "event: "):
+					event = strings.TrimPrefix(l, "event: ")
+				case strings.HasPrefix(l, "data: "):
+					data = strings.TrimPrefix(l, "data: ")
+					if event == wantEvent {
+						return data
+					}
+					event = ""
+				}
+			case <-deadline:
+				t.Fatalf("timed out waiting for a %s frame", wantEvent)
+			}
+		}
+	}
+
+	// Initial read frames the posted user message; exactly one log read so far.
+	if data := waitFrame("log"); !strings.Contains(data, "USER_MESSAGE") {
+		t.Fatalf("first log frame = %s", data)
+	}
+	if n := src.readCount(); n != 1 {
+		t.Fatalf("reads after connect = %d, want 1", n)
+	}
+
+	// A token wakes the stream but must not cause a log read.
+	_ = broker.Publish(context.Background(), common.StreamToken{SessionID: sid, ArcID: arc, MessageID: "m1", Content: "hel", Seq: 1})
+	waitFrame("token")
+	time.Sleep(300 * time.Millisecond)
+	if n := src.readCount(); n != 1 {
+		t.Fatalf("reads after a token = %d, want 1 (no polling)", n)
+	}
+
+	// A write through the hint-wrapped persistor wakes the stream: one more
+	// read, and the new event arrives as a log frame with its seq as the id.
+	if _, err := srv.Persistor.Persist(ctx, &events.Event{
+		SessionID: sid, AgentID: "helper", Typ: events.AssistantMessageEventType, CorrelationID: &arc,
+		Payload: events.AssistantMessagePayload{Content: "hello"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if data := waitFrame("log"); !strings.Contains(data, "ASSISTANT_MESSAGE") {
+		t.Fatalf("post-hint log frame = %s", data)
+	}
+	if n := src.readCount(); n != 2 {
+		t.Fatalf("reads after a hint = %d, want 2", n)
 	}
 }
