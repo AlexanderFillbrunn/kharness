@@ -4,21 +4,20 @@
 package harness
 
 import (
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"context"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
-	"fillbrunn.ai/kube-agent/devchat/internal/filestore"
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
-	"fillbrunn.ai/kube-agent/proto/pkg/history"
+	"fillbrunn.ai/kube-agent/devchat/internal/filestore"
 	"fillbrunn.ai/kube-agent/ingress/pkg/ingress"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -126,22 +125,23 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// announces, the worker watches. In one process they could have been the
 	// run's own CancelFunc, but then the harness would exercise a path nothing
 	// else has.
-	cancels := agent.NewLocalCancels()
-	// The two enqueuers are built before the workers they dispatch to,
-	// because each worker is built with the other's queue: the arc worker
-	// starts the compactions its runs report, and the compaction worker's
-	// completion scan re-enqueues the arcs a landed compaction releases.
-	enqueuer := &arcEnqueuer{relay: relay}
-	compactionStart := &compactionStarter{relay: relay}
+	cancels := common.NewMemCancels()
+	// One in-process queue serves both workers: the arc worker starts the
+	// compactions its runs report through it, and the compaction worker's
+	// completion scan re-enqueues the arcs a landed compaction releases. A
+	// settled item reports to the screen, so a run a report started shows
+	// as done.
+	queue := common.NewMemWorkQueue()
+	queue.OnSettled = func(_ common.WorkItem, err error) { relay.send(arcDoneMsg{err: err}) }
 	// Interrupts are disclosed as notes: a run resumed after a human answered
 	// has to be told what was asked and what was answered, which the default
 	// elide would hide.
 	modes := history.DefaultModes()
 	modes.Interrupt = history.TreatmentNote
-	worker, err := agent.NewArcWorker(persistor, store, resolver, agent.NewLocalLease(),
+	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NewMemArcLease(),
 		agent.WithTokenSink(screenTokens{relay: relay}),
 		agent.WithCancelWatcher(cancels),
-		agent.WithCompactionStarter(compactionStart),
+		agent.WithCompactionStarter(queue),
 		agent.WithTaskController(runner),
 		agent.WithModes(modes),
 		agent.WithSnapshotPolicy(agent.SnapshotPolicy{Enabled: true}),
@@ -149,23 +149,27 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	enqueuer.worker = worker
 
 	// The compaction worker serves the compactions a due round reports, under
 	// a lease scoped to the session rather than to an arc, since a compaction
 	// names no arc.
 	compactionWorker, err := agent.NewCompactionWorker(persistor, store, resolver,
-		agent.NewLocalSessionLease(), enqueuer, history.DefaultModes(),
+		common.NewMemSessionLease(), queue, history.DefaultModes(),
 		agent.WithCompactionSnapshotPolicy(agent.SnapshotPolicy{Enabled: true}),
 		agent.WithCompactionLogger(logger))
 	if err != nil {
 		return err
 	}
-	compactionStart.worker = compactionWorker
 
-	// The work queue in this harness is the worker itself: an arc a report
-	// opened becomes a work item served from the same place a person's turn
-	// is, in arrival order, and the lease keeps two runs off one arc.
+	// The queue is served for the lifetime of the interface; cancelling the
+	// context on the way out makes Consume drain the in-flight items.
+	queueCtx, stopQueue := context.WithCancel(context.Background())
+	defer stopQueue()
+	go func() { _ = queue.Consume(queueCtx, worker, compactionWorker) }()
+
+	// The work queue is the shared in-process one: an arc a report opened
+	// becomes a work item served from the same queue a person's turn is, in
+	// arrival order, and the lease keeps two runs off one arc.
 
 	session := &session{
 		id:         storePath,
@@ -177,7 +181,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 		// No answering-side policy hooks in the harness itself; the session's
 		// hooks field is where a policy layer would plug in.
 		hooks: agent.Hooks{},
-		actor:      users.Actor{UserID: userID, TenantID: "dev"},
+		actor: users.Actor{UserID: userID, TenantID: "dev"},
 	}
 
 	// The inbound half. A task calls this rather than writing to the log, which
@@ -186,7 +190,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// The ingress resolves reports against the runner's own held kinds, not
 	// against the agent's resolver: the ingress and the agent are separate
 	// halves, and in a deployed tier each process resolves on its own.
-	reports, err := ingress.NewTaskReports(persistor, store, runner, enqueuer, ingress.WithReportsLogger(logger))
+	reports, err := ingress.NewTaskReports(persistor, store, runner, queue, ingress.WithReportsLogger(logger))
 	if err != nil {
 		return err
 	}
@@ -224,60 +228,10 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	return err
 }
 
-// arcEnqueuer is the devchat work queue: an arc a report opened is served by
-// the worker on its own goroutine, from the same queue a person's turn is
-// served from. A run that finds the arc's lease held comes back later, since
-// the holder's run covers the item by then.
-type arcEnqueuer struct {
-	worker *agent.ArcWorker
-	relay  *sender
-}
-
-func (e *arcEnqueuer) Enqueue(_ context.Context, ref common.ArcRef, agentID string, triggerSeq int) error {
-	go func() {
-		for {
-			worked, err := e.worker.Work(context.Background(), ref, agentID, triggerSeq)
-			if err != nil {
-				e.relay.send(arcDoneMsg{err: err})
-				return
-			}
-			if worked {
-				return
-			}
-			// The arc is held by another run, which is reading the same log.
-			time.Sleep(50 * time.Millisecond)
-		}
-	}()
-	return nil
-}
-
-// compactionStarter starts a compaction outside the run that reported it: the
-// compaction worker runs on its own goroutine, in parallel with the run, the
-// same way an arc item is served by the arc worker on its own. A run that
-// finds the session's lease held comes back later, since the holder's
-// compaction covers the request by then.
-type compactionStarter struct {
-	worker *agent.CompactionWorker
-	relay  *sender
-}
-
-func (s *compactionStarter) StartCompaction(_ context.Context, sessionID, requestID, agentID string) {
-	go func() {
-		for {
-			worked, err := s.worker.Work(context.Background(), sessionID, requestID, agentID)
-			if err != nil {
-				s.relay.send(arcDoneMsg{err: err})
-				return
-			}
-			if worked {
-				return
-			}
-			// The session is held by another compaction, which is reading
-			// the same log.
-			time.Sleep(50 * time.Millisecond)
-		}
-	}()
-}
+// The devchat work queue is common.MemWorkQueue, the same single-process
+// queue a CLI would use: one queue serves both workers, a run that finds the
+// arc's lease held is retried by the consumer, and a settled item reports to
+// the screen through the queue's OnSettled hook.
 
 // writeDefaultSettings leaves a settings file for the resolver to read, so a
 // first run has an agent and the prompt, the model and the tools are there to

@@ -25,7 +25,7 @@ func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	lease := NewLocalLease()
+	lease := common.NewMemArcLease()
 	worker, err := NewArcWorker(&logStore{}, &logStore{}, NewFixedResolver(agent), lease)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

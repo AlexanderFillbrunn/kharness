@@ -467,14 +467,14 @@ func WithCompactionSnapshotPolicy(policy SnapshotPolicy) CompactionWorkerOption 
 }
 
 // NewCompactionWorker builds a compaction worker from the parts a compaction
-// is made of. A nil lease becomes a LocalSessionLease; a nil enqueuer leaves
+// is made of. A nil lease becomes a common.MemSessionLease; a nil enqueuer leaves
 // the completion scan with nowhere to send resumed arcs.
 func NewCompactionWorker(persistor common.EventPersistor, source common.EventSource, resolver CompactionResolver, lease SessionLease, enqueuer common.WorkEnqueuer, modes history.Modes, options ...CompactionWorkerOption) (*CompactionWorker, error) {
 	if persistor == nil || source == nil || resolver == nil {
 		return nil, errors.New("a compaction worker needs a persistor, a source and a resolver")
 	}
 	if lease == nil {
-		lease = NewLocalSessionLease()
+		lease = common.NewMemSessionLease()
 	}
 	worker := &CompactionWorker{
 		persistor: persistor,

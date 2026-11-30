@@ -144,13 +144,13 @@ func WithSnapshotPolicy(policy SnapshotPolicy) ArcWorkerOption {
 }
 
 // NewArcWorker builds a worker from the parts a run is made of. A nil lease
-// becomes a LocalLease.
+// becomes a common.MemArcLease.
 func NewArcWorker(persistor common.EventPersistor, source common.EventSource, resolver AgentResolver, lease ArcLease, options ...ArcWorkerOption) (*ArcWorker, error) {
 	if persistor == nil || source == nil || resolver == nil {
 		return nil, errors.New("an arc worker needs a persistor, a source and a resolver")
 	}
 	if lease == nil {
-		lease = NewLocalLease()
+		lease = common.NewMemArcLease()
 	}
 	worker := &ArcWorker{persistor: persistor, source: source, resolver: resolver, lease: lease, modes: history.DefaultModes()}
 	for _, option := range options {
