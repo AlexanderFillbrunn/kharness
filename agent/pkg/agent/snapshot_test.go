@@ -178,7 +178,7 @@ func TestCompactionWorkerSavesASnapshotAfterTheCompacted(t *testing.T) {
 		suspendEvent(6, "a1", "req-1"),
 	)
 	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(prunePlan()),
-		NewLocalSessionLease(), &fakeArcEnqueuer{}, history.DefaultModes(),
+		common.NewMemSessionLease(), &fakeArcEnqueuer{}, history.DefaultModes(),
 		WithCompactionSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)

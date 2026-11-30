@@ -572,7 +572,6 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	}
 	m.session.worker = worker
 
-
 	m.input.SetValue("next question")
 	tm, _ = m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = tm.(model)
@@ -654,7 +653,7 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 		nil, nil,
 		map[string]agent.ModelFactory{"test": func(ref agent.ModelRef) (agent.LLM, error) {
 			return agent.NewOpenAI("test-key", ref.Name, agent.WithBaseURL(recorder.URL)), nil
-			}},
+		}},
 	)
 	persistor := common.MintIdentity(store)
 	worker, err := agent.NewArcWorker(persistor, store, resolver, nil)
@@ -745,7 +744,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 
 	msgs := make(chan tea.Msg, 1000)
 	persistor := common.PublishEvents(common.MintIdentity(common.GuardCancellation(store, store)), queueSink{msgs})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), agent.NewLocalLease())
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease())
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
