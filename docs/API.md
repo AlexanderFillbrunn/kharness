@@ -48,7 +48,7 @@ Messages and the log:
 - `GET .../stream?after=<seq>&tokens=true|false&arc=` — SSE tail of the log:
   `event: log` (SSE `id` = seq, `Last-Event-ID` resumes), `event: token`,
   `event: message_start` / `event: message_end` (derived: first token of a
-  message / empty end-mark token or the `ASSISTANT_MESSAGE` event), `: ping`
+  message / end-mark token (`end:true`, empty content) or the `ASSISTANT_MESSAGE` event), `: ping`
   heartbeats
 - `POST .../cancel` — `{arc?, reason?}` → persists `CANCEL`, notifies the run,
   enqueues the arc
@@ -92,8 +92,9 @@ in memory, so connections scale with processes, not sessions. Hints and
 tokens are ephemeral signals by design: a lost hint costs latency only,
 because the reader recovers by reading `seq > last` from the log (on
 reconnect, or via `GET /events?after=`); a lost token is recovered from the
-`ASSISTANT_MESSAGE` event. An empty `Content` token is the end-of-message
-mark.
+`ASSISTANT_MESSAGE` event. The end-of-message mark is a token with `End` set
+(`end:true` in JSON, omitted when false) and empty `Content` — it records that
+the stream ended, nothing about persistence.
 
 ## Wiring it yourself (library use)
 

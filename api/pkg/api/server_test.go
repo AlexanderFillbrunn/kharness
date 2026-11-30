@@ -251,7 +251,7 @@ func TestStreamServesLogAndTokenFrames(t *testing.T) {
 	if head, data := readFrame(); head != "message_start|" || !strings.Contains(data, "m1") {
 		t.Fatalf("message_start = %q %s", head, data)
 	}
-	_ = broker.Publish(context.Background(), common.StreamToken{SessionID: sid, MessageID: "m1", Seq: 2}) // empty content: end mark
+	_ = broker.Publish(context.Background(), common.StreamToken{SessionID: sid, MessageID: "m1", Seq: 2, End: true}) // end mark
 	if head, _ := readFrame(); head != "token|" {
 		t.Fatalf("end token frame = %q", head)
 	}

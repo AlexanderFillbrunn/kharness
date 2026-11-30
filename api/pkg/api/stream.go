@@ -22,7 +22,7 @@ const streamPageSize = 500
 //	event: log            a persisted event; the SSE id is its seq (Last-Event-ID resumes)
 //	event: token          an ephemeral streamed delta (never persisted)
 //	event: message_start  first token of a reply
-//	event: message_end    empty token, or the ASSISTANT_MESSAGE event
+//	event: message_end    the end-mark token (End set, empty content), or the ASSISTANT_MESSAGE event
 //
 // ?after=<seq> starts after that seq (default 0: the whole log, then live);
 // the Last-Event-ID header is honored the same way, so a reconnect resumes.
@@ -167,7 +167,7 @@ func (s *Server) streamFrom(w http.ResponseWriter, r *http.Request, sid string, 
 				continue
 			}
 			frame("token", "", tok)
-			if tok.Content == "" {
+			if tok.End {
 				frame("message_end", "", map[string]any{"message_id": tok.MessageID})
 				ended[tok.MessageID] = true
 			} else if !seenMessages[tok.MessageID] {
