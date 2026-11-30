@@ -14,8 +14,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 // A work item that cannot say who works the arc is refused before anything is
@@ -574,16 +574,27 @@ func TestSelectedTasksRouteCancelToTheStartingSource(t *testing.T) {
 	if _, err := selected.Start(context.Background(), "tb", ref, nil); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if err := selected.Cancel(context.Background(), ref, "done"); err != nil {
+	// Routing is by the task's kind name, which the log holds — the selection
+	// keeps no per-task state.
+	combiner, ok := selected.(taskSourceForName)
+	if !ok {
+		t.Fatal("the selected set does not resolve sources by kind name")
+	}
+	src, ok := combiner.SourceForTaskName("tb")
+	if !ok {
+		t.Fatal("no source for kind tb")
+	}
+	addr := common.TaskAddress{SessionID: "s", ExternalRef: "task-1"}
+	if err := src.Cancel(context.Background(), addr, "done"); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
 	if len(a.cancelled) != 0 || len(b.cancelled) != 1 {
 		t.Errorf("cancelled a=%v b=%v, want only source b's task reached", a.cancelled, b.cancelled)
 	}
 
-	// A task this process never started has no source to route to.
-	if err := selected.Cancel(context.Background(), common.TaskRef{ID: "elsewhere"}, ""); err == nil {
-		t.Error("a cancel for a task started elsewhere was routed")
+	// A kind the selection does not hold has no source to route to.
+	if _, ok := combiner.SourceForTaskName("elsewhere"); ok {
+		t.Error("a source was resolved for a kind that was never selected")
 	}
 }
 

@@ -47,12 +47,19 @@ func (s *sessionController) Start(ctx context.Context, name string, ref TaskRef,
 	return s.controller.Start(ctx, name, s.fill(ref), args)
 }
 
-func (s *sessionController) Cancel(ctx context.Context, ref TaskRef, reason string) error {
-	return s.controller.Cancel(ctx, s.fill(ref), reason)
+func (s *sessionController) fillAddr(addr TaskAddress) TaskAddress {
+	if addr.SessionID == "" {
+		addr.SessionID = s.sessionID
+	}
+	return addr
 }
 
-func (s *sessionController) ProvideInput(ctx context.Context, ref TaskRef, requestID, input string) error {
-	return s.controller.ProvideInput(ctx, s.fill(ref), requestID, input)
+func (s *sessionController) Cancel(ctx context.Context, addr TaskAddress, reason string) error {
+	return s.controller.Cancel(ctx, s.fillAddr(addr), reason)
+}
+
+func (s *sessionController) ProvideInput(ctx context.Context, addr TaskAddress, requestID, input string) error {
+	return s.controller.ProvideInput(ctx, s.fillAddr(addr), requestID, input)
 }
 
 // TaskLaunch is what a controller's Start returned for the invocation: what
@@ -91,20 +98,22 @@ type TaskController interface {
 	// anyway.
 	Start(ctx context.Context, name string, ref TaskRef, args any) (*TaskLaunch, error)
 
-	// Cancel asks a task to stop. It does not settle the task: what became of
-	// work under way is the runner's to report.
-	Cancel(ctx context.Context, ref TaskRef, reason string) error
+	// Cancel asks a task to stop, addressed at the runner that holds it: the
+	// address carries the external ref the launch result recorded. It does
+	// not settle the task: what became of work under way is the runner's to
+	// report.
+	Cancel(ctx context.Context, addr TaskAddress, reason string) error
 
-	// ProvideInput hands a waiting task what it asked for. requestID is the
-	// request being answered, which a task mints before it asks and the
-	// INPUT_REQUESTED event is written under.
+	// ProvideInput hands a waiting task what it asked for, addressed the same
+	// way. requestID is the request being answered, which a task mints before
+	// it asks and the INPUT_REQUESTED event is written under.
 	//
 	// It must be refused unless the task is still waiting on that request, so
 	// a second answer to one question is turned away rather than delivered
 	// twice. Only the implementation can decide this. A caller decides from a
 	// replay taken before it called, and two callers holding an answer to the
 	// same question both read that the task was waiting.
-	ProvideInput(ctx context.Context, ref TaskRef, requestID, input string) error
+	ProvideInput(ctx context.Context, addr TaskAddress, requestID, input string) error
 }
 
 // NotificationClass is the declaration of one named class of notification a

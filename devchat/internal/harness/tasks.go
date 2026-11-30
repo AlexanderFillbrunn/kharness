@@ -181,11 +181,12 @@ func (l *localTasks) start(name string, ref common.TaskRef, _ any) error {
 }
 
 // Cancel asks a running audit to stop. It settles nothing: the goroutine
-// reports what became of it, which is what a job runner would do too.
-func (l *localTasks) Cancel(_ context.Context, ref common.TaskRef, _ string) error {
-	task, ok := l.lookup(ref.ID)
+// reports what became of it, which is what a job runner would do too. The
+// address carries the external ref, which for a local task is our own ID.
+func (l *localTasks) Cancel(_ context.Context, addr common.TaskAddress, _ string) error {
+	task, ok := l.lookup(addr.ExternalRef)
 	if !ok {
-		return fmt.Errorf("task %s is not running here", ref.ID)
+		return fmt.Errorf("task %s is not running here", addr.ExternalRef)
 	}
 	task.cancel()
 	return nil
@@ -194,16 +195,16 @@ func (l *localTasks) Cancel(_ context.Context, ref common.TaskRef, _ string) err
 // ProvideInput hands a waiting audit its answer, and refuses an answer to a
 // question it has moved on from. This is the only place that can: whoever
 // calls decided from a replay taken before the call.
-func (l *localTasks) ProvideInput(_ context.Context, ref common.TaskRef, requestID, input string) error {
+func (l *localTasks) ProvideInput(_ context.Context, addr common.TaskAddress, requestID, input string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	task, ok := l.running[ref.ID]
+	task, ok := l.running[addr.ExternalRef]
 	if !ok {
-		return fmt.Errorf("task %s is not running here", ref.ID)
+		return fmt.Errorf("task %s is not running here", addr.ExternalRef)
 	}
 	if task.awaiting != requestID {
-		return fmt.Errorf("task %s is not waiting on request %s", ref.ID, requestID)
+		return fmt.Errorf("task %s is not waiting on request %s", addr.ExternalRef, requestID)
 	}
 
 	// Clearing the request first is what makes the refusal exact. The channel
