@@ -14,15 +14,18 @@ import (
 // StreamToken is one piece of a reply as the model writes it, addressed well
 // enough to route from another process.
 type StreamToken struct {
-	SessionID string
-	ArcID     string
+	SessionID string `json:"session_id"`
+	ArcID     string `json:"arc_id"`
 
 	// MessageID is the assistant message that will record this reply. It is
 	// minted before the model is called, so the tokens can name it.
-	MessageID string
+	MessageID string `json:"message_id"`
 
-	Content string
-	Seq     int
+	Content string `json:"content"`
+	Seq     int    `json:"seq"`
+
+	// End marks the end of the message's stream, on top of the empty Content.
+	End bool `json:"end,omitempty"`
 }
 
 // TokenSink takes a reply as it is written.
@@ -300,6 +303,7 @@ func (w *ArcWorker) tokenSink(ctx context.Context, ref common.ArcRef) common.Sin
 			MessageID: tok.MessageID,
 			Content:   tok.Content,
 			Seq:       tok.Seq,
+			End:       tok.End,
 		})
 		return nil
 	})
