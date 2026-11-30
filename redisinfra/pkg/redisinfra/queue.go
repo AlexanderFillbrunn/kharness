@@ -72,13 +72,7 @@ func (i WorkItem) ref() common.ArcRef {
 // isCompaction reports whether the item is a compaction rather than an arc run.
 func (i WorkItem) isCompaction() bool { return i.Kind == common.WorkItemKindCompaction }
 
-// The queue contracts live in proto/pkg/common (ArcRunner, CompactionRunner,
-// WorkQueue); these aliases keep this package's call sites unchanged.
-type ArcRunner = common.ArcRunner
-type CompactionRunner = common.CompactionRunner
-type WorkQueue = common.WorkQueue
-
-// RedisWorkQueue is a WorkQueue on Redis streams.
+// RedisWorkQueue is a common.WorkQueue on Redis streams.
 //
 // A stream rather than a list, because a list forgets an item the moment it
 // is popped and a stream does not: an item is settled by an explicit
@@ -210,7 +204,7 @@ func NewRedisWorkQueue(client *redis.Client, options ...QueueOption) (*RedisWork
 	return q, nil
 }
 
-var _ WorkQueue = (*RedisWorkQueue)(nil)
+var _ common.WorkQueue = (*RedisWorkQueue)(nil)
 
 // Enqueue adds an item for the arc named to the stream.
 //
@@ -289,7 +283,7 @@ var (
 // A nil compactions is allowed: the consumer then serves arc items only and
 // leaves compaction items pending, for autoclaim to offer a consumer that
 // has a compaction worker.
-func (q *RedisWorkQueue) Consume(ctx context.Context, arcs ArcRunner, compactions CompactionRunner) error {
+func (q *RedisWorkQueue) Consume(ctx context.Context, arcs common.ArcRunner, compactions common.CompactionRunner) error {
 	if arcs == nil {
 		return errors.New("a work queue consumes through an arc worker")
 	}
@@ -327,7 +321,7 @@ func (q *RedisWorkQueue) ensureGroup(ctx context.Context) error {
 // them for longer than the claim idle time. A consumer that died mid-run
 // leaves its entries pending here, and this is what keeps its death from
 // stranding the runs those entries owed.
-func (q *RedisWorkQueue) claimAbandoned(ctx context.Context, arcs ArcRunner, compactions CompactionRunner) error {
+func (q *RedisWorkQueue) claimAbandoned(ctx context.Context, arcs common.ArcRunner, compactions common.CompactionRunner) error {
 	cursor := "0-0"
 	for {
 		claimed, next, err := q.client.XAutoClaim(ctx, &redis.XAutoClaimArgs{
@@ -355,19 +349,19 @@ func (q *RedisWorkQueue) claimAbandoned(ctx context.Context, arcs ArcRunner, com
 // workPending reconsiders the entries this consumer has read and not
 // settled. They are the items whose time had not come when they were
 // read, and they stay pending until a pass finds their time arrived.
-func (q *RedisWorkQueue) workPending(ctx context.Context, arcs ArcRunner, compactions CompactionRunner) error {
+func (q *RedisWorkQueue) workPending(ctx context.Context, arcs common.ArcRunner, compactions common.CompactionRunner) error {
 	return q.read(ctx, arcs, compactions, "0")
 }
 
 // workNew claims entries nobody has read yet.
-func (q *RedisWorkQueue) workNew(ctx context.Context, arcs ArcRunner, compactions CompactionRunner) error {
+func (q *RedisWorkQueue) workNew(ctx context.Context, arcs common.ArcRunner, compactions common.CompactionRunner) error {
 	return q.read(ctx, arcs, compactions, ">")
 }
 
 // read claims entries at an ID: ">" for entries never delivered, and "0"
 // for the entries this consumer already holds. A read that times out with
 // nothing to claim is a pass with no work in it, and not a failure.
-func (q *RedisWorkQueue) read(ctx context.Context, arcs ArcRunner, compactions CompactionRunner, id string) error {
+func (q *RedisWorkQueue) read(ctx context.Context, arcs common.ArcRunner, compactions common.CompactionRunner, id string) error {
 	streams, err := q.client.XReadGroup(ctx, &redis.XReadGroupArgs{
 		Group:    q.group,
 		Consumer: q.consumer,
@@ -407,7 +401,7 @@ func (q *RedisWorkQueue) read(ctx context.Context, arcs ArcRunner, compactions C
 // before settling it. A run that failed goes back with its attempt
 // counted, and one that failed too often is moved to the dead stream, so
 // a poison item is visible rather than retried forever.
-func (q *RedisWorkQueue) work(ctx context.Context, arcs ArcRunner, compactions CompactionRunner, msg redis.XMessage) {
+func (q *RedisWorkQueue) work(ctx context.Context, arcs common.ArcRunner, compactions common.CompactionRunner, msg redis.XMessage) {
 	item, err := q.item(msg)
 	if err != nil {
 		// An entry that cannot be read is moved to the dead stream

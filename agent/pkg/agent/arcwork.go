@@ -11,12 +11,6 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-// StreamToken and TokenSink live in proto/pkg/common, so an interface process
-// (the API's stream endpoint) can subscribe to a run's tokens without
-// importing the worker.
-type StreamToken = common.StreamToken
-type TokenSink = common.TokenSink
-
 // ArcWorker runs the agent over an arc that already exists, under the lease
 // that keeps two runs off it. Every way into an arc shares one worker, because
 // the lease only excludes callers that acquire the same one.
@@ -31,7 +25,7 @@ type ArcWorker struct {
 
 	// tokens follows a reply as it is written, and is nil for a worker nobody
 	// is watching, which is every worker with no interface attached.
-	tokens TokenSink
+	tokens common.TokenSink
 
 	// cancels stops a run that is already inside a tool or a stream, and is
 	// nil for a worker that only stops between steps.
@@ -74,7 +68,7 @@ func WithLogger(logger *slog.Logger) ArcWorkerOption {
 // The agent only knows the common.TokenSink interface; to stream across
 // processes, wrap a broker: agent.WithTokenSink(common.BrokerTokenSink(broker)),
 // with the broker implementation (Redis, in-memory, ...) chosen by the host.
-func WithTokenSink(tokens TokenSink) ArcWorkerOption {
+func WithTokenSink(tokens common.TokenSink) ArcWorkerOption {
 	return func(w *ArcWorker) { w.tokens = tokens }
 }
 
@@ -275,7 +269,7 @@ func (w *ArcWorker) tokenSink(ctx context.Context, ref common.ArcRef) common.Sin
 	}
 	sink := w.tokens
 	return common.SinkFromFunc(func(tok Token) error {
-		sink.Token(ctx, StreamToken{
+		sink.Token(ctx, common.StreamToken{
 			SessionID: ref.SessionID,
 			ArcID:     ref.ArcID,
 			MessageID: tok.MessageID,

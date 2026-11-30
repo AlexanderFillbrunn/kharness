@@ -1272,11 +1272,11 @@ func TestEveryHookFiresTheExpectedNumberOfTimes(t *testing.T) {
 			counts["BeforeTaskStart"]++
 			return TaskStartEffects{Run: true}, nil
 		},
-		BeforeTaskCancel: func(context.Context, TaskCancelView) (TaskCancelEffects, error) {
+		BeforeTaskCancel: func(context.Context, TaskCancelView) (HookEffects, error) {
 			counts["BeforeTaskCancel"]++
 			return HookEffects{Run: true}, nil
 		},
-		BeforeTaskInput: func(context.Context, TaskInputView) (TaskInputEffects, error) {
+		BeforeTaskInput: func(context.Context, TaskInputView) (HookEffects, error) {
 			counts["BeforeTaskInput"]++
 			return HookEffects{Run: true}, nil
 		},

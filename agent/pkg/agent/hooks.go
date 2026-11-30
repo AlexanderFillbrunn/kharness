@@ -54,8 +54,8 @@ type Hooks struct {
 	// metadata. A start may override the args it runs with; cancel and input
 	// run with the args as logged, so their effects are plain HookEffects.
 	BeforeTaskStart  func(ctx context.Context, v TaskStartView) (TaskStartEffects, error)
-	BeforeTaskCancel func(ctx context.Context, v TaskCancelView) (TaskCancelEffects, error)
-	BeforeTaskInput  func(ctx context.Context, v TaskInputView) (TaskInputEffects, error)
+	BeforeTaskCancel func(ctx context.Context, v TaskCancelView) (HookEffects, error)
+	BeforeTaskInput  func(ctx context.Context, v TaskInputView) (HookEffects, error)
 
 	// AfterTaskResult / AfterTaskEvent fire for the one event a work item
 	// names as its trigger — whichever arc the item names, so an event that
@@ -810,11 +810,6 @@ type LaunchResult struct {
 	IsError bool
 }
 
-// TaskCancelEffects and TaskInputEffects are plain HookEffects: those calls
-// run with the args as logged, so there is nothing to override.
-type TaskCancelEffects = HookEffects
-type TaskInputEffects = HookEffects
-
 // ToolCallResult is the snapshot of one settled tool call, handed to
 // AfterToolCall and AfterSkillLoad.
 type ToolCallResult struct {
@@ -848,7 +843,7 @@ func applyToolCallChanges(outcome ToolOutcome, changes ToolCallChanges) ToolOutc
 type TaskResultView struct {
 	TaskID     string
 	TaskName   string
-	Outcome    history.AsyncTaskStatus
+	Outcome    events.TaskStatus
 	Result     any
 	Visibility string
 	Seq        int
@@ -1022,7 +1017,7 @@ func interruptCallIDs(h *history.History) map[string]string {
 
 // taskStatusOfOutcome maps a result's outcome onto the task status vocabulary
 // the views use.
-func taskStatusOfOutcome(o events.AsyncTaskOutcome) history.AsyncTaskStatus {
+func taskStatusOfOutcome(o events.AsyncTaskOutcome) events.TaskStatus {
 	switch o {
 	case events.AsyncTaskOutcomeSuccess:
 		return history.AsyncTaskSuccess

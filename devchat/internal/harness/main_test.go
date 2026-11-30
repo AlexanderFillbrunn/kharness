@@ -249,7 +249,7 @@ func (c captureEvents) Consume(_ context.Context, evs ...*events.Event) {
 // captureTokens collects a reply as it streams.
 type captureTokens struct{ text *strings.Builder }
 
-func (c captureTokens) Token(_ context.Context, tok agent.StreamToken) {
+func (c captureTokens) Token(_ context.Context, tok common.StreamToken) {
 	c.text.WriteString(tok.Content)
 }
 

@@ -56,7 +56,7 @@ func (s screenEvents) Consume(_ context.Context, evs ...*events.Event) {
 // and the arc are dropped here, since this harness only ever shows one.
 type screenTokens struct{ relay *sender }
 
-func (t screenTokens) Token(_ context.Context, tok agent.StreamToken) {
+func (t screenTokens) Token(_ context.Context, tok common.StreamToken) {
 	t.relay.send(tokenMsg(tok.Content))
 }
 

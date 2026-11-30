@@ -18,7 +18,7 @@ type result struct {
 	err    error
 }
 
-// fakeRunner is an ArcRunner that answers from a script of results and
+// fakeRunner is an common.ArcRunner that answers from a script of results and
 // records what it was asked to work.
 type fakeRunner struct {
 	mu    sync.Mutex
@@ -87,7 +87,7 @@ func newQueue(t *testing.T, options ...QueueOption) (*RedisWorkQueue, *redis.Cli
 }
 
 // consume runs the queue until the test is done with it.
-func consume(t *testing.T, queue *RedisWorkQueue, runner ArcRunner) (stop func()) {
+func consume(t *testing.T, queue *RedisWorkQueue, runner common.ArcRunner) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -322,7 +322,7 @@ func (f *fakeCompactionRunner) callCount() int {
 }
 
 // consumeBoth runs the queue with both workers until the test is done with it.
-func consumeBoth(t *testing.T, queue *RedisWorkQueue, arcs ArcRunner, compactions CompactionRunner) (stop func()) {
+func consumeBoth(t *testing.T, queue *RedisWorkQueue, arcs common.ArcRunner, compactions common.CompactionRunner) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
