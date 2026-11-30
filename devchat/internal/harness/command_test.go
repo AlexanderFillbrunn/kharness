@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"fillbrunn.ai/kube-agent/devchat/internal/filestore"
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
-func modelOver(t *testing.T, store *filestore.Store) model {
+func modelOver(t *testing.T, store *common.FileStore) model {
 	t.Helper()
 	s := &session{id: "session", store: store, actor: users.Actor{UserID: "dev"}}
 	settings := agent.AgentSettings{Model: agent.ModelRef{Source: "openai", Name: "gpt-5"}}
@@ -25,7 +25,7 @@ func modelOver(t *testing.T, store *filestore.Store) model {
 // screen no longer shows and the model answers questions nobody can see.
 func TestClearStartsANewLogAndKeepsTheOld(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log.jsonl")
-	store, err := filestore.Open(path)
+	store, err := common.OpenFile(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestClearStartsANewLogAndKeepsTheOld(t *testing.T) {
 	arc := "arc-1"
 	actor := users.Actor{UserID: "dev", TenantID: "dev"}
 	if _, err := store.Persist(context.Background(), &events.Event{
-		SessionID: "session", ID: filestore.NewID(), Timestamp: time.Now().UTC(),
+		SessionID: "session", ID: common.NewEventID(), Timestamp: time.Now().UTC(),
 		Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
 		Payload: events.UserMessagePayload{Content: "what is pending?", Actor: actor},
 	}); err != nil {
@@ -54,7 +54,7 @@ func TestClearStartsANewLogAndKeepsTheOld(t *testing.T) {
 	// The next event starts the numbering over, which is what the fold of a
 	// fresh history expects.
 	written, err := store.Persist(context.Background(), &events.Event{
-		SessionID: "session", ID: filestore.NewID(), Timestamp: time.Now().UTC(),
+		SessionID: "session", ID: common.NewEventID(), Timestamp: time.Now().UTC(),
 		Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
 		Payload: events.UserMessagePayload{Content: "again", Actor: actor},
 	})
@@ -83,7 +83,7 @@ func TestClearStartsANewLogAndKeepsTheOld(t *testing.T) {
 // Clearing an untouched session leaves no empty file behind for every attempt.
 func TestClearingAnEmptySessionArchivesNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log.jsonl")
-	store, err := filestore.Open(path)
+	store, err := common.OpenFile(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestClearingAnEmptySessionArchivesNothing(t *testing.T) {
 }
 
 func TestQuitAsksTheProgramToStop(t *testing.T) {
-	store, err := filestore.Open(filepath.Join(t.TempDir(), "log.jsonl"))
+	store, err := common.OpenFile(filepath.Join(t.TempDir(), "log.jsonl"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestQuitAsksTheProgramToStop(t *testing.T) {
 
 // A mistyped command is answered rather than sent to the model.
 func TestAnUnknownCommandIsAnswered(t *testing.T) {
-	store, err := filestore.Open(filepath.Join(t.TempDir(), "log.jsonl"))
+	store, err := common.OpenFile(filepath.Join(t.TempDir(), "log.jsonl"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestOnlySlashLinesAreCommands(t *testing.T) {
 // Switching points the rest of the session at another model. The header reads
 // the client, so what is shown cannot drift from what is asked.
 func TestModelSwitches(t *testing.T) {
-	store, err := filestore.Open(filepath.Join(t.TempDir(), "log.jsonl"))
+	store, err := common.OpenFile(filepath.Join(t.TempDir(), "log.jsonl"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestModelSwitches(t *testing.T) {
 // With no name it reports rather than changing anything, since there is no
 // sane model to fall back to.
 func TestModelWithNoNameReports(t *testing.T) {
-	store, err := filestore.Open(filepath.Join(t.TempDir(), "log.jsonl"))
+	store, err := common.OpenFile(filepath.Join(t.TempDir(), "log.jsonl"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -184,7 +184,7 @@ func TestModelWithNoNameReports(t *testing.T) {
 // The conversation carries over a switch, because the log is what the next
 // turn is built from and nothing about it belongs to a model.
 func TestSwitchingKeepsTheConversation(t *testing.T) {
-	store, err := filestore.Open(filepath.Join(t.TempDir(), "log.jsonl"))
+	store, err := common.OpenFile(filepath.Join(t.TempDir(), "log.jsonl"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

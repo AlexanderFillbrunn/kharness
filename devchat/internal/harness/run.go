@@ -4,9 +4,9 @@
 package harness
 
 import (
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"context"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"log/slog"
 	"os"
@@ -15,10 +15,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"fillbrunn.ai/kube-agent/devchat/internal/filestore"
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
-	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/ingress/pkg/ingress"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -45,7 +44,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 		return fmt.Errorf("OPENAI_API_KEY is not set")
 	}
 
-	store, err := filestore.Open(storePath)
+	store, err := common.OpenFile(storePath)
 	if err != nil {
 		return err
 	}
@@ -177,7 +176,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 		// No answering-side policy hooks in the harness itself; the session's
 		// hooks field is where a policy layer would plug in.
 		hooks: agent.Hooks{},
-		actor:      users.Actor{UserID: userID, TenantID: "dev"},
+		actor: users.Actor{UserID: userID, TenantID: "dev"},
 	}
 
 	// The inbound half. A task calls this rather than writing to the log, which

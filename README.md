@@ -32,7 +32,6 @@ module at once:
     devchat/
       cmd/devchat/        the harness binary
       internal/harness/   the harness itself, unreachable from other modules
-      internal/filestore/ the file-backed event log
     redisinfra/
       pkg/redisinfra/     the Redis-backed lease, cancellation hub, work queue and log
 
@@ -68,8 +67,8 @@ guarded and reaches a run in this process, but nothing further.
 Development harness
 --------------------
 `devchat` is a separate module in this repository, so the agent framework and
-its UI cannot grow into each other. `devchat` and `devchat/internal/filestore`
-exist to exercise the agent by hand. Neither is part of the product.
+its UI cannot grow into each other. `devchat` exists to exercise the agent by
+hand. Neither is part of the product.
 
     export OPENAI_API_KEY=...
     cd devchat
@@ -108,9 +107,10 @@ something you can read with `cat` and a failure something you can replay:
 `-store` takes any path if you want a session somewhere else; the directory is
 created if it is not there.
 
-`devchat/internal/filestore` lives in the harness's module, out of the framework's
-reach, on purpose. It reads the whole log for every query, never compacts, and
-assumes a single writer. It is a way to
-run the agent without standing anything up, not the first draft of a real
-store. The one thing it does take seriously is the cutoff `GetEventsForArc`
-implements, because the projection's correctness rests on it.
+The file-backed log is `common.FileStore` in the proto module
+(`proto/pkg/common/filestore.go`, opened with `common.OpenFile(path)`): one
+JSONL file per session, fsync per batch, atomic snapshot sidecar. It reads the
+whole log for every query and assumes a single writer, so it is the store for
+a single-process tool like a CLI or a test — a service uses pginfra instead.
+The one thing it takes seriously is the cutoff `GetEventsForArc` implements,
+because the projection's correctness rests on it.

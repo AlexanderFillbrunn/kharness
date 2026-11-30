@@ -1,14 +1,13 @@
 package harness
 
 import (
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"context"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"path/filepath"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
-	"fillbrunn.ai/kube-agent/devchat/internal/filestore"
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -19,10 +18,10 @@ import (
 // session that writes the way the real one does. Nothing is actually running:
 // what a cancel has to get right is the record it leaves and the context it
 // stops, and both are here.
-func runningModel(t *testing.T, arc string) (model, context.Context, *filestore.Store) {
+func runningModel(t *testing.T, arc string) (model, context.Context, *common.FileStore) {
 	t.Helper()
 
-	store, err := filestore.Open(filepath.Join(t.TempDir(), "log.jsonl"))
+	store, err := common.OpenFile(filepath.Join(t.TempDir(), "log.jsonl"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

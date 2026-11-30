@@ -1,12 +1,11 @@
 package harness
 
 import (
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"context"
 	"errors"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 
-	"fillbrunn.ai/kube-agent/devchat/internal/filestore"
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -20,7 +19,7 @@ type session struct {
 	// id names the session in the records it writes. The log's path serves,
 	// since a session and its file are the same thing here.
 	id    string
-	store *filestore.Store
+	store *common.FileStore
 	// persistor is the store with the session's own writing rules around it:
 	// what it files is filed under this session, and it refuses work on an arc
 	// somebody has cancelled.
@@ -50,7 +49,7 @@ type session struct {
 // newArcID mints the identifier for an arc about to be opened. The caller
 // names the arc up front, because cancelling needs the ID before the run has
 // written anything.
-func (s *session) newArcID() string { return filestore.NewID() }
+func (s *session) newArcID() string { return common.NewEventID() }
 
 // ref addresses one of this session's arcs. Everything that stores, locks or
 // routes by arc is told the session too, since nothing outside this harness
