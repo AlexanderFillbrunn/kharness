@@ -1850,15 +1850,15 @@ func TestEffectsZeroValueAllowsAndDoubleSetIsRefused(t *testing.T) {
 
 	for name, v := range map[string]error{
 		"cancel zero":         TaskCancelEffects{}.validate(),
-		"cancel block":        TaskCancelEffects{Block: &BlockRequest{}}.validate(),
+		"cancel block":        CancelBlock("x").validate(),
 		"cancel double":       TaskCancelEffects{Block: &BlockRequest{}, Ask: &AskRequest{}}.validate(),
 		"input zero":          TaskInputEffects{}.validate(),
 		"input double":        TaskInputEffects{Block: &BlockRequest{}, Ask: &AskRequest{}}.validate(),
 		"start zero":          TaskStartEffects{}.validate(),
 		"start launch":        TaskStartEffects{LaunchResult: &LaunchResult{Text: "no"}}.validate(),
 		"start launch+result": TaskStartEffects{Result: &events.TaskResult{}, LaunchResult: &LaunchResult{Text: "x"}}.validate(),
-		"start launch+block":  TaskStartEffects{Block: &BlockRequest{}, LaunchResult: &LaunchResult{Text: "x"}}.validate(),
-		"start block+ask":     TaskStartEffects{Block: &BlockRequest{}, Ask: &AskRequest{}}.validate(),
+		"start launch+block":  TaskStartEffects{Block: Block("x").Block, LaunchResult: &LaunchResult{Text: "x"}}.validate(),
+		"start block+ask":     TaskStartEffects{Block: &BlockRequest{Message: "x"}, Ask: &AskRequest{Reason: "x"}}.validate(),
 	} {
 		wantNil := name == "cancel zero" || name == "cancel block" || name == "input zero" || name == "start zero" || name == "start launch" || name == "start launch+result"
 		if wantNil && v != nil {

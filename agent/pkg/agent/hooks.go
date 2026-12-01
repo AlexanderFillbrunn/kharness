@@ -837,6 +837,36 @@ type TaskInputEffects struct {
 	Ask   *AskRequest
 }
 
+// StartBlock refuses the task start, settling it with message as its result.
+func StartBlock(message string) TaskStartEffects {
+	return TaskStartEffects{Block: &BlockRequest{Message: message}}
+}
+
+// StartAsk holds the task start for a human.
+func StartAsk(reason string, context any) TaskStartEffects {
+	return TaskStartEffects{Ask: &AskRequest{Reason: reason, Context: context}}
+}
+
+// CancelBlock refuses the cancel, settling the call with message as its result.
+func CancelBlock(message string) TaskCancelEffects {
+	return TaskCancelEffects{Block: &BlockRequest{Message: message}}
+}
+
+// CancelAsk holds the cancel call for a human.
+func CancelAsk(reason string, context any) TaskCancelEffects {
+	return TaskCancelEffects{Ask: &AskRequest{Reason: reason, Context: context}}
+}
+
+// InputBlock refuses the answer, settling the call with message as its result.
+func InputBlock(message string) TaskInputEffects {
+	return TaskInputEffects{Block: &BlockRequest{Message: message}}
+}
+
+// InputAsk holds the input call for a human.
+func InputAsk(reason string, context any) TaskInputEffects {
+	return TaskInputEffects{Ask: &AskRequest{Reason: reason, Context: context}}
+}
+
 // validate allows the zero value and refuses more than one action.
 func (e TaskCancelEffects) validate() error {
 	n := 0

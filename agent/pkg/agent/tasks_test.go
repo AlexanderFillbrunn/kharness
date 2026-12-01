@@ -842,7 +842,7 @@ func TestBlockedTaskInputNeverReachesTheTask(t *testing.T) {
 		Args: map[string]any{"task_id": "task-1", "input": "kube-system"},
 	}, Hooks{
 		BeforeTaskInput: func(context.Context, TaskInputView) (TaskInputEffects, error) {
-			return TaskInputEffects{Block: &BlockRequest{Message: "policy: no answering tasks"}}, nil
+			return InputBlock("policy: no answering tasks"), nil
 		},
 	})
 
@@ -872,7 +872,7 @@ func TestBlockedTaskCancelNeverReachesTheController(t *testing.T) {
 		Args: map[string]any{"task_id": "task-1", "reason": "no longer needed"},
 	}, Hooks{
 		BeforeTaskCancel: func(context.Context, TaskCancelView) (TaskCancelEffects, error) {
-			return TaskCancelEffects{Block: &BlockRequest{Message: "policy: never cancel"}}, nil
+			return CancelBlock("policy: never cancel"), nil
 		},
 	})
 
