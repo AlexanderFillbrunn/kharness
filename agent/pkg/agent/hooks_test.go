@@ -344,7 +344,7 @@ func TestBeforeToolCallArgsOverride(t *testing.T) {
 	agent, err := NewAgent(&AgentConfig{}, registry, llm, WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			override := any(map[string]any{"namespace": "default"})
-			return ToolCallEffects{HookEffects: HookEffects{Run: true}, Args: &override}, nil
+			return ToolCallEffects{Args: &override}, nil
 		},
 	}))
 	if err != nil {
@@ -430,7 +430,7 @@ func TestBeforeToolCallInvalidDecisionFailsClosed(t *testing.T) {
 	}}
 	agent, err := NewAgent(&AgentConfig{}, registry, llm, WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
-			return ToolCallEffects{HookEffects: HookEffects{Run: true, Block: &BlockRequest{Message: "both"}}}, nil
+			return ToolCallEffects{HookEffects: HookEffects{Block: &BlockRequest{Message: "both"}, Ask: &AskRequest{Reason: "both"}}}, nil
 		},
 	}))
 	if err != nil {
@@ -678,7 +678,7 @@ func TestBeforeSkillLoadAnswer(t *testing.T) {
 		WithHooks(Hooks{
 			BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 				t.Error("BeforeToolCall fired for the skill tool; BeforeSkillLoad governs it")
-				return ToolCallEffects{HookEffects: HookEffects{Run: true}}, nil
+				return ToolCallEffects{}, nil
 			},
 			BeforeSkillLoad: func(_ context.Context, call ToolCallView) (ToolCallEffects, error) {
 				if call.ToolName != LoadSkillToolName {
@@ -1262,7 +1262,7 @@ func TestEveryHookFiresTheExpectedNumberOfTimes(t *testing.T) {
 		},
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			counts["BeforeToolCall"]++
-			return ToolCallEffects{HookEffects: HookEffects{Run: true}}, nil
+			return ToolCallEffects{}, nil
 		},
 		AfterToolCall: func(context.Context, ToolCallResult) (ToolCallChanges, error) {
 			counts["AfterToolCall"]++
@@ -1270,21 +1270,21 @@ func TestEveryHookFiresTheExpectedNumberOfTimes(t *testing.T) {
 		},
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			counts["BeforeTaskStart"]++
-			return TaskStartEffects{Run: true}, nil
+			return TaskStartEffects{}, nil
 		},
-		BeforeTaskCancel: func(context.Context, TaskCancelView) (HookEffects, error) {
+		BeforeTaskCancel: func(context.Context, TaskCancelView) (TaskCancelEffects, error) {
 			counts["BeforeTaskCancel"]++
-			return HookEffects{Run: true}, nil
+			return TaskCancelEffects{}, nil
 		},
-		BeforeTaskInput: func(context.Context, TaskInputView) (HookEffects, error) {
+		BeforeTaskInput: func(context.Context, TaskInputView) (TaskInputEffects, error) {
 			counts["BeforeTaskInput"]++
-			return HookEffects{Run: true}, nil
+			return TaskInputEffects{}, nil
 		},
 		AfterTaskResult: func(context.Context, TaskResultView) { counts["AfterTaskResult"]++ },
 		AfterTaskEvent:  func(context.Context, TaskEventView) { counts["AfterTaskEvent"]++ },
 		BeforeSkillLoad: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			counts["BeforeSkillLoad"]++
-			return ToolCallEffects{HookEffects: HookEffects{Run: true}}, nil
+			return ToolCallEffects{}, nil
 		},
 		AfterSkillLoad: func(context.Context, ToolCallResult) (ToolCallChanges, error) {
 			counts["AfterSkillLoad"]++
@@ -1828,5 +1828,44 @@ func TestBeforeTaskStartErrorNotShownToModel(t *testing.T) {
 	if result.Outcome != history.ModelToolOutcomeFailed || !result.IsError ||
 		result.Content != "the task start was refused by policy" {
 		t.Errorf("projected result = %+v, want the generic policy message, not the raw error", result)
+	}
+}
+
+// Effects validate as "zero value allows, at most one action": the zero value
+// of every effects type is a valid allow, and setting two actions is refused.
+func TestEffectsZeroValueAllowsAndDoubleSetIsRefused(t *testing.T) {
+	for name, eff := range map[string]HookEffects{
+		"zero":   {},
+		"block":  Block("no"),
+		"ask":    Ask("sure?", nil),
+		"answer": AnswerWith("faked", false),
+	} {
+		if err := eff.validate(); err != nil {
+			t.Errorf("%s: validate = %v, want nil (at most one action)", name, err)
+		}
+	}
+	if err := (HookEffects{Block: &BlockRequest{}, Ask: &AskRequest{}}).validate(); err == nil {
+		t.Error("block+ask: validate = nil, want a refusal")
+	}
+
+	for name, v := range map[string]error{
+		"cancel zero":         TaskCancelEffects{}.validate(),
+		"cancel block":        TaskCancelEffects{Block: &BlockRequest{}}.validate(),
+		"cancel double":       TaskCancelEffects{Block: &BlockRequest{}, Ask: &AskRequest{}}.validate(),
+		"input zero":          TaskInputEffects{}.validate(),
+		"input double":        TaskInputEffects{Block: &BlockRequest{}, Ask: &AskRequest{}}.validate(),
+		"start zero":          TaskStartEffects{}.validate(),
+		"start launch":        TaskStartEffects{LaunchResult: &LaunchResult{Text: "no"}}.validate(),
+		"start launch+result": TaskStartEffects{Result: &events.TaskResult{}, LaunchResult: &LaunchResult{Text: "x"}}.validate(),
+		"start launch+block":  TaskStartEffects{Block: &BlockRequest{}, LaunchResult: &LaunchResult{Text: "x"}}.validate(),
+		"start block+ask":     TaskStartEffects{Block: &BlockRequest{}, Ask: &AskRequest{}}.validate(),
+	} {
+		wantNil := name == "cancel zero" || name == "cancel block" || name == "input zero" || name == "start zero" || name == "start launch" || name == "start launch+result"
+		if wantNil && v != nil {
+			t.Errorf("%s: validate = %v, want nil", name, v)
+		}
+		if !wantNil && v == nil {
+			t.Errorf("%s: validate = nil, want a refusal", name)
+		}
 	}
 }

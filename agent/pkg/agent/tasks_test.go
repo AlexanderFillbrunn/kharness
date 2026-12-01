@@ -291,11 +291,16 @@ func taskConversation(t *testing.T, waiting bool) *history.History {
 // given call, then says it is done.
 func runCallInArc(t *testing.T, h *history.History, arcID string, tasks TaskSource, call LLMToolCall) *fakePersistor {
 	t.Helper()
+	return runCallInArcWithHooks(t, h, arcID, tasks, call, Hooks{})
+}
+
+func runCallInArcWithHooks(t *testing.T, h *history.History, arcID string, tasks TaskSource, call LLMToolCall, hooks Hooks) *fakePersistor {
+	t.Helper()
 	persistor := &fakePersistor{next: 10}
 	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{
 		{ModelID: "gpt-5", ToolCalls: []LLMToolCall{call}},
 		{ModelID: "gpt-5", Content: "done"},
-	}}, WithTasks(tasks))
+	}}, WithTasks(tasks), WithHooks(hooks))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -820,5 +825,64 @@ func TestAHandedOffLaunchIsNotRetried(t *testing.T) {
 	}
 	if task := h.Tasks["task-1"]; task == nil || task.Status != history.AsyncTaskFailed {
 		t.Errorf("task = %+v, want it settled failed by the launch-result event", task)
+	}
+}
+
+// A BeforeTaskInput hook that blocks settles the call as blocked without the
+// task ever receiving input: no ASYNC_TASK_INPUT_PROVIDED is written and the
+// controller is never called, because a faked answer would leave the task
+// waiting forever while the model believes it was answered.
+func TestBlockedTaskInputNeverReachesTheTask(t *testing.T) {
+	controller := &fakeController{}
+	tasks := taskSourceWith(t, controller, "auditor")
+	h := taskConversation(t, true)
+
+	persistor := runCallInArcWithHooks(t, h, "arc-2", tasks, LLMToolCall{
+		VendorID: "call_2", ToolName: events.ProvideTaskInputToolName,
+		Args: map[string]any{"task_id": "task-1", "input": "kube-system"},
+	}, Hooks{
+		BeforeTaskInput: func(context.Context, TaskInputView) (TaskInputEffects, error) {
+			return TaskInputEffects{Block: &BlockRequest{Message: "policy: no answering tasks"}}, nil
+		},
+	})
+
+	if got := typesOf(persistor.persisted); strings.Contains(got, "ASYNC_TASK_INPUT_PROVIDED") {
+		t.Fatalf("wrote %s, want no record of input the task never got", got)
+	}
+	if len(controller.inputs) != 0 {
+		t.Fatalf("inputs = %#v, want none: the task never got the answer", controller.inputs)
+	}
+	if status := h.Tasks["task-1"].Status; status != history.AsyncTaskWaiting {
+		t.Errorf("task is %s, want it still waiting", status)
+	}
+	if text := resultText(t, lastCallIn(t, h, "arc-2")); !strings.Contains(text, "policy: no answering tasks") {
+		t.Errorf("result = %q, want the block message as the call's result", text)
+	}
+}
+
+// A BeforeTaskCancel hook that blocks settles the call as blocked without a
+// CANCEL record and without the controller being told to stop anything.
+func TestBlockedTaskCancelNeverReachesTheController(t *testing.T) {
+	controller := &fakeController{}
+	tasks := taskSourceWith(t, controller, "auditor")
+	h := taskConversation(t, false)
+
+	persistor := runCallInArcWithHooks(t, h, "arc-2", tasks, LLMToolCall{
+		VendorID: "call_2", ToolName: events.CancelTaskToolName,
+		Args: map[string]any{"task_id": "task-1", "reason": "no longer needed"},
+	}, Hooks{
+		BeforeTaskCancel: func(context.Context, TaskCancelView) (TaskCancelEffects, error) {
+			return TaskCancelEffects{Block: &BlockRequest{Message: "policy: never cancel"}}, nil
+		},
+	})
+
+	if got := typesOf(persistor.persisted); strings.Contains(got, "CANCEL") {
+		t.Fatalf("wrote %s, want no CANCEL record", got)
+	}
+	if len(controller.cancelled) != 0 {
+		t.Fatalf("cancelled = %#v, want none", controller.cancelled)
+	}
+	if status := h.Tasks["task-1"].Status; status != history.AsyncTaskPending {
+		t.Errorf("task is %s, want it still running", status)
 	}
 }

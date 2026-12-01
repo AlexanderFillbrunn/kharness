@@ -52,10 +52,12 @@ type Hooks struct {
 	// BeforeToolCall, for the calls that start, cancel and answer a task.
 	// Their views carry the operation's args as a proper type plus the call's
 	// metadata. A start may override the args it runs with; cancel and input
-	// run with the args as logged, so their effects are plain HookEffects.
+	// run with the args as logged. Cancel and input effects carry no Answer:
+	// a faked result there would leave the task stopped-but-not or
+	// waiting-forever while the model believes otherwise.
 	BeforeTaskStart  func(ctx context.Context, v TaskStartView) (TaskStartEffects, error)
-	BeforeTaskCancel func(ctx context.Context, v TaskCancelView) (HookEffects, error)
-	BeforeTaskInput  func(ctx context.Context, v TaskInputView) (HookEffects, error)
+	BeforeTaskCancel func(ctx context.Context, v TaskCancelView) (TaskCancelEffects, error)
+	BeforeTaskInput  func(ctx context.Context, v TaskInputView) (TaskInputEffects, error)
 
 	// AfterTaskResult / AfterTaskEvent fire for the one event a work item
 	// names as its trigger — whichever arc the item names, so an event that
@@ -106,7 +108,7 @@ func WithHooks(hooks Hooks) AgentOption {
 func (a Agent) beforeToolCall(ctx context.Context, call *history.ToolCall, state *agentState) (ToolCallEffects, error) {
 	hook := toolCallHook(call.ToolName, state.hooks)
 	if hook == nil {
-		return ToolCallEffects{Run: true}, nil
+		return ToolCallEffects{}, nil
 	}
 	eff, err := hook(ctx, ToolCallView{
 		CallID:    call.ID,
@@ -170,11 +172,11 @@ func (a Agent) decideCalls(ctx context.Context, calls []*history.ToolCall, state
 	out := callDecisions{}
 	for _, call := range calls {
 		if a.operation(call.ToolName) == opInterrupt {
-			out[call] = callDecision{HookEffects: HookEffects{Run: true}, interrupt: true}
+			out[call] = callDecision{interrupt: true}
 			continue
 		}
 		if call.Interrupt != nil {
-			out[call] = callDecision{HookEffects: HookEffects{Run: true}}
+			out[call] = callDecision{}
 			continue
 		}
 		switch a.operation(call.ToolName) {
@@ -227,7 +229,7 @@ func (a Agent) decideOrdinaryCall(ctx context.Context, call *history.ToolCall, s
 	if err != nil {
 		return callDecision{hookErr: err}
 	}
-	d := callDecision{HookEffects: eff.HookEffects, solo: eff.Run && eff.Sequential}
+	d := callDecision{HookEffects: eff.HookEffects, solo: eff.Sequential}
 	if eff.Args != nil {
 		d.override = *eff.Args
 	}
@@ -240,7 +242,7 @@ func (a Agent) decideOrdinaryCall(ctx context.Context, call *history.ToolCall, s
 func (a Agent) decideTaskCancel(ctx context.Context, call *history.ToolCall, state *agentState) callDecision {
 	hook := state.hooks.BeforeTaskCancel
 	if hook == nil {
-		return callDecision{HookEffects: HookEffects{Run: true}}
+		return callDecision{}
 	}
 	eff, err := hook(ctx, TaskCancelView{
 		Args:     taskCancelArgsOf(call.Args),
@@ -252,7 +254,7 @@ func (a Agent) decideTaskCancel(ctx context.Context, call *history.ToolCall, sta
 	if err := eff.validate(); err != nil {
 		return callDecision{hookErr: err}
 	}
-	return callDecision{HookEffects: eff}
+	return callDecision{HookEffects: HookEffects{Block: eff.Block, Ask: eff.Ask}}
 }
 
 // decideTaskInput runs BeforeTaskInput over a call that answers a waiting
@@ -261,7 +263,7 @@ func (a Agent) decideTaskCancel(ctx context.Context, call *history.ToolCall, sta
 func (a Agent) decideTaskInput(ctx context.Context, call *history.ToolCall, state *agentState) callDecision {
 	hook := state.hooks.BeforeTaskInput
 	if hook == nil {
-		return callDecision{HookEffects: HookEffects{Run: true}}
+		return callDecision{}
 	}
 	eff, err := hook(ctx, TaskInputView{
 		Args:     taskInputArgsOf(call.Args),
@@ -273,7 +275,7 @@ func (a Agent) decideTaskInput(ctx context.Context, call *history.ToolCall, stat
 	if err := eff.validate(); err != nil {
 		return callDecision{hookErr: err}
 	}
-	return callDecision{HookEffects: eff}
+	return callDecision{HookEffects: HookEffects{Block: eff.Block, Ask: eff.Ask}}
 }
 
 // runView is the snapshot of the arc a run is about to work, handed to
@@ -733,25 +735,40 @@ type Answer struct {
 	IsError bool
 }
 
-// HookEffects is what a Before* hook returns. Exactly one of Run, Block,
-// Ask, Answer is set.
+// HookEffects is what a Before* hook returns. The zero value allows the
+// call; set at most one of Block, Ask, Answer to intervene.
 type HookEffects struct {
-	Run    bool
 	Block  *BlockRequest
 	Ask    *AskRequest
 	Answer *Answer
 }
 
-// validate requires exactly one action.
+// Allow returns the zero effects: the call runs.
+func Allow() HookEffects { return HookEffects{} }
+
+// Block refuses the call, settling it with message as its result.
+func Block(message string) HookEffects { return HookEffects{Block: &BlockRequest{Message: message}} }
+
+// Ask holds the call for a human.
+func Ask(reason string, context any) HookEffects {
+	return HookEffects{Ask: &AskRequest{Reason: reason, Context: context}}
+}
+
+// AnswerWith settles the call with result without running it.
+func AnswerWith(result any, isError bool) HookEffects {
+	return HookEffects{Answer: &Answer{Result: result, IsError: isError}}
+}
+
+// validate allows the zero value and refuses more than one action.
 func (e HookEffects) validate() error {
 	n := 0
-	for _, set := range []bool{e.Run, e.Block != nil, e.Ask != nil, e.Answer != nil} {
+	for _, set := range []bool{e.Block != nil, e.Ask != nil, e.Answer != nil} {
 		if set {
 			n++
 		}
 	}
-	if n != 1 {
-		return fmt.Errorf("a hook result sets %d of run/block/ask/answer, want exactly one", n)
+	if n > 1 {
+		return fmt.Errorf("a hook result sets %d of block/ask/answer, want at most one", n)
 	}
 	return nil
 }
@@ -765,16 +782,15 @@ type ToolCallEffects struct {
 	Args       *any
 }
 
-// TaskStartEffects are the effects of BeforeTaskStart, in task vocabulary:
-// exactly one of Run, Block, Ask, Result, or a LaunchResult alone. A Result
-// fakes the task's outcome — it is written verbatim as the task's
-// ASYNC_TASK_RESULT — and LaunchResult controls what the launch itself
-// reports: with IsError the text becomes the launch's Error and no task
-// result is written at all, otherwise it is the launch answer the model is
-// told the start call returned. A LaunchResult set alone leaves the task
-// result empty. Args overrides the args the task runs with.
+// TaskStartEffects are the effects of BeforeTaskStart, in task vocabulary.
+// The zero value runs the task with the args as logged; set at most one of
+// Block, Ask, Result. A Result fakes the task's outcome — it is written
+// verbatim as the task's ASYNC_TASK_RESULT — and LaunchResult controls what
+// the launch itself reports: with IsError the text becomes the launch's
+// Error and no task result is written at all, otherwise it is the launch
+// answer the model is told the start call returned. A LaunchResult set alone
+// leaves the task result empty. Args overrides the args the task runs with.
 type TaskStartEffects struct {
-	Run          bool
 	Block        *BlockRequest
 	Ask          *AskRequest
 	Result       *events.TaskResult
@@ -782,21 +798,69 @@ type TaskStartEffects struct {
 	Args         *TaskArgs
 }
 
-// validate requires exactly one of run/block/ask/result, or a launchResult
-// alone. A launchResult may ride with a result to override the text the model
-// is told, never with run/block/ask.
+// validate allows the zero value (run), refuses more than one of
+// block/ask/result, and refuses a launchResult together with block/ask — a
+// launchResult may ride with a result to override the text the model is
+// told, never with block/ask.
 func (e TaskStartEffects) validate() error {
 	n := 0
-	for _, set := range []bool{e.Run, e.Block != nil, e.Ask != nil, e.Result != nil} {
+	for _, set := range []bool{e.Block != nil, e.Ask != nil, e.Result != nil} {
 		if set {
 			n++
 		}
 	}
-	if e.LaunchResult != nil && (e.Run || e.Block != nil || e.Ask != nil) {
-		return fmt.Errorf("a task start effect sets launchResult together with run/block/ask; launchResult only applies when the start is settled without the task running")
+	if e.LaunchResult != nil && (e.Block != nil || e.Ask != nil) {
+		return fmt.Errorf("a task start effect sets launchResult together with block/ask; launchResult only applies when the start is settled without the task running")
 	}
-	if n > 1 || (n == 0 && e.LaunchResult == nil) {
-		return fmt.Errorf("a task start effect sets %d of run/block/ask/result, want exactly one, or a launchResult alone", n)
+	if n > 1 {
+		return fmt.Errorf("a task start effect sets %d of block/ask/result, want at most one", n)
+	}
+	return nil
+}
+
+// TaskCancelEffects are the effects of BeforeTaskCancel. The zero value
+// allows the cancel; set at most one of Block, Ask. There is no Answer on
+// purpose: it would settle the call with a faked result while the task is
+// never actually stopped — the model would believe a cancel that never
+// happened. Block is the honest refusal: it settles the call with the
+// message as its result.
+type TaskCancelEffects struct {
+	Block *BlockRequest
+	Ask   *AskRequest
+}
+
+// TaskInputEffects are the effects of BeforeTaskInput, with the same shape
+// and the same reason: an Answer would tell the model the task got input it
+// never received, and the task would keep waiting forever.
+type TaskInputEffects struct {
+	Block *BlockRequest
+	Ask   *AskRequest
+}
+
+// validate allows the zero value and refuses more than one action.
+func (e TaskCancelEffects) validate() error {
+	n := 0
+	for _, set := range []bool{e.Block != nil, e.Ask != nil} {
+		if set {
+			n++
+		}
+	}
+	if n > 1 {
+		return fmt.Errorf("a task cancel effect sets %d of block/ask, want at most one", n)
+	}
+	return nil
+}
+
+// validate allows the zero value and refuses more than one action.
+func (e TaskInputEffects) validate() error {
+	n := 0
+	for _, set := range []bool{e.Block != nil, e.Ask != nil} {
+		if set {
+			n++
+		}
+	}
+	if n > 1 {
+		return fmt.Errorf("a task input effect sets %d of block/ask, want at most one", n)
 	}
 	return nil
 }
