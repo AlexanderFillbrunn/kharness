@@ -1310,7 +1310,7 @@ func TestEveryHookFiresTheExpectedNumberOfTimes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), nil)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{})
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1393,7 +1393,7 @@ func TestTriggerHookFiresForTheNamedEventNotTheTail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), nil)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{})
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1455,7 +1455,7 @@ func TestTriggerHookResolvesFromTheFoldUnderASnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1537,7 +1537,7 @@ func TestTriggerSwallowedByAnotherArcsSnapshotGetsAFullRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

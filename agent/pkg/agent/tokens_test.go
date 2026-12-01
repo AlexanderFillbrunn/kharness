@@ -184,7 +184,7 @@ func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 	}
 
 	collected := &collectedTokens{}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), nil, WithTokenSink(collected))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, WithTokenSink(collected))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

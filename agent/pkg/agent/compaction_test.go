@@ -829,7 +829,7 @@ func TestArcWorkerStartsCompactionOutsideTheRun(t *testing.T) {
 		ModelID: "model-1", Content: "there are two", Usage: &TokenUsage{Input: 500},
 	}}}
 	starter := &fakeCompactionStarter{}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), nil,
+	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{},
 		WithCompactionStarter(starter))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -1058,7 +1058,7 @@ func TestArcWorkerWithoutStarterLeavesTheRequestStanding(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{
 		ModelID: "model-1", Content: "there are two", Usage: &TokenUsage{Input: 500},
 	}}}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), nil,
+	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{},
 		WithModes(history.DefaultModes()))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

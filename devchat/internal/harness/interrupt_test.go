@@ -396,7 +396,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{})
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -565,7 +565,7 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(chat), nil)
+	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(chat), common.NoopLease{})
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -655,7 +655,7 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 		}},
 	)
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, resolver, nil)
+	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NoopLease{})
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

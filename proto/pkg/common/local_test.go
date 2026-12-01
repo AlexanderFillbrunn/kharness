@@ -286,3 +286,31 @@ func (r *blockingRunner) Work(_ context.Context, _ ArcRef, _ string, _ int) (boo
 	<-r.release
 	return true, nil
 }
+
+// NoopLease always grants: it is for a caller that serializes Work itself
+// (a one-shot CLI), where a real lease could never be contended.
+func TestNoopLeaseAlwaysGrants(t *testing.T) {
+	lease := NoopLease{}
+	ref := ArcRef{SessionID: "s", ArcID: "a"}
+	release1, ok1, err := lease.Acquire(context.Background(), ref)
+	if err != nil || !ok1 {
+		t.Fatalf("first acquire = ok %v, err %v", ok1, err)
+	}
+	release2, ok2, _ := lease.Acquire(context.Background(), ref)
+	if !ok2 {
+		t.Fatal("second acquire of the same arc was refused; NoopLease must always grant")
+	}
+	release1()
+	release2() // must be a safe no-op
+}
+
+func TestNoopSessionLeaseAlwaysGrants(t *testing.T) {
+	lease := NoopSessionLease{}
+	r1, ok1, _ := lease.Acquire(context.Background(), "s")
+	r2, ok2, _ := lease.Acquire(context.Background(), "s")
+	if !ok1 || !ok2 {
+		t.Fatal("NoopSessionLease refused an acquire")
+	}
+	r1()
+	r2()
+}

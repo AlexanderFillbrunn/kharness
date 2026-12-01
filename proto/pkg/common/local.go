@@ -129,6 +129,28 @@ func (l *MemSessionLease) Acquire(_ context.Context, sessionID string) (func(), 
 	}, true, nil
 }
 
+// NoopLease is an ArcLease-shaped lease that always grants and never excludes
+// anything. It is for a caller that serializes Work itself — a one-shot CLI
+// that processes one prompt per process invocation and never has two runs on
+// one arc — where a real lease could never be contended and would only be a
+// map to maintain. It is NOT a default: a caller that serves items
+// concurrently (a queue's Consume) must take a lease that actually excludes,
+// or two runs fold the same log and write at once.
+type NoopLease struct{}
+
+// Acquire always grants.
+func (NoopLease) Acquire(context.Context, ArcRef) (func(), bool, error) {
+	return func() {}, true, nil
+}
+
+// NoopSessionLease is the SessionLease-shaped counterpart of NoopLease.
+type NoopSessionLease struct{}
+
+// Acquire always grants.
+func (NoopSessionLease) Acquire(context.Context, string) (func(), bool, error) {
+	return func() {}, true, nil
+}
+
 // retryDelay is how long a MemWorkQueue consumer waits before re-running an
 // item whose arc or session lease was held.
 const retryDelay = 50 * time.Millisecond

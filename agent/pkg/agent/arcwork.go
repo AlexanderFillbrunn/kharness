@@ -115,14 +115,15 @@ func WithSnapshotPolicy(policy SnapshotPolicy) ArcWorkerOption {
 	return func(w *ArcWorker) { w.snapshots = policy }
 }
 
-// NewArcWorker builds a worker from the parts a run is made of. A nil lease
-// becomes a common.MemArcLease.
+// NewArcWorker builds a worker from the parts a run is made of. The lease is
+// required, because it is where the caller states its serialization: a
+// one-shot process that calls Work one at a time takes common.NoopLease, an
+// in-process queue takes common.MemArcLease, a multi-process tier takes a
+// real one (redisinfra.NewRedisLease). A nil lease is refused rather than
+// defaulted, since a wrong default runs an arc twice.
 func NewArcWorker(persistor common.EventPersistor, source common.EventSource, resolver AgentResolver, lease ArcLease, options ...ArcWorkerOption) (*ArcWorker, error) {
-	if persistor == nil || source == nil || resolver == nil {
-		return nil, errors.New("an arc worker needs a persistor, a source and a resolver")
-	}
-	if lease == nil {
-		lease = common.NewMemArcLease()
+	if persistor == nil || source == nil || resolver == nil || lease == nil {
+		return nil, errors.New("an arc worker needs a persistor, a source, a resolver and a lease")
 	}
 	worker := &ArcWorker{persistor: persistor, source: source, resolver: resolver, lease: lease, modes: history.DefaultModes()}
 	for _, option := range options {

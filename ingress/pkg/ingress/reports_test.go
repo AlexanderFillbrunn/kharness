@@ -201,7 +201,7 @@ func reportsFor(t *testing.T, store *logStore, enqueuer *recordingEnqueuer, repl
 	if err != nil {
 		t.Fatalf("agent.NewAgent: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), nil)
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), common.NoopLease{})
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}
@@ -536,7 +536,7 @@ func TestAWorkerRefusesAnArcFromAnotherSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent.NewAgent: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), nil)
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), common.NoopLease{})
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}

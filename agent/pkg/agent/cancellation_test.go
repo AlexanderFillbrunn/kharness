@@ -267,7 +267,7 @@ func workerOver(t *testing.T, store *logStore, controller common.TaskController,
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), nil, append(options, WithTaskController(tasks))...)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, append(options, WithTaskController(tasks))...)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -405,7 +405,7 @@ func TestTheWatcherStopsAToolAlreadyRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(chat), nil, WithCancelWatcher(cancels))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(chat), common.NoopLease{}, WithCancelWatcher(cancels))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

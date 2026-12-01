@@ -84,7 +84,7 @@ func TestTurnWritesAWholeArc(t *testing.T) {
 	}
 
 	persistor := common.PublishEvents(common.MintIdentity(store), captureEvents{shown: shown})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), nil,
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{},
 		agent.WithTokenSink(captureTokens{text: &tokens}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -207,7 +207,7 @@ func TestSecondTurnReplaysTheFirst(t *testing.T) {
 	}
 
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{})
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
