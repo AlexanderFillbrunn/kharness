@@ -6,10 +6,11 @@ to the log and enqueued, and a worker (the `agent` module, e.g. via devchat or
 its own cmd) picks it up. The Postgres event log (pginfra) is the source
 of truth; Redis keeps the work queue, leases and cancellation hub.
 
-Run it: `api/cmd/api` with `DATABASE_URL` (Postgres), `REDIS_URL` (queue and
-token broker), optional `API_TOKEN` (bearer auth) and `ADDR` (default :8080).
-`KHARNESS_STORE=mem` without `DATABASE_URL` runs single-process dev mode on the
-in-memory store.
+Run it: `api/cmd/api` with `DATABASE_URL` (Postgres; or `KHARNESS_STORE=mem`
+for the in-memory store), `REDIS_URL` (work queue, token broker, event hints —
+required: this process only enqueues work, a worker process consumes it, and
+without a queue no arc is ever run), optional `API_TOKEN` (bearer auth) and
+`ADDR` (default :8080). Startup fails if `REDIS_URL` or the store is missing.
 
 ## Conventions
 

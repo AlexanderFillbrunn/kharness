@@ -9,8 +9,10 @@
 //
 //	ADDR          listen address (default :8080)
 //	DATABASE_URL  Postgres DSN, required unless KHARNESS_STORE=mem
-//	REDIS_URL     Redis DSN for queue/cancels/token broker; empty uses
-//	              in-memory stand-ins (single-process dev only)
+//	REDIS_URL     Redis DSN for the work queue, cancels, token broker and
+//	              event hints; required — the api process only enqueues work,
+//	              a worker process consumes it, and without a queue no arc
+//	              is ever run
 //	API_TOKEN     bearer token callers must present; empty disables auth
 package main
 
@@ -27,15 +29,6 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/redisinfra/pkg/redisinfra"
 )
-
-// logEnqueuer discards work items with a log line: single-process dev mode
-// without Redis has no worker to take them.
-type logEnqueuer struct{ logger *slog.Logger }
-
-func (e logEnqueuer) Enqueue(_ context.Context, ref common.ArcRef, agentID string, triggerSeq int) error {
-	e.logger.Info("no queue configured, work item dropped", "session", ref.SessionID, "arc", ref.ArcID, "agent", agentID, "trigger_seq", triggerSeq)
-	return nil
-}
 
 func main() {
 	ctx := context.Background()
@@ -55,7 +48,11 @@ func main() {
 	var cancels api.CancelNotifier
 
 	if dsn == "" && os.Getenv("KHARNESS_STORE") != "mem" {
-		logger.Error("DATABASE_URL is required (or set KHARNESS_STORE=mem for single-process dev)")
+		logger.Error("DATABASE_URL is required (or set KHARNESS_STORE=mem for the in-memory store)")
+		os.Exit(1)
+	}
+	if redisURL == "" {
+		logger.Error("REDIS_URL is required: this process enqueues work for a worker process to consume, and without a queue no arc is ever run")
 		os.Exit(1)
 	}
 	if dsn != "" {
@@ -78,27 +75,21 @@ func main() {
 		catalog = api.NewMemCatalog()
 	}
 
-	if redisURL != "" {
-		opt, err := redis.ParseURL(redisURL)
-		if err != nil {
-			logger.Error("parse REDIS_URL", "error", err)
-			os.Exit(1)
-		}
-		client := redis.NewClient(opt)
-		queue, err := redisinfra.NewRedisWorkQueue(client)
-		if err != nil {
-			logger.Error("work queue", "error", err)
-			os.Exit(1)
-		}
-		enqueuer = queue
-		cancels = redisinfra.NewRedisCancels(client)
-		broker = redisinfra.NewRedisTokenBroker(client)
-		hints = redisinfra.NewRedisEventHints(client)
-	} else {
-		enqueuer = logEnqueuer{logger}
-		broker = common.NewMemTokenBroker()
-		hints = common.NewMemEventHints()
+	opt, err := redis.ParseURL(redisURL)
+	if err != nil {
+		logger.Error("parse REDIS_URL", "error", err)
+		os.Exit(1)
 	}
+	client := redis.NewClient(opt)
+	queue, err := redisinfra.NewRedisWorkQueue(client)
+	if err != nil {
+		logger.Error("work queue", "error", err)
+		os.Exit(1)
+	}
+	enqueuer = queue
+	cancels = redisinfra.NewRedisCancels(client)
+	broker = redisinfra.NewRedisTokenBroker(client)
+	hints = redisinfra.NewRedisEventHints(client)
 
 	// Every write announces itself on the hint bus, so the stream endpoint
 	// wakes on commit instead of polling the log.
