@@ -13,5 +13,6 @@ CREATE TABLE IF NOT EXISTS kharness_api_sessions (
     id        TEXT PRIMARY KEY,
     agent     TEXT NOT NULL REFERENCES kharness_agents(name),
     actor     JSONB NOT NULL,
+    modes     JSONB,
     opened_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

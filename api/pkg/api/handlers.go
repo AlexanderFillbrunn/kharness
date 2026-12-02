@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -13,17 +12,12 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-// fold loads a session's log into a History.
-func (s *Server) fold(ctx context.Context, sessionID string) (*history.History, error) {
-	snap, evs, err := s.Source.GetEventsForSession(ctx, sessionID, common.ReadOptions{})
-	if err != nil {
-		return nil, err
-	}
-	return common.FoldEvents(snap, evs)
+func sessionDTO(s Session) apiproto.SessionDTO {
+	return apiproto.SessionDTO{ID: s.ID, Agent: s.Agent, Actor: s.Actor, Modes: s.Modes, OpenedAt: s.OpenedAt}
 }
 
 func (s *Server) sessionOr404(w http.ResponseWriter, r *http.Request, sid string) *Session {
-	sess, err := s.Catalog.GetSession(r.Context(), sid)
+	sess, err := s.Sessions.GetSession(r.Context(), sid)
 	if errors.Is(err, ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "no session "+sid)
 		return nil
@@ -51,16 +45,16 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	def := AgentDef{Name: req.Name, Description: req.Description, SystemPrompt: req.SystemPrompt, Config: req.Config}
-	if err := s.Catalog.CreateAgent(r.Context(), def); err != nil {
+	if err := s.Agents.CreateAgent(r.Context(), def); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	created, _ := s.Catalog.GetAgent(r.Context(), req.Name)
+	created, _ := s.Agents.GetAgent(r.Context(), req.Name)
 	writeJSON(w, http.StatusCreated, agentDTO(*created))
 }
 
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
-	agents, err := s.Catalog.ListAgents(r.Context())
+	agents, err := s.Agents.ListAgents(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -73,7 +67,7 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) {
-	a, err := s.Catalog.GetAgent(r.Context(), r.PathValue("agent"))
+	a, err := s.Agents.GetAgent(r.Context(), r.PathValue("agent"))
 	if errors.Is(err, ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "no such agent")
 		return
@@ -93,7 +87,7 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Name = r.PathValue("agent")
 	def := AgentDef{Name: req.Name, Description: req.Description, SystemPrompt: req.SystemPrompt, Config: req.Config}
-	if err := s.Catalog.UpdateAgent(r.Context(), def); err != nil {
+	if err := s.Agents.UpdateAgent(r.Context(), def); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "no such agent")
 			return
@@ -101,12 +95,12 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	updated, _ := s.Catalog.GetAgent(r.Context(), req.Name)
+	updated, _ := s.Agents.GetAgent(r.Context(), req.Name)
 	writeJSON(w, http.StatusOK, agentDTO(*updated))
 }
 
 func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) {
-	if err := s.Catalog.DeleteAgent(r.Context(), r.PathValue("agent")); err != nil {
+	if err := s.Agents.DeleteAgent(r.Context(), r.PathValue("agent")); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "no such agent")
 			return
@@ -121,7 +115,7 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 // servers and A2A cards into live tools happens in the worker; the API returns
 // the declared config.
 func (s *Server) agentSurface(w http.ResponseWriter, r *http.Request) {
-	a, err := s.Catalog.GetAgent(r.Context(), r.PathValue("agent"))
+	a, err := s.Agents.GetAgent(r.Context(), r.PathValue("agent"))
 	if errors.Is(err, ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "no such agent")
 		return
@@ -141,27 +135,27 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "a JSON body with an agent is required")
 		return
 	}
-	if _, err := s.Catalog.GetAgent(r.Context(), req.Agent); err != nil {
+	sess, err := openSession(r.Context(), s.Agents, s.Sessions, req.Agent, req.Actor, req.Modes)
+	if errors.Is(err, ErrNotFound) {
 		writeErr(w, http.StatusBadRequest, "no such agent "+req.Agent)
 		return
 	}
-	sess := Session{ID: common.NewEventID(), Agent: req.Agent, Actor: req.Actor}
-	if err := s.Catalog.CreateSession(r.Context(), sess); err != nil {
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, apiproto.SessionDTO{ID: sess.ID, Agent: sess.Agent, Actor: sess.Actor, OpenedAt: sess.OpenedAt})
+	writeJSON(w, http.StatusCreated, sessionDTO(*sess))
 }
 
 func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
-	sessions, err := s.Catalog.ListSessions(r.Context(), r.URL.Query().Get("agent"))
+	sessions, err := s.Sessions.ListSessions(r.Context(), r.URL.Query().Get("agent"))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	out := make([]apiproto.SessionDTO, 0, len(sessions))
 	for _, sess := range sessions {
-		out = append(out, apiproto.SessionDTO{ID: sess.ID, Agent: sess.Agent, Actor: sess.Actor, OpenedAt: sess.OpenedAt})
+		out = append(out, sessionDTO(sess))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": out})
 }
@@ -171,11 +165,11 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 	if sess == nil {
 		return
 	}
-	writeJSON(w, http.StatusOK, apiproto.SessionDTO{ID: sess.ID, Agent: sess.Agent, Actor: sess.Actor, OpenedAt: sess.OpenedAt})
+	writeJSON(w, http.StatusOK, sessionDTO(*sess))
 }
 
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
-	if err := s.Catalog.DeleteSession(r.Context(), r.PathValue("sid")); err != nil {
+	if err := s.Sessions.DeleteSession(r.Context(), r.PathValue("sid")); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "no such session")
 			return
@@ -188,10 +182,9 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 
 // --- messages ---
 
-// postMessage opens an arc with the message and enqueues it for a worker. The
-// opening USER_MESSAGE is written before the enqueue, so the log names the arc
-// before anything works it. With Accept: text/event-stream the response is the
-// arc's stream instead of a JSON ack.
+// postMessage opens an arc with the message and enqueues it for a worker. With
+// Accept: text/event-stream the response is the arc's stream instead of a JSON
+// ack.
 func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	sess := s.sessionOr404(w, r, r.PathValue("sid"))
 	if sess == nil {
@@ -202,28 +195,10 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "a JSON body with content is required")
 		return
 	}
-	arc := req.Arc
-	if arc == "" {
-		arc = common.NewEventID()
-	}
-	opening := &events.Event{
-		SessionID:     sess.ID,
-		AgentID:       sess.Agent,
-		Typ:           events.UserMessageEventType,
-		CorrelationID: &arc,
-		Actor:         sess.Actor,
-		Payload:       events.UserMessagePayload{Content: req.Content, Actor: sess.Actor},
-	}
-	stored, err := s.Persistor.Persist(r.Context(), opening)
+	arc, stored, err := postMessage(r.Context(), s.Persistor, s.Enqueuer, sess, req.Content, s.logger())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
-	}
-	ref := common.ArcRef{SessionID: sess.ID, ArcID: arc}
-	if s.Enqueuer != nil {
-		if err := s.Enqueuer.Enqueue(r.Context(), ref, sess.Agent, stored[0].Seq); err != nil {
-			s.logger().WarnContext(r.Context(), "enqueue failed, the message is logged", "arc", arc, "error", err)
-		}
 	}
 
 	if strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
@@ -241,7 +216,7 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	if s.sessionOr404(w, r, sid) == nil {
 		return
 	}
-	h, err := s.fold(r.Context(), sid)
+	h, err := fold(r.Context(), s.Source, sid)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -279,20 +254,22 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"messages": out})
 }
 
-// transcript returns the model-facing projection: per arc when ?arc= is given,
-// every arc of the session in log order otherwise.
+// transcript returns the model-facing projection with the session's modes:
+// per arc when ?arc= is given, every arc of the session in log order
+// otherwise.
 func (s *Server) transcript(w http.ResponseWriter, r *http.Request) {
-	sid := r.PathValue("sid")
-	if s.sessionOr404(w, r, sid) == nil {
+	sess := s.sessionOr404(w, r, r.PathValue("sid"))
+	if sess == nil {
 		return
 	}
-	h, err := s.fold(r.Context(), sid)
+	h, err := fold(r.Context(), s.Source, sess.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	modes := sess.ProjectionModes()
 	if arc := r.URL.Query().Get("arc"); arc != "" {
-		tr, err := h.Project(arc, history.DefaultModes())
+		tr, err := h.Project(arc, modes)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
@@ -302,7 +279,7 @@ func (s *Server) transcript(w http.ResponseWriter, r *http.Request) {
 	}
 	all := map[string]any{"arcs": []any{}}
 	for _, a := range h.Arcs {
-		tr, err := h.Project(a.ID, history.DefaultModes())
+		tr, err := h.Project(a.ID, modes)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
@@ -310,6 +287,21 @@ func (s *Server) transcript(w http.ResponseWriter, r *http.Request) {
 		all["arcs"] = append(all["arcs"].([]any), tr)
 	}
 	writeJSON(w, http.StatusOK, all)
+}
+
+// getFold returns the session's whole fold: arcs, tasks, interrupts, in one
+// read of the log.
+func (s *Server) getFold(w http.ResponseWriter, r *http.Request) {
+	sid := r.PathValue("sid")
+	if s.sessionOr404(w, r, sid) == nil {
+		return
+	}
+	h, err := fold(r.Context(), s.Source, sid)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, h)
 }
 
 // listEvents pages the session's raw log.
@@ -350,40 +342,12 @@ func (s *Server) cancelArc(w http.ResponseWriter, r *http.Request) {
 	}
 	var req apiproto.CancelRequest
 	_ = decodeJSON(r, &req)
-	arc := req.Arc
-	if arc == "" {
-		h, err := s.fold(r.Context(), sess.ID)
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if len(h.Arcs) == 0 {
-			writeErr(w, http.StatusBadRequest, "the session has no arc to cancel")
-			return
-		}
-		arc = h.Arcs[len(h.Arcs)-1].ID
-	}
-	var reason *string
-	if req.Reason != "" {
-		reason = &req.Reason
-	}
-	stored, err := s.Persistor.Persist(r.Context(), &events.Event{
-		SessionID: sess.ID, AgentID: sess.Agent, Typ: events.CancelEventType,
-		CorrelationID: &arc, Actor: sess.Actor,
-		Payload: events.CancelPayload{Reason: reason},
-	})
+	arc, seq, err := cancelArc(r.Context(), s.Persistor, s.Enqueuer, s.Cancels, s.Source, sess, req.Arc, req.Reason)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ref := common.ArcRef{SessionID: sess.ID, ArcID: arc}
-	if s.Cancels != nil {
-		_ = s.Cancels.NotifyCancel(r.Context(), ref)
-	}
-	if s.Enqueuer != nil {
-		_ = s.Enqueuer.Enqueue(r.Context(), ref, sess.Agent, stored[0].Seq)
-	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"arc": arc, "seq": stored[0].Seq})
+	writeJSON(w, http.StatusAccepted, map[string]any{"arc": arc, "seq": seq})
 }
 
 // --- interrupts ---
@@ -393,7 +357,7 @@ func (s *Server) listInterrupts(w http.ResponseWriter, r *http.Request) {
 	if s.sessionOr404(w, r, sid) == nil {
 		return
 	}
-	h, err := s.fold(r.Context(), sid)
+	h, err := fold(r.Context(), s.Source, sid)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -413,51 +377,26 @@ func (s *Server) listInterrupts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) answerInterrupt(w http.ResponseWriter, r *http.Request) {
+	sess := s.sessionOr404(w, r, r.PathValue("sid"))
+	if sess == nil {
+		return
+	}
 	iid := r.PathValue("iid")
 	var req apiproto.AnswerInterruptRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "a JSON body with a response is required")
 		return
 	}
-	// Find the interrupt's session and arc from the log: interrupts live in
-	// sessions, so scan open sessions' folds. Sessions are few per process
-	// config; the catalog lists them.
-	sessions, err := s.Catalog.ListSessions(r.Context(), "")
+	seq, err := answerInterrupt(r.Context(), s.Persistor, s.Enqueuer, s.Source, sess, iid, req.Response, req.IsRejected)
+	if errors.Is(err, ErrInterruptNotFound) {
+		writeErr(w, http.StatusNotFound, "no pending interrupt "+iid)
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	for _, sess := range sessions {
-		h, err := s.fold(r.Context(), sess.ID)
-		if err != nil {
-			continue
-		}
-		for _, arc := range h.Arcs {
-			for _, in := range arc.Interrupts {
-				if in.ID != iid || in.ResolvedSeq != nil {
-					continue
-				}
-				stored, err := s.Persistor.Persist(r.Context(), &events.Event{
-					SessionID: sess.ID, AgentID: sess.Agent, Typ: events.InterruptResponseEventType,
-					CorrelationID: &arc.ID, Actor: sess.Actor,
-					Payload: events.InterruptResponsePayload{
-						CausationID: in.CausationID, Response: req.Response, IsRejected: req.IsRejected, Actor: sess.Actor,
-					},
-				})
-				if err != nil {
-					writeErr(w, http.StatusInternalServerError, err.Error())
-					return
-				}
-				ref := common.ArcRef{SessionID: sess.ID, ArcID: arc.ID}
-				if s.Enqueuer != nil {
-					_ = s.Enqueuer.Enqueue(r.Context(), ref, sess.Agent, stored[0].Seq)
-				}
-				writeJSON(w, http.StatusAccepted, map[string]any{"interrupt": iid, "seq": stored[0].Seq})
-				return
-			}
-		}
-	}
-	writeErr(w, http.StatusNotFound, "no pending interrupt "+iid)
+	writeJSON(w, http.StatusAccepted, map[string]any{"interrupt": iid, "seq": seq})
 }
 
 // --- tasks ---
@@ -478,7 +417,7 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 	if s.sessionOr404(w, r, sid) == nil {
 		return
 	}
-	h, err := s.fold(r.Context(), sid)
+	h, err := fold(r.Context(), s.Source, sid)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -495,7 +434,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	if s.sessionOr404(w, r, sid) == nil {
 		return
 	}
-	h, err := s.fold(r.Context(), sid)
+	h, err := fold(r.Context(), s.Source, sid)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -518,20 +457,12 @@ func (s *Server) cancelTask(w http.ResponseWriter, r *http.Request) {
 	tid := r.PathValue("tid")
 	var req apiproto.CancelRequest
 	_ = decodeJSON(r, &req)
-	var reason *string
-	if req.Reason != "" {
-		reason = &req.Reason
-	}
-	stored, err := s.Persistor.Persist(r.Context(), &events.Event{
-		SessionID: sess.ID, AgentID: sess.Agent, Typ: events.CancelEventType,
-		CorrelationID: &tid, Actor: sess.Actor,
-		Payload: events.CancelPayload{Reason: reason, TaskID: &tid},
-	})
+	seq, err := cancelTask(r.Context(), s.Persistor, sess, tid, req.Reason)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"task": tid, "seq": stored[0].Seq})
+	writeJSON(w, http.StatusAccepted, map[string]any{"task": tid, "seq": seq})
 }
 
 // provideTaskInput answers a waiting task: the request_id must be the pending
@@ -548,47 +479,15 @@ func (s *Server) provideTaskInput(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "a JSON body with request_id and input is required")
 		return
 	}
-	h, err := s.fold(r.Context(), sess.ID)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	task := h.Tasks[tid]
-	if task == nil {
+	seq, err := provideTaskInput(r.Context(), s.Persistor, s.Enqueuer, s.Source, sess, tid, req.RequestID, req.Input)
+	switch {
+	case errors.Is(err, ErrTaskNotFound):
 		writeErr(w, http.StatusNotFound, "no such task")
-		return
-	}
-	if task.Status != history.AsyncTaskWaiting {
-		writeErr(w, http.StatusConflict, "task "+tid+" is not waiting for input, it reads as "+string(task.Status))
-		return
-	}
-	var pending *history.AsyncTaskEvent
-	for i := range task.Events {
-		if task.Events[i].Type == history.AsyncTaskEventInputRequested {
-			pending = &task.Events[i]
-		}
-	}
-	if pending == nil || pending.ID != req.RequestID {
-		writeErr(w, http.StatusConflict, "request_id does not match the task's pending question")
-		return
-	}
-	// The record lands on the arc the ask opened, which is where the answer
-	// belongs: that arc exists, so the event attaches to it and opens no other.
-	answerArc := task.CorrelationID
-	if task.WaitingArc != nil {
-		answerArc = *task.WaitingArc
-	}
-	stored, err := s.Persistor.Persist(r.Context(), &events.Event{
-		SessionID: sess.ID, AgentID: sess.Agent, Typ: events.AsyncTaskInputProvidedEventType,
-		CorrelationID: &answerArc, Actor: sess.Actor,
-		Payload: events.AsyncTaskInputProvidedPayload{CausationID: tid, Message: req.Input},
-	})
-	if err != nil {
+	case errors.Is(err, ErrTaskNotWaiting), errors.Is(err, ErrRequestIDMismatch):
+		writeErr(w, http.StatusConflict, err.Error())
+	case err != nil:
 		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+	default:
+		writeJSON(w, http.StatusAccepted, map[string]any{"task": tid, "seq": seq})
 	}
-	if s.Enqueuer != nil {
-		_ = s.Enqueuer.Enqueue(r.Context(), common.ArcRef{SessionID: sess.ID, ArcID: answerArc}, sess.Agent, stored[0].Seq)
-	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"task": tid, "seq": stored[0].Seq})
 }

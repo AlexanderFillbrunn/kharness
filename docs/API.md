@@ -34,17 +34,20 @@ Agents (definitions; the worker resolves MCP/A2A sources into the live surface):
 
 Sessions (one conversation with one agent):
 
-- `POST /api/v1/sessions` — `{agent, actor}` → session
+- `POST /api/v1/sessions` — `{agent, actor, modes?}` → session (modes optional,
+  defaults to the projection defaults; fixed for the session's lifetime)
 - `GET /api/v1/sessions?agent=` — list; `GET /api/v1/sessions/{sid}`; `DELETE .../{sid}`
 
 Messages and the log:
 
-- `POST /api/v1/sessions/{sid}/messages` — `{content, arc?}` → opens the arc,
-  persists `USER_MESSAGE`, enqueues the work item; `202 {message_id, arc_id, trigger_seq}`.
+- `POST /api/v1/sessions/{sid}/messages` — `{content}` → the server mints the arc
+  ID, persists `USER_MESSAGE`, enqueues the work item; `202 {message_id, arc_id, trigger_seq}`.
   With `Accept: text/event-stream` the response is the arc's stream (until the
   arc closes) instead of the JSON ack.
 - `GET .../messages` — the session's user/assistant messages in log order
-- `GET .../transcript?arc=` — the model-facing projection (per arc, or all arcs)
+- `GET .../transcript?arc=` — the model-facing projection with the session's
+  modes (per arc, or all arcs)
+- `GET .../fold` — the session's whole fold (arcs, tasks, interrupts) in one read
 - `GET .../events?after=<seq>&limit=` — raw log pagination, `{events, next_seq}`
 - `GET .../stream?after=<seq>&tokens=true|false&arc=` — SSE tail of the log:
   `event: log` (SSE `id` = seq, `Last-Event-ID` resumes), `event: token`,
@@ -57,8 +60,8 @@ Messages and the log:
 Interrupts (human-in-the-loop):
 
 - `GET .../interrupts` — pending interrupts of the session
-- `POST /api/v1/interrupts/{iid}/answer` — `{response, is_rejected?}` → persists
-  `INTERRUPT_RESPONSE`, enqueues the held arc
+- `POST /api/v1/sessions/{sid}/interrupts/{iid}/answer` — `{response, is_rejected?}` →
+  persists `INTERRUPT_RESPONSE`, enqueues the held arc
 
 Async tasks:
 

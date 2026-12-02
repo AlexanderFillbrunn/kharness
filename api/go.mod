@@ -13,6 +13,7 @@ require (
 	fillbrunn.ai/kube-agent/pginfra v0.0.0
 	fillbrunn.ai/kube-agent/proto v0.0.0
 	fillbrunn.ai/kube-agent/redisinfra v0.0.0
+	github.com/kelseyhightower/envconfig v1.4.0
 	github.com/redis/go-redis/v9 v9.23.0
 )
 

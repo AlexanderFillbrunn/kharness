@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -31,24 +32,27 @@ type AgentDTO struct {
 }
 
 // CreateSessionRequest opens a session: one conversation with one agent.
+// Modes is optional; nil opens the session with history.DefaultModes().
 type CreateSessionRequest struct {
-	Agent string      `json:"agent"`
-	Actor users.Actor `json:"actor"`
+	Agent string         `json:"agent"`
+	Actor users.Actor    `json:"actor"`
+	Modes *history.Modes `json:"modes,omitempty"`
 }
 
 // SessionDTO is one session as the API returns it.
 type SessionDTO struct {
-	ID       string      `json:"id"`
-	Agent    string      `json:"agent"`
-	Actor    users.Actor `json:"actor"`
-	OpenedAt time.Time   `json:"opened_at"`
+	ID       string        `json:"id"`
+	Agent    string        `json:"agent"`
+	Actor    users.Actor   `json:"actor"`
+	Modes    history.Modes `json:"modes"`
+	OpenedAt time.Time     `json:"opened_at"`
 }
 
-// SendMessageRequest posts one user message. The message opens an arc: Arc
-// names the arc to open (the caller's choice), empty mints a new one.
+// SendMessageRequest posts one user message. Every user message opens a new
+// arc; the arc ID is minted by the server and returned in the response, never
+// chosen by the client.
 type SendMessageRequest struct {
 	Content string `json:"content"`
-	Arc     string `json:"arc,omitempty"`
 }
 
 // SendMessageResponse acknowledges a posted message: the opening event's ID,

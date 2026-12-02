@@ -20,37 +20,45 @@ type CancelNotifier interface {
 	NotifyCancel(ctx context.Context, ref common.ArcRef) error
 }
 
-// Catalog stores the API's own records: agent definitions and sessions. The
-// event log is not here; it lives in the EventPersistor/EventSource.
-type Catalog interface {
-	CreateAgent(ctx context.Context, def AgentDef) error
-	ListAgents(ctx context.Context) ([]AgentDef, error)
-	GetAgent(ctx context.Context, name string) (*AgentDef, error)
-	UpdateAgent(ctx context.Context, def AgentDef) error
-	DeleteAgent(ctx context.Context, name string) error
+// AgentAccess decides which agent endpoints a server exposes. Agents may be
+// provided by the backend and not be configurable at all via API.
+type AgentAccess int
 
-	CreateSession(ctx context.Context, s Session) error
-	ListSessions(ctx context.Context, agent string) ([]Session, error)
-	GetSession(ctx context.Context, id string) (*Session, error)
-	DeleteSession(ctx context.Context, id string) error
-}
+const (
+	// AgentFull exposes all agent endpoints, including writes (the default).
+	AgentFull AgentAccess = iota
+	// AgentReadOnly exposes only the read agent endpoints.
+	AgentReadOnly
+	// AgentNone exposes no agent endpoints.
+	AgentNone
+)
 
-// Server wires the HTTP surface to the log, the queue and the catalogs. Every
-// dependency is an interface from proto/common, so a host plugs in its own
-// store, queue, catalog and brokers; the cmd/api binary is one wiring.
+// Server wires the HTTP surface to the log, the queue and the stores. Every
+// dependency is an interface from proto/common or this package, so a host
+// plugs in its own store, queue and brokers; the cmd/api binary is one
+// wiring. The request handling is thin: handlers unwrap the request, call a
+// function in service.go with the interfaces the server owns, and wrap the
+// result.
 type Server struct {
 	Persistor common.EventPersistor
 	Source    common.EventSource
 	Enqueuer  common.WorkEnqueuer
 	Cancels   CancelNotifier
-	Broker    common.TokenBroker
+	Agents    AgentStore
+	Sessions  SessionStore
 
 	// Hints wakes the stream endpoint when the log grows. Writers must go
 	// through a persistor wrapped with common.PublishEvents(p, common.HintSink(Hints)).
 	// Nil means the stream serves its initial read and token frames only —
 	// no live log tail.
-	Hints   common.EventHintBroker
-	Catalog Catalog
+	Hints common.EventHintBroker
+
+	// Broker carries ephemeral token deltas for ?tokens=true streams.
+	Broker common.TokenBroker
+
+	// AgentAccess decides which agent endpoints are registered. AgentFull by
+	// default.
+	AgentAccess AgentAccess
 
 	// Token is the bearer token callers must present. Empty disables auth —
 	// for trusted networks only.
@@ -62,12 +70,16 @@ type Server struct {
 // Handler returns the server's routes behind the auth middleware.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/v1/agents", s.createAgent)
-	mux.HandleFunc("GET /api/v1/agents", s.listAgents)
-	mux.HandleFunc("GET /api/v1/agents/{agent}", s.getAgent)
-	mux.HandleFunc("PATCH /api/v1/agents/{agent}", s.updateAgent)
-	mux.HandleFunc("DELETE /api/v1/agents/{agent}", s.deleteAgent)
-	mux.HandleFunc("GET /api/v1/agents/{agent}/surface", s.agentSurface)
+	if s.AgentAccess != AgentNone {
+		mux.HandleFunc("GET /api/v1/agents", s.listAgents)
+		mux.HandleFunc("GET /api/v1/agents/{agent}", s.getAgent)
+		mux.HandleFunc("GET /api/v1/agents/{agent}/surface", s.agentSurface)
+	}
+	if s.AgentAccess == AgentFull {
+		mux.HandleFunc("POST /api/v1/agents", s.createAgent)
+		mux.HandleFunc("PATCH /api/v1/agents/{agent}", s.updateAgent)
+		mux.HandleFunc("DELETE /api/v1/agents/{agent}", s.deleteAgent)
+	}
 
 	mux.HandleFunc("POST /api/v1/sessions", s.createSession)
 	mux.HandleFunc("GET /api/v1/sessions", s.listSessions)
@@ -77,12 +89,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/sessions/{sid}/messages", s.postMessage)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/messages", s.listMessages)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/transcript", s.transcript)
+	mux.HandleFunc("GET /api/v1/sessions/{sid}/fold", s.getFold)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/events", s.listEvents)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/stream", s.stream)
 	mux.HandleFunc("POST /api/v1/sessions/{sid}/cancel", s.cancelArc)
 
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/interrupts", s.listInterrupts)
-	mux.HandleFunc("POST /api/v1/interrupts/{iid}/answer", s.answerInterrupt)
+	mux.HandleFunc("POST /api/v1/sessions/{sid}/interrupts/{iid}/answer", s.answerInterrupt)
 
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/tasks", s.listTasks)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/tasks/{tid}", s.getTask)

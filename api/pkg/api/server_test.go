@@ -15,6 +15,7 @@ import (
 	apiproto "fillbrunn.ai/kube-agent/proto/pkg/api"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -46,7 +47,8 @@ func newTestServer(t *testing.T) (*Server, *common.MemStore, *fakeEnqueuer, *com
 	persistor := common.PublishEvents(store, common.HintSink(hints))
 	srv := &Server{
 		Persistor: persistor, Source: store, Enqueuer: enq,
-		Broker: broker, Hints: hints, Catalog: NewMemCatalog(),
+		Broker: broker, Hints: hints,
+		Agents: NewMemAgentStore(), Sessions: NewMemSessionStore(),
 	}
 	return srv, store, enq, broker, hints
 }
@@ -413,5 +415,131 @@ func TestStreamReadsOnlyOnConnectAndOnHints(t *testing.T) {
 	}
 	if n := src.readCount(); n != 2 {
 		t.Fatalf("reads after a hint = %d, want 2", n)
+	}
+}
+
+// The fold endpoint returns the session's whole fold in one read.
+func TestGetFold(t *testing.T) {
+	srv, _, _, _, _ := newTestServer(t)
+	_, sid := createAgentAndSession(t, srv)
+	do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{Content: "hi"})
+
+	rec := do(t, srv, "GET", "/api/v1/sessions/"+sid+"/fold", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("fold: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), `"arcs"`) || !strings.Contains(rec.Body.String(), "hi") {
+		t.Fatalf("fold body = %s, want arcs carrying the user message", rec.Body)
+	}
+	rec = do(t, srv, "GET", "/api/v1/sessions/nope/fold", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("fold for unknown session: %d, want 404", rec.Code)
+	}
+}
+
+// Answering an interrupt is scoped by the session in the URL path: no scan of
+// other sessions, and a wrong session is a plain 404.
+func TestAnswerInterruptScopedBySession(t *testing.T) {
+	srv, store, _, _, _ := newTestServer(t)
+	_, sid := createAgentAndSession(t, srv)
+	actor := users.Actor{UserID: "alice"}
+	arc := "arc-1"
+	_, err := store.Persist(context.Background(),
+		&events.Event{SessionID: sid, AgentID: "helper", Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
+			Payload: events.UserMessagePayload{Content: "run it", Actor: actor}},
+		&events.Event{SessionID: sid, AgentID: "helper", Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc, Actor: actor,
+			Payload: events.AsyncTaskInvokePayload{TaskName: "deploy", Args: map[string]any{"env": "prod"}, MessageID: "m1", Actor: actor}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	taskID := evs[1].ID // the task ID is the invoke event's ID
+	_, err = store.Persist(context.Background(),
+		&events.Event{SessionID: sid, AgentID: "helper", Typ: events.InterruptEventType, CorrelationID: &arc, Actor: actor,
+			Payload: events.InterruptPayload{CausationID: taskID, Reason: "deploy to prod?"}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, evs, _ = store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	iid := evs[2].ID
+
+	rec := do(t, srv, "GET", "/api/v1/sessions/"+sid+"/interrupts", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "deploy to prod?") {
+		t.Fatalf("list interrupts: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(t, srv, "POST", "/api/v1/sessions/"+sid+"/interrupts/"+iid+"/answer", apiproto.AnswerInterruptRequest{Response: "yes"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("answer: %d %s", rec.Code, rec.Body)
+	}
+	_, evs, _ = store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	if evs[len(evs)-1].Typ != events.InterruptResponseEventType {
+		t.Fatalf("log tail = %s, want INTERRUPT_RESPONSE", evs[len(evs)-1].Typ)
+	}
+	// The interrupt is resolved now; answering again 404s, and another
+	// session's path 404s without touching this session's log.
+	rec = do(t, srv, "POST", "/api/v1/sessions/"+sid+"/interrupts/"+iid+"/answer", apiproto.AnswerInterruptRequest{Response: "again"})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("re-answer: %d, want 404", rec.Code)
+	}
+	rec = do(t, srv, "POST", "/api/v1/sessions/other/"+iid+"/answer", apiproto.AnswerInterruptRequest{Response: "x"})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("other session: %d, want 404", rec.Code)
+	}
+}
+
+// AgentAccess decides which agent endpoints exist: none, read-only, or full.
+func TestAgentAccessModes(t *testing.T) {
+	srv, _, _, _, _ := newTestServer(t)
+	srv.AgentAccess = AgentNone
+	if rec := do(t, srv, "GET", "/api/v1/agents", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("AgentNone GET agents: %d, want 404", rec.Code)
+	}
+
+	srv2, _, _, _, _ := newTestServer(t)
+	srv2.AgentAccess = AgentReadOnly
+	if err := srv2.Agents.CreateAgent(context.Background(), AgentDef{Name: "a1"}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(t, srv2, "GET", "/api/v1/agents/a1", nil); rec.Code != http.StatusOK {
+		t.Fatalf("AgentReadOnly GET: %d, want 200", rec.Code)
+	}
+	// The read routes exist, so writes are 405 Method Not Allowed.
+	if rec := do(t, srv2, "POST", "/api/v1/agents", apiproto.AgentRequest{Name: "a2"}); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("AgentReadOnly POST: %d, want 405", rec.Code)
+	}
+	if rec := do(t, srv2, "DELETE", "/api/v1/agents/a1", nil); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("AgentReadOnly DELETE: %d, want 405", rec.Code)
+	}
+}
+
+// A session opened with explicit modes projects the transcript with them.
+func TestTranscriptUsesSessionModes(t *testing.T) {
+	srv, _, _, _, _ := newTestServer(t)
+	rec := do(t, srv, "POST", "/api/v1/agents", apiproto.AgentRequest{Name: "helper"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create agent: %d %s", rec.Code, rec.Body)
+	}
+	elide := history.DefaultModes()
+	elide.ToolEvents = history.TreatmentNote
+	rec = do(t, srv, "POST", "/api/v1/sessions", apiproto.CreateSessionRequest{Agent: "helper", Actor: users.Actor{UserID: "alice"}, Modes: &elide})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create session: %d %s", rec.Code, rec.Body)
+	}
+	var sess apiproto.SessionDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &sess); err != nil {
+		t.Fatal(err)
+	}
+	if sess.Modes.ToolEvents != history.TreatmentNote {
+		t.Fatalf("session modes = %+v, want ToolEvents=note", sess.Modes)
+	}
+	rec = do(t, srv, "POST", "/api/v1/sessions/"+sess.ID+"/messages", apiproto.SendMessageRequest{Content: "hi"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("post: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(t, srv, "GET", "/api/v1/sessions/"+sess.ID+"/transcript", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"arcs"`) {
+		t.Fatalf("transcript: %d %s", rec.Code, rec.Body)
 	}
 }

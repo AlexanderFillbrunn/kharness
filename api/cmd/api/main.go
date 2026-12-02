@@ -5,15 +5,18 @@
 // batch publishes an event hint on "kharness:events:{session}" so SSE streams
 // wake on commit instead of polling.
 //
-// Environment:
+// Configuration comes from the environment (see Config):
 //
-//	ADDR          listen address (default :8080)
-//	DATABASE_URL  Postgres DSN, required unless KHARNESS_STORE=mem
-//	REDIS_URL     Redis DSN for the work queue, cancels, token broker and
-//	              event hints; required — the api process only enqueues work,
-//	              a worker process consumes it, and without a queue no arc
-//	              is ever run
-//	API_TOKEN     bearer token callers must present; empty disables auth
+//	ADDR            listen address (default :8080)
+//	DATABASE_URL    Postgres DSN, required unless KHARNESS_STORE=mem
+//	REDIS_URL       Redis DSN for the work queue, cancels, token broker and
+//	                event hints; required — the api process only enqueues work,
+//	                a worker process consumes it, and without a queue no arc
+//	                is ever run
+//	API_TOKEN       bearer token callers must present; empty disables auth
+//	KHARNESS_STORE  "mem" selects the in-memory store instead of Postgres
+//	KHARNESS_MIGRATE  "false" skips the catalog schema migration at startup
+//	                  (default true)
 package main
 
 import (
@@ -22,6 +25,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/kelseyhightower/envconfig"
 	"github.com/redis/go-redis/v9"
 
 	"fillbrunn.ai/kube-agent/api/pkg/api"
@@ -30,52 +34,64 @@ import (
 	"fillbrunn.ai/kube-agent/redisinfra/pkg/redisinfra"
 )
 
+// Config is the service configuration, resolved from environment variables by
+// envconfig.
+type Config struct {
+	Addr        string `env:"ADDR" default:":8080"`
+	DatabaseURL string `env:"DATABASE_URL"`
+	RedisURL    string `env:"REDIS_URL" required:"true"`
+	APIToken    string `env:"API_TOKEN"`
+	Store       string `env:"KHARNESS_STORE"`
+	Migrate     bool   `env:"KHARNESS_MIGRATE" default:"true"`
+}
+
 func main() {
 	ctx := context.Background()
 	logger := slog.Default()
 
-	addr := env("ADDR", ":8080")
-	token := os.Getenv("API_TOKEN")
-	dsn := os.Getenv("DATABASE_URL")
-	redisURL := os.Getenv("REDIS_URL")
+	var cfg Config
+	if err := envconfig.Process("", &cfg); err != nil {
+		logger.Error("config", "error", err)
+		os.Exit(1)
+	}
 
 	var persistor common.EventPersistor
 	var source common.EventSource
-	var catalog api.Catalog
+	var agents api.AgentStore
+	var sessions api.SessionStore
 	var broker common.TokenBroker
 	var hints common.EventHintBroker
 	var enqueuer common.WorkEnqueuer
 	var cancels api.CancelNotifier
 
-	if dsn == "" && os.Getenv("KHARNESS_STORE") != "mem" {
+	if cfg.DatabaseURL == "" && cfg.Store != "mem" {
 		logger.Error("DATABASE_URL is required (or set KHARNESS_STORE=mem for the in-memory store)")
 		os.Exit(1)
 	}
-	if redisURL == "" {
-		logger.Error("REDIS_URL is required: this process enqueues work for a worker process to consume, and without a queue no arc is ever run")
-		os.Exit(1)
-	}
-	if dsn != "" {
-		store, err := pginfra.New(ctx, dsn)
+	if cfg.DatabaseURL != "" {
+		store, err := pginfra.New(ctx, cfg.DatabaseURL)
 		if err != nil {
 			logger.Error("open postgres", "error", err)
 			os.Exit(1)
 		}
 		defer func() { _ = store.Close() }()
 		persistor, source = store, store
-		cat, err := api.NewPGCatalog(ctx, store.DB())
-		if err != nil {
-			logger.Error("catalog schema", "error", err)
-			os.Exit(1)
+		if cfg.Migrate {
+			if err := api.MigrateCatalog(ctx, store.DB()); err != nil {
+				logger.Error("catalog schema", "error", err)
+				os.Exit(1)
+			}
 		}
-		catalog = cat
+		agents = api.NewPGAgentStore(store.DB())
+		sessions = api.NewPGSessionStore(store.DB())
 	} else {
 		mem := common.NewMemStore()
 		persistor, source = mem, mem
-		catalog = api.NewMemCatalog()
+		agents = api.NewMemAgentStore()
+		sessions = api.NewMemSessionStore()
 	}
 
-	opt, err := redis.ParseURL(redisURL)
+	opt, err := redis.ParseURL(cfg.RedisURL)
 	if err != nil {
 		logger.Error("parse REDIS_URL", "error", err)
 		os.Exit(1)
@@ -97,19 +113,13 @@ func main() {
 
 	srv := &api.Server{
 		Persistor: persistor, Source: source, Enqueuer: enqueuer,
-		Cancels: cancels, Broker: broker, Hints: hints, Catalog: catalog,
-		Token: token, Logger: logger,
+		Cancels: cancels, Broker: broker, Hints: hints,
+		Agents: agents, Sessions: sessions,
+		Token: cfg.APIToken, Logger: logger,
 	}
-	logger.Info("api listening", "addr", addr)
-	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
+	logger.Info("api listening", "addr", cfg.Addr)
+	if err := http.ListenAndServe(cfg.Addr, srv.Handler()); err != nil {
 		logger.Error("serve", "error", err)
 		os.Exit(1)
 	}
-}
-
-func env(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
 }

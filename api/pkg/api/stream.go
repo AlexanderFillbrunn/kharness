@@ -79,8 +79,11 @@ func (s *Server) streamFrom(w http.ResponseWriter, r *http.Request, sid string, 
 
 	ctx := r.Context()
 	last := after
+	// seenMessages tracks which streamed messages already got their
+	// message_start frame. Entries are pruned when a message completes (its
+	// End token or its persisted ASSISTANT_MESSAGE), so the map holds only
+	// in-flight messages instead of growing for the connection's lifetime.
 	seenMessages := map[string]bool{}
-	ended := map[string]bool{}
 
 	// drain frames every event above last, in pages, and advances last.
 	drain := func() {
@@ -105,7 +108,7 @@ func (s *Server) streamFrom(w http.ResponseWriter, r *http.Request, sid string, 
 				frame("log", strconv.Itoa(ev.Seq), ev)
 				if ev.Typ == events.AssistantMessageEventType {
 					frame("message_end", strconv.Itoa(ev.Seq), map[string]any{"message_id": ev.ID})
-					ended[ev.ID] = true
+					delete(seenMessages, ev.ID)
 				}
 				if closeOnArc != "" && ev.Typ == events.ArcClosedEventType && ev.CorrelationID != nil && *ev.CorrelationID == closeOnArc {
 					frame("done", strconv.Itoa(ev.Seq), map[string]any{"arc": closeOnArc})
@@ -169,7 +172,7 @@ func (s *Server) streamFrom(w http.ResponseWriter, r *http.Request, sid string, 
 			frame("token", "", tok)
 			if tok.End {
 				frame("message_end", "", map[string]any{"message_id": tok.MessageID})
-				ended[tok.MessageID] = true
+				delete(seenMessages, tok.MessageID)
 			} else if !seenMessages[tok.MessageID] {
 				seenMessages[tok.MessageID] = true
 				frame("message_start", "", map[string]any{"message_id": tok.MessageID, "arc_id": tok.ArcID})
