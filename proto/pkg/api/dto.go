@@ -36,10 +36,11 @@ type AgentDTO struct {
 }
 
 // CreateSessionRequest opens a session: one conversation with one agent.
-// Modes is optional; nil opens the session with history.DefaultModes().
+// The actor is not in the body — it comes from the server's
+// IdentityExtractor (headers behind an oauth2-proxy by default). Modes is
+// optional; nil opens the session with history.DefaultModes().
 type CreateSessionRequest struct {
 	Agent string         `json:"agent"`
-	Actor users.Actor    `json:"actor"`
 	Modes *history.Modes `json:"modes,omitempty"`
 }
 

@@ -65,6 +65,8 @@ func do(t *testing.T, srv *Server, method, path string, body any) *httptest.Resp
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	req.Header.Set(apiproto.DefaultUserHeader, "alice")
+	req.Header.Set(apiproto.DefaultTenantHeader, "acme")
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	return rec
@@ -76,7 +78,7 @@ func createAgentAndSession(t *testing.T, srv *Server) (agent, sid string) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create agent: %d %s", rec.Code, rec.Body)
 	}
-	rec = do(t, srv, "POST", "/api/v1/sessions", apiproto.CreateSessionRequest{Agent: "helper", Actor: users.Actor{UserID: "alice"}})
+	rec = do(t, srv, "POST", "/api/v1/sessions", apiproto.CreateSessionRequest{Agent: "helper"})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create session: %d %s", rec.Code, rec.Body)
 	}
@@ -524,7 +526,7 @@ func TestTranscriptUsesSessionModes(t *testing.T) {
 	}
 	elide := history.DefaultModes()
 	elide.ToolEvents = history.TreatmentNote
-	rec = do(t, srv, "POST", "/api/v1/sessions", apiproto.CreateSessionRequest{Agent: "helper", Actor: users.Actor{UserID: "alice"}, Modes: &elide})
+	rec = do(t, srv, "POST", "/api/v1/sessions", apiproto.CreateSessionRequest{Agent: "helper", Modes: &elide})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create session: %d %s", rec.Code, rec.Body)
 	}
