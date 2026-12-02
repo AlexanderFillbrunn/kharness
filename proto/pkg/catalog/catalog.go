@@ -1,4 +1,13 @@
-package api
+// Package catalog holds the contracts of the agent/session catalog: the
+// records, the store interfaces, and the in-memory stores for tests and
+// single-process runs. The api module is one implementation of the API on
+// top of these; another host can build its own on the same contracts.
+//
+// Data on both records is the overflow channel for custom tables: the harness
+// never reads it, only lifecycle hooks do. Built-in tables keep a data jsonb
+// column as the hook write-target; agents.config stays the one opaque blob
+// the worker reads.
+package catalog
 
 import (
 	"context"
@@ -18,19 +27,25 @@ type AgentDef struct {
 	Description  string          `json:"description,omitempty"`
 	SystemPrompt string          `json:"system_prompt,omitempty"`
 	Config       json.RawMessage `json:"config,omitempty"`
-	CreatedAt    time.Time       `json:"created_at"`
-	UpdatedAt    time.Time       `json:"updated_at"`
+	// Data carries the columns of a custom agents table the harness does not
+	// know; hooks read and write it, the harness ignores it.
+	Data      map[string]any `json:"data,omitempty"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
 }
 
 // Session is one conversation with one agent, as the stores keep it. The
 // session's event log lives in the EventPersistor, not here. Modes is the
 // session-wide projection decision, fixed at creation.
 type Session struct {
-	ID       string        `json:"id"`
-	Agent    string        `json:"agent"`
-	Actor    users.Actor   `json:"actor"`
-	Modes    history.Modes `json:"modes"`
-	OpenedAt time.Time     `json:"opened_at"`
+	ID    string        `json:"id"`
+	Agent string        `json:"agent"`
+	Actor users.Actor   `json:"actor"`
+	Modes history.Modes `json:"modes"`
+	// Data carries the columns of a custom sessions table the harness does not
+	// know; hooks read and write it, the harness ignores it.
+	Data     map[string]any `json:"data,omitempty"`
+	OpenedAt time.Time      `json:"opened_at"`
 }
 
 // ProjectionModes returns the session's modes, or the defaults when the
@@ -54,11 +69,13 @@ type AgentStore interface {
 	DeleteAgent(ctx context.Context, name string) error
 }
 
-// SessionStore keeps sessions.
+// SessionStore keeps sessions. UpdateSession replaces the stored record's
+// mutable fields (modes, data) and keeps the original OpenedAt.
 type SessionStore interface {
 	CreateSession(ctx context.Context, s Session) error
 	ListSessions(ctx context.Context, agent string) ([]Session, error)
 	GetSession(ctx context.Context, id string) (*Session, error)
+	UpdateSession(ctx context.Context, s Session) error
 	DeleteSession(ctx context.Context, id string) error
 }
 
@@ -173,6 +190,18 @@ func (c *MemSessionStore) GetSession(_ context.Context, id string) (*Session, er
 		return nil, ErrNotFound
 	}
 	return &s, nil
+}
+
+func (c *MemSessionStore) UpdateSession(_ context.Context, s Session) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	old, ok := c.sessions[s.ID]
+	if !ok {
+		return ErrNotFound
+	}
+	s.OpenedAt = old.OpenedAt
+	c.sessions[s.ID] = s
+	return nil
 }
 
 func (c *MemSessionStore) DeleteSession(_ context.Context, id string) error {

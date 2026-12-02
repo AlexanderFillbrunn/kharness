@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -48,7 +49,7 @@ func newTestServer(t *testing.T) (*Server, *common.MemStore, *fakeEnqueuer, *com
 	srv := &Server{
 		Persistor: persistor, Source: store, Enqueuer: enq,
 		Broker: broker, Hints: hints,
-		Agents: NewMemAgentStore(), Sessions: NewMemSessionStore(),
+		Agents: catalog.NewMemAgentStore(), Sessions: catalog.NewMemSessionStore(),
 	}
 	return srv, store, enq, broker, hints
 }
@@ -499,7 +500,7 @@ func TestAgentAccessModes(t *testing.T) {
 
 	srv2, _, _, _, _ := newTestServer(t)
 	srv2.AgentAccess = AgentReadOnly
-	if err := srv2.Agents.CreateAgent(context.Background(), AgentDef{Name: "a1"}); err != nil {
+	if err := srv2.Agents.CreateAgent(context.Background(), catalog.AgentDef{Name: "a1"}); err != nil {
 		t.Fatal(err)
 	}
 	if rec := do(t, srv2, "GET", "/api/v1/agents/a1", nil); rec.Code != http.StatusOK {
