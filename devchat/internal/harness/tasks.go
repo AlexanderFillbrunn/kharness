@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"fillbrunn.ai/kube-agent/ingress/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
 )
 
 // The task here is a goroutine standing in for work that runs somewhere else.

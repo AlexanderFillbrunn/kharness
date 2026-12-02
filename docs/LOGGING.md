@@ -16,7 +16,7 @@ to say what a run said names the event ID to read.
 
 Library stance
 --------------------
-The four library modules (`proto`, `agent`, `ingress`, `redisinfra`) never
+The library modules (`proto`, `agent`, `redisinfra`) never
 call `slog.SetDefault` and never install a handler. Each component takes a
 `*slog.Logger` through a functional option; nil means `slog.Default()` (the
 agent excepted — see below), so a consumer that wants silence passes a logger
