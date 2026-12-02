@@ -1,13 +1,11 @@
 kube-agent
 ==========
 
-This repository holds five modules, so the wire protocol, the agent worker,
-the producer-side ingress, and the concrete implementations cannot grow into
-each other:
+This repository holds six modules, so the wire protocol, the agent worker,
+and the concrete implementations cannot grow into each other:
 
-    fillbrunn.ai/kube-agent/proto       the wire contract, in proto/
+    fillbrunn.ai/kube-agent/proto       the wire contract and shared packages, in proto/
     fillbrunn.ai/kube-agent/agent       the agent worker, in agent/
-    fillbrunn.ai/kube-agent/ingress     the task-report ingress, in ingress/
     fillbrunn.ai/kube-agent/devchat     the terminal harness, in devchat/
     fillbrunn.ai/kube-agent/redisinfra  Redis-backed lease, cancellation hub and work queue, in redisinfra/
     fillbrunn.ai/kube-agent/pginfra  Postgres-backed event log, in pginfra/
@@ -15,22 +13,21 @@ each other:
 
 Each module lives in its own folder under the repository root and is laid out
 the same way: `go.mod` at the root, importable packages under `pkg/`, and
-`cmd/` or `internal/` where they apply. go.work ties the five into one
+`cmd/` or `internal/` where they apply. go.work ties the six into one
 workspace, so a change to the protocol is built and tested against every other
 module at once:
 
-    go.work               the workspace tying the five modules together
+    go.work               the workspace tying the six modules together
     proto/
       pkg/events/         the event types and their payloads
       pkg/users/          the actor
       pkg/common/         the contracts both sides share: refs, work items,
                           the persistor chain, the cancel guard, task declarations
+      pkg/ingress/        what running tasks report, coalescing, and the
+                          persist-then-enqueue path producers use
     agent/
       pkg/agent/          the agent loop, the worker, the tool registry, the OpenAI client
       pkg/history/        the fold, and the projection into a model transcript
-    ingress/
-      pkg/ingress/        what running tasks report, coalescing, and the
-                          persist-then-enqueue path producers use
     devchat/
       cmd/devchat/        the harness binary
       internal/harness/   the harness itself, unreachable from other modules
@@ -38,9 +35,8 @@ module at once:
       pkg/redisinfra/     the Redis-backed lease, cancellation hub, work queue and log
 
 The dependency direction is enforced by the module graph: agent requires proto
-and nothing else, ingress requires proto (plus agent for tests only), and
-nothing may import the ingress from the agent — outside the workspace that is
-a build error, not a convention.
+and nothing else, and nothing may import the agent from proto — outside the
+workspace that is a build error, not a convention.
 
 An event-sourced agent. The log is the source of truth: a conversation is a
 sequence of events, a `History` is the fold of them, and what the model sees is

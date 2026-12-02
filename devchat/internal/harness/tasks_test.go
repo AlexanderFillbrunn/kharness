@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
-	"fillbrunn.ai/kube-agent/ingress/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
+	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 

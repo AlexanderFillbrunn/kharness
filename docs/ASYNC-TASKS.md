@@ -26,7 +26,7 @@ Current state
   event's ID, with `AsyncTask.CorrelationID` naming the origin arc. Every
   task event carries the task ID in its payload as `CausationID`, and the
   event itself is correlated to the arc (`reportEvent`,
-  ingress/pkg/ingress/reports.go). Notifications are one undifferentiated class: the
+  proto/pkg/ingress/reports.go). Notifications are one undifferentiated class: the
   payload is an opaque `any`, and no task event carries an LLMVisibility
   field.
 - A running task holds its arc open: `deriveArcState` (agent/pkg/agent/agent.go)
@@ -238,7 +238,7 @@ Registry — proto/pkg/common/taskdef.go, agent/pkg/agent/tasks.go
   (`toolFor`), and the starter is registered on the agent's side, since it
   is process-bound.
 
-Ingress — ingress/pkg/ingress/reports.go
+Ingress — proto/pkg/ingress/reports.go
 - R10 `TaskReports.Report` names the session and the task ID — `TaskRef`
   loses `ArcRef` and `Name` and is `{SessionID, ID}`; the origin arc and
   the kind are read from the task table — and validates the report by
@@ -382,7 +382,7 @@ Tasks
   (EventSource doc). Depends: T2.
 - T4  Registry declarations: R9. proto/pkg/common/taskdef.go (metadata),
   agent/pkg/agent/tasks.go (starter, model-facing tool). Depends: none.
-- T5  Ingress write path and work handover: R10, R11. ingress/pkg/ingress/reports.go.
+- T5  Ingress write path and work handover: R10, R11. proto/pkg/ingress/reports.go.
   Depends: T2, T4.
 - T6  Coalescing in the controller: R12. agent/pkg/agent plus the harness
   controller. Depends: T4.
