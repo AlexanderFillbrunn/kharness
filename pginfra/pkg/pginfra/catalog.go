@@ -1,4 +1,4 @@
-package api
+package pginfra
 
 import (
 	"context"
@@ -14,15 +14,87 @@ import (
 //go:embed catalog.sql
 var catalogSQL embed.FS
 
-// MigrateCatalog applies the catalog schema. It is an explicit step the host
-// runs (or not) when the service starts; the store constructors do no DDL.
+// sessionsAgentFK is the FK sessions.agent -> agents(name), added only where
+// the agents table exists, guarded on pg_constraint so re-running the
+// migration is a no-op.
+const sessionsAgentFK = "kharness_api_sessions_agent_fkey"
+
+// MigrateCatalog applies the full catalog schema: agents and sessions, plus
+// the sessions->agents FK. It is an explicit step the host runs (or not) when
+// the service starts; the store constructors do no DDL.
 func MigrateCatalog(ctx context.Context, db *sql.DB) error {
 	schema, err := catalogSQL.ReadFile("catalog.sql")
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, string(schema))
+	if _, err := db.ExecContext(ctx, string(schema)); err != nil {
+		return err
+	}
+	return addSessionsAgentFK(ctx, db)
+}
+
+// MigrateSessionCatalog applies only the sessions table — for a host that
+// keeps agent definitions elsewhere. The sessions->agents FK is added iff the
+// agents table exists in this database.
+func MigrateSessionCatalog(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx,
+		`CREATE TABLE IF NOT EXISTS kharness_api_sessions (
+		    id        TEXT PRIMARY KEY,
+		    agent     TEXT NOT NULL,
+		    actor     JSONB NOT NULL,
+		    modes     JSONB,
+		    data      JSONB,
+		    opened_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`); err != nil {
+		return err
+	}
+	var agentsTable bool
+	if err := db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'kharness_agents')`).
+		Scan(&agentsTable); err != nil {
+		return err
+	}
+	if !agentsTable {
+		return nil
+	}
+	return addSessionsAgentFK(ctx, db)
+}
+
+// addSessionsAgentFK adds sessions.agent REFERENCES agents(name) ON DELETE
+// RESTRICT, unless the constraint already exists.
+func addSessionsAgentFK(ctx context.Context, db *sql.DB) error {
+	var exists bool
+	if err := db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = $1)`, sessionsAgentFK).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
+	_, err := db.ExecContext(ctx,
+		`ALTER TABLE kharness_api_sessions ADD CONSTRAINT `+sessionsAgentFK+
+			` FOREIGN KEY (agent) REFERENCES kharness_agents(name) ON DELETE RESTRICT`)
 	return err
+}
+
+// Catalog is the full Postgres catalog: agents and sessions, with the
+// sessions->agents FK in place (MigrateCatalog adds it).
+type Catalog struct {
+	Agents   catalog.AgentStore
+	Sessions catalog.SessionStore
+}
+
+// NewCatalog returns the Postgres catalog over both tables. It assumes
+// MigrateCatalog has run.
+func NewCatalog(db *sql.DB) *Catalog {
+	return &Catalog{Agents: NewAgentStore(db), Sessions: NewSessionStore(db)}
+}
+
+// NewSessionCatalog returns only the Postgres session store, for a database
+// that may not have the agents table (no FK then). It assumes
+// MigrateSessionCatalog (or MigrateCatalog) has run.
+func NewSessionCatalog(db *sql.DB) catalog.SessionStore {
+	return NewSessionStore(db)
 }
 
 // dataJSON marshals a Data map for a jsonb column; a nil map writes NULL.
@@ -46,19 +118,18 @@ func scanData(raw []byte, data *map[string]any) error {
 	return json.Unmarshal(raw, data)
 }
 
-// PGAgentStore is the catalog.AgentStore on Postgres: the agents table in the
-// same database as the event log (which pginfra owns).
-type PGAgentStore struct {
+// AgentStore is the catalog.AgentStore on Postgres.
+type AgentStore struct {
 	db *sql.DB
 }
 
-// NewPGAgentStore returns the Postgres agent store. It assumes MigrateCatalog
+// NewAgentStore returns the Postgres agent store. It assumes MigrateCatalog
 // has run.
-func NewPGAgentStore(db *sql.DB) *PGAgentStore {
-	return &PGAgentStore{db: db}
+func NewAgentStore(db *sql.DB) *AgentStore {
+	return &AgentStore{db: db}
 }
 
-func (c *PGAgentStore) CreateAgent(ctx context.Context, def catalog.AgentDef) error {
+func (c *AgentStore) CreateAgent(ctx context.Context, def catalog.AgentDef) error {
 	now := time.Now()
 	if def.CreatedAt.IsZero() {
 		def.CreatedAt = now
@@ -71,7 +142,7 @@ func (c *PGAgentStore) CreateAgent(ctx context.Context, def catalog.AgentDef) er
 	return err
 }
 
-func (c *PGAgentStore) ListAgents(ctx context.Context) ([]catalog.AgentDef, error) {
+func (c *AgentStore) ListAgents(ctx context.Context) ([]catalog.AgentDef, error) {
 	rows, err := c.db.QueryContext(ctx,
 		`SELECT name, description, system_prompt, config, data, created_at, updated_at FROM kharness_agents ORDER BY name`)
 	if err != nil {
@@ -93,7 +164,7 @@ func (c *PGAgentStore) ListAgents(ctx context.Context) ([]catalog.AgentDef, erro
 	return out, rows.Err()
 }
 
-func (c *PGAgentStore) GetAgent(ctx context.Context, name string) (*catalog.AgentDef, error) {
+func (c *AgentStore) GetAgent(ctx context.Context, name string) (*catalog.AgentDef, error) {
 	var a catalog.AgentDef
 	var data []byte
 	err := c.db.QueryRowContext(ctx,
@@ -111,7 +182,7 @@ func (c *PGAgentStore) GetAgent(ctx context.Context, name string) (*catalog.Agen
 	return &a, nil
 }
 
-func (c *PGAgentStore) UpdateAgent(ctx context.Context, def catalog.AgentDef) error {
+func (c *AgentStore) UpdateAgent(ctx context.Context, def catalog.AgentDef) error {
 	res, err := c.db.ExecContext(ctx,
 		`UPDATE kharness_agents SET description = $2, system_prompt = $3, config = $4, data = $5, updated_at = $6 WHERE name = $1`,
 		def.Name, def.Description, def.SystemPrompt, def.Config, dataJSON(def.Data), time.Now())
@@ -124,7 +195,7 @@ func (c *PGAgentStore) UpdateAgent(ctx context.Context, def catalog.AgentDef) er
 	return nil
 }
 
-func (c *PGAgentStore) DeleteAgent(ctx context.Context, name string) error {
+func (c *AgentStore) DeleteAgent(ctx context.Context, name string) error {
 	res, err := c.db.ExecContext(ctx, `DELETE FROM kharness_agents WHERE name = $1`, name)
 	if err != nil {
 		return err
@@ -135,19 +206,18 @@ func (c *PGAgentStore) DeleteAgent(ctx context.Context, name string) error {
 	return nil
 }
 
-// PGSessionStore is the catalog.SessionStore on Postgres: the sessions table
-// in the same database as the event log.
-type PGSessionStore struct {
+// SessionStore is the catalog.SessionStore on Postgres.
+type SessionStore struct {
 	db *sql.DB
 }
 
-// NewPGSessionStore returns the Postgres session store. It assumes
-// MigrateCatalog has run.
-func NewPGSessionStore(db *sql.DB) *PGSessionStore {
-	return &PGSessionStore{db: db}
+// NewSessionStore returns the Postgres session store. It assumes
+// MigrateCatalog or MigrateSessionCatalog has run.
+func NewSessionStore(db *sql.DB) *SessionStore {
+	return &SessionStore{db: db}
 }
 
-func (c *PGSessionStore) CreateSession(ctx context.Context, s catalog.Session) error {
+func (c *SessionStore) CreateSession(ctx context.Context, s catalog.Session) error {
 	if s.OpenedAt.IsZero() {
 		s.OpenedAt = time.Now()
 	}
@@ -165,7 +235,7 @@ func (c *PGSessionStore) CreateSession(ctx context.Context, s catalog.Session) e
 	return err
 }
 
-func scanSession(s *catalog.Session, actorJSON, modesJSON, dataJSON []byte) error {
+func scanSession(s *catalog.Session, actorJSON, modesJSON, data []byte) error {
 	if err := json.Unmarshal(actorJSON, &s.Actor); err != nil {
 		return err
 	}
@@ -174,10 +244,10 @@ func scanSession(s *catalog.Session, actorJSON, modesJSON, dataJSON []byte) erro
 			return err
 		}
 	}
-	return scanData(dataJSON, &s.Data)
+	return scanData(data, &s.Data)
 }
 
-func (c *PGSessionStore) ListSessions(ctx context.Context, agent string) ([]catalog.Session, error) {
+func (c *SessionStore) ListSessions(ctx context.Context, agent string) ([]catalog.Session, error) {
 	query := `SELECT id, agent, actor, modes, data, opened_at FROM kharness_api_sessions`
 	args := []any{}
 	if agent != "" {
@@ -205,7 +275,7 @@ func (c *PGSessionStore) ListSessions(ctx context.Context, agent string) ([]cata
 	return out, rows.Err()
 }
 
-func (c *PGSessionStore) GetSession(ctx context.Context, id string) (*catalog.Session, error) {
+func (c *SessionStore) GetSession(ctx context.Context, id string) (*catalog.Session, error) {
 	var s catalog.Session
 	var actorJSON, modesJSON, data []byte
 	err := c.db.QueryRowContext(ctx,
@@ -223,7 +293,7 @@ func (c *PGSessionStore) GetSession(ctx context.Context, id string) (*catalog.Se
 	return &s, nil
 }
 
-func (c *PGSessionStore) UpdateSession(ctx context.Context, s catalog.Session) error {
+func (c *SessionStore) UpdateSession(ctx context.Context, s catalog.Session) error {
 	actorJSON, err := json.Marshal(s.Actor)
 	if err != nil {
 		return err
@@ -244,7 +314,7 @@ func (c *PGSessionStore) UpdateSession(ctx context.Context, s catalog.Session) e
 	return nil
 }
 
-func (c *PGSessionStore) DeleteSession(ctx context.Context, id string) error {
+func (c *SessionStore) DeleteSession(ctx context.Context, id string) error {
 	res, err := c.db.ExecContext(ctx, `DELETE FROM kharness_api_sessions WHERE id = $1`, id)
 	if err != nil {
 		return err

@@ -21,7 +21,6 @@ package main
 
 import (
 	"context"
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,6 +30,7 @@ import (
 
 	"fillbrunn.ai/kube-agent/api/pkg/api"
 	"fillbrunn.ai/kube-agent/pginfra/pkg/pginfra"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/redisinfra/pkg/redisinfra"
 )
@@ -70,21 +70,29 @@ func main() {
 		os.Exit(1)
 	}
 	if cfg.DatabaseURL != "" {
-		store, err := pginfra.New(ctx, cfg.DatabaseURL)
+		// The process owns the connection and hands it to every component
+		// that needs the database: the event log, the catalog.
+		db, err := pginfra.Open(cfg.DatabaseURL)
 		if err != nil {
 			logger.Error("open postgres", "error", err)
 			os.Exit(1)
 		}
-		defer func() { _ = store.Close() }()
+		defer func() { _ = db.Close() }()
+		store, err := pginfra.NewFromDB(ctx, db)
+		if err != nil {
+			logger.Error("apply event log schema", "error", err)
+			os.Exit(1)
+		}
 		persistor, source = store, store
 		if cfg.Migrate {
-			if err := api.MigrateCatalog(ctx, store.DB()); err != nil {
+			if err := pginfra.MigrateCatalog(ctx, db); err != nil {
 				logger.Error("catalog schema", "error", err)
 				os.Exit(1)
 			}
 		}
-		agents = api.NewPGAgentStore(store.DB())
-		sessions = api.NewPGSessionStore(store.DB())
+		cat := pginfra.NewCatalog(db)
+		agents = cat.Agents
+		sessions = cat.Sessions
 	} else {
 		mem := common.NewMemStore()
 		persistor, source = mem, mem
