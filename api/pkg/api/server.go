@@ -12,7 +12,9 @@ import (
 	"log/slog"
 	"net/http"
 
+	apiproto "fillbrunn.ai/kube-agent/proto/pkg/api"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
 // CancelNotifier tells a running worker that an arc was cancelled, so a run
@@ -65,7 +67,31 @@ type Server struct {
 	// for trusted networks only.
 	Token string
 
+	// Identity extracts the actor a request acts as, from headers behind an
+	// oauth2-proxy by default. The actor is written into sessions and events.
+	// Nil means apiproto.HeaderIdentity with the default header names.
+	Identity apiproto.IdentityExtractor
+
 	Logger *slog.Logger
+}
+
+// identity returns the server's extractor, defaulting to header identity.
+func (s *Server) identity() apiproto.IdentityExtractor {
+	if s.Identity != nil {
+		return s.Identity
+	}
+	return apiproto.HeaderIdentity{}
+}
+
+// actor extracts the request's actor; a missing identity is a 401 naming the
+// expected headers.
+func (s *Server) actor(w http.ResponseWriter, r *http.Request) (users.Actor, bool) {
+	actor, err := s.identity().Extract(r)
+	if err != nil {
+		writeErr(w, http.StatusUnauthorized, err.Error())
+		return users.Actor{}, false
+	}
+	return actor, true
 }
 
 // Handler returns the server's routes behind the auth middleware.

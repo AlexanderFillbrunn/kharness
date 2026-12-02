@@ -136,7 +136,11 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "a JSON body with an agent is required")
 		return
 	}
-	sess, err := openSession(r.Context(), s.Agents, s.Sessions, req.Agent, req.Actor, req.Modes)
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	sess, err := openSession(r.Context(), s.Agents, s.Sessions, req.Agent, actor, req.Modes)
 	if errors.Is(err, catalog.ErrNotFound) {
 		writeErr(w, http.StatusBadRequest, "no such agent "+req.Agent)
 		return
