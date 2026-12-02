@@ -11,37 +11,6 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-// StreamToken is one piece of a reply as the model writes it, addressed well
-// enough to route from another process.
-type StreamToken struct {
-	SessionID string `json:"session_id"`
-	ArcID     string `json:"arc_id"`
-
-	// MessageID is the assistant message that will record this reply. It is
-	// minted before the model is called, so the tokens can name it.
-	MessageID string `json:"message_id"`
-
-	Content string `json:"content"`
-	Seq     int    `json:"seq"`
-
-	// End marks the end of the message's stream, on top of the empty Content.
-	End bool `json:"end,omitempty"`
-}
-
-// TokenSink takes a reply as it is written.
-//
-// Like common.EventSink it returns nothing, so a watcher cannot fail a run, and it
-// must return promptly: it is called from inside the model's stream.
-//
-// A token is not a record. It is lost on a dropped connection and never
-// replayed, because the ASSISTANT_MESSAGE event behind it carries the same
-// text and is in the log. So a subscriber treats streamed text as provisional:
-// it replaces it with the recorded content when that event arrives, and
-// discards it for an arc that ends without one.
-type TokenSink interface {
-	Token(ctx context.Context, tok StreamToken)
-}
-
 // ArcWorker runs the agent over an arc that already exists, under the lease
 // that keeps two runs off it. Every way into an arc shares one worker, because
 // the lease only excludes callers that acquire the same one.
@@ -56,7 +25,7 @@ type ArcWorker struct {
 
 	// tokens follows a reply as it is written, and is nil for a worker nobody
 	// is watching, which is every worker with no interface attached.
-	tokens TokenSink
+	tokens common.TokenSink
 
 	// cancels stops a run that is already inside a tool or a stream, and is
 	// nil for a worker that only stops between steps.
@@ -96,7 +65,10 @@ func WithLogger(logger *slog.Logger) ArcWorkerOption {
 }
 
 // WithTokenSink gives a worker somewhere to stream replies as they arrive.
-func WithTokenSink(tokens TokenSink) ArcWorkerOption {
+// The agent only knows the common.TokenSink interface; to stream across
+// processes, wrap a broker: agent.WithTokenSink(common.BrokerTokenSink(broker)),
+// with the broker implementation (Redis, in-memory, ...) chosen by the host.
+func WithTokenSink(tokens common.TokenSink) ArcWorkerOption {
 	return func(w *ArcWorker) { w.tokens = tokens }
 }
 
@@ -143,14 +115,15 @@ func WithSnapshotPolicy(policy SnapshotPolicy) ArcWorkerOption {
 	return func(w *ArcWorker) { w.snapshots = policy }
 }
 
-// NewArcWorker builds a worker from the parts a run is made of. A nil lease
-// becomes a LocalLease.
+// NewArcWorker builds a worker from the parts a run is made of. The lease is
+// required, because it is where the caller states its serialization: a
+// one-shot process that calls Work one at a time takes common.NoopLease, an
+// in-process queue takes common.MemArcLease, a multi-process tier takes a
+// real one (redisinfra.NewRedisLease). A nil lease is refused rather than
+// defaulted, since a wrong default runs an arc twice.
 func NewArcWorker(persistor common.EventPersistor, source common.EventSource, resolver AgentResolver, lease ArcLease, options ...ArcWorkerOption) (*ArcWorker, error) {
-	if persistor == nil || source == nil || resolver == nil {
-		return nil, errors.New("an arc worker needs a persistor, a source and a resolver")
-	}
-	if lease == nil {
-		lease = NewLocalLease()
+	if persistor == nil || source == nil || resolver == nil || lease == nil {
+		return nil, errors.New("an arc worker needs a persistor, a source, a resolver and a lease")
 	}
 	worker := &ArcWorker{persistor: persistor, source: source, resolver: resolver, lease: lease, modes: history.DefaultModes()}
 	for _, option := range options {
@@ -297,7 +270,7 @@ func (w *ArcWorker) tokenSink(ctx context.Context, ref common.ArcRef) common.Sin
 	}
 	sink := w.tokens
 	return common.SinkFromFunc(func(tok Token) error {
-		sink.Token(ctx, StreamToken{
+		sink.Token(ctx, common.StreamToken{
 			SessionID: ref.SessionID,
 			ArcID:     ref.ArcID,
 			MessageID: tok.MessageID,

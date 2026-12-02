@@ -373,16 +373,16 @@ func WithWebhooks(w *Webhooks) AgentOption {
 // WithHooks(w.Compose(myHooks)).
 func (w *Webhooks) Compose(local Hooks) Hooks {
 	var out Hooks
-	run := ToolCallEffects{HookEffects: HookEffects{Run: true}}
+	run := ToolCallEffects{}
 	out.BeforeRun = decideHook(w, EventRunBefore, local.BeforeRun, RunDecision{Pass: true}, DeliverySync)
 	out.AfterRun = infoHook(w, EventRunAfter, local.AfterRun)
 	out.BeforeAssistant = decideHook(w, EventAssistantBefore, local.BeforeAssistant, AssistantRequestChanges{}, DeliverySync)
 	out.AfterAssistant = decideHook(w, EventAssistantAfter, local.AfterAssistant, AssistantReplyChanges{}, DeliveryAsync)
 	out.BeforeToolCall = decideHook(w, EventToolCallBefore, local.BeforeToolCall, run, DeliverySync)
 	out.AfterToolCall = decideHook(w, EventToolCallAfter, local.AfterToolCall, ToolCallChanges{}, DeliveryAsync)
-	out.BeforeTaskStart = decideHook(w, EventTaskStartBefore, local.BeforeTaskStart, TaskStartEffects{Run: true}, DeliverySync)
-	out.BeforeTaskCancel = decideHook(w, EventTaskCancelBefore, local.BeforeTaskCancel, TaskCancelEffects{Run: true}, DeliverySync)
-	out.BeforeTaskInput = decideHook(w, EventTaskInputBefore, local.BeforeTaskInput, TaskInputEffects{Run: true}, DeliverySync)
+	out.BeforeTaskStart = decideHook(w, EventTaskStartBefore, local.BeforeTaskStart, TaskStartEffects{}, DeliverySync)
+	out.BeforeTaskCancel = decideHook(w, EventTaskCancelBefore, local.BeforeTaskCancel, TaskCancelEffects{}, DeliverySync)
+	out.BeforeTaskInput = decideHook(w, EventTaskInputBefore, local.BeforeTaskInput, TaskInputEffects{}, DeliverySync)
 	out.AfterTaskResult = infoHook(w, EventTaskResultAfter, local.AfterTaskResult)
 	out.AfterTaskEvent = infoHook(w, EventTaskEventAfter, local.AfterTaskEvent)
 	out.BeforeSkillLoad = decideHook(w, EventSkillLoadBefore, local.BeforeSkillLoad, run, DeliverySync)

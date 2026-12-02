@@ -1,9 +1,9 @@
 package harness
 
 import (
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"context"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"fillbrunn.ai/kube-agent/devchat/internal/filestore"
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -59,7 +58,7 @@ func TestTurnWritesAWholeArc(t *testing.T) {
 	)
 
 	path := filepath.Join(t.TempDir(), "log.jsonl")
-	store, err := filestore.Open(path)
+	store, err := common.OpenFile(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -85,7 +84,7 @@ func TestTurnWritesAWholeArc(t *testing.T) {
 	}
 
 	persistor := common.PublishEvents(common.MintIdentity(store), captureEvents{shown: shown})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), nil,
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{},
 		agent.WithTokenSink(captureTokens{text: &tokens}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -191,7 +190,7 @@ func TestSecondTurnReplaysTheFirst(t *testing.T) {
 	}))
 	defer recorder.Close()
 
-	store, err := filestore.Open(filepath.Join(t.TempDir(), "log.jsonl"))
+	store, err := common.OpenFile(filepath.Join(t.TempDir(), "log.jsonl"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -208,7 +207,7 @@ func TestSecondTurnReplaysTheFirst(t *testing.T) {
 	}
 
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{})
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -250,7 +249,7 @@ func (c captureEvents) Consume(_ context.Context, evs ...*events.Event) {
 // captureTokens collects a reply as it streams.
 type captureTokens struct{ text *strings.Builder }
 
-func (c captureTokens) Token(_ context.Context, tok agent.StreamToken) {
+func (c captureTokens) Token(_ context.Context, tok common.StreamToken) {
 	c.text.WriteString(tok.Content)
 }
 

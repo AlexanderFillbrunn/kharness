@@ -65,6 +65,16 @@ type ReadOptions struct {
 	// seq. Without a stored snapshot the read returns the whole log and a nil
 	// snapshot, which is the same as not asking.
 	UseSnapshots bool
+
+	// After restricts the returned events to seq > After; zero reads from the
+	// start. It applies to the events returned, never to the snapshot: a
+	// snapshot is returned whole whenever it exists and UseSnapshots is set.
+	After int
+
+	// Limit caps how many events are returned; zero means no cap. Together
+	// with After this pages the log: a tail reads After=<last seen seq> and
+	// resumes from the last seq it got back.
+	Limit int
 }
 
 // snapshotWire is the stored envelope of a snapshot: the fold as raw JSON

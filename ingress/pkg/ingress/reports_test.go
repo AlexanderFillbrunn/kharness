@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
-	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/ingress/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -201,7 +201,7 @@ func reportsFor(t *testing.T, store *logStore, enqueuer *recordingEnqueuer, repl
 	if err != nil {
 		t.Fatalf("agent.NewAgent: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), nil)
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), common.NoopLease{})
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}
@@ -463,7 +463,7 @@ func TestALateReportOnASettledTaskIsRefused(t *testing.T) {
 
 func TestALeaseIsReleased(t *testing.T) {
 	ctx := context.Background()
-	lease := agent.NewLocalLease()
+	lease := common.NewMemArcLease()
 	first := common.ArcRef{SessionID: testSessionID, ArcID: "arc-1"}
 	second := common.ArcRef{SessionID: testSessionID, ArcID: "arc-2"}
 
@@ -490,7 +490,7 @@ func TestALeaseIsReleased(t *testing.T) {
 // session on the first.
 func TestALeaseKeysOnTheSessionToo(t *testing.T) {
 	ctx := context.Background()
-	lease := agent.NewLocalLease()
+	lease := common.NewMemArcLease()
 
 	if _, ok, err := lease.Acquire(ctx, common.ArcRef{SessionID: "one", ArcID: testArcID}); err != nil || !ok {
 		t.Fatalf("a free arc could not be taken: held=%v err=%v", !ok, err)
@@ -536,7 +536,7 @@ func TestAWorkerRefusesAnArcFromAnotherSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent.NewAgent: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), nil)
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), common.NoopLease{})
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}

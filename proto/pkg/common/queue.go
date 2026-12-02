@@ -27,3 +27,36 @@ type WorkEnqueuer interface {
 type CompactionEnqueuer interface {
 	EnqueueCompaction(ctx context.Context, sessionID, requestID, agentID string) error
 }
+
+// ArcRunner is the shape of the arc worker's Work, which a queue's consumer
+// calls on every arc item it claims. It is an interface so a queue serves the
+// worker without depending on how one is built, and so a test can run the
+// queue against a runner that is not an agent.
+type ArcRunner interface {
+	Work(ctx context.Context, ref ArcRef, agentID string, triggerSeq int) (worked bool, err error)
+}
+
+// CompactionRunner is the shape of the compaction worker's Work, which the
+// consumer calls on every compaction item it claims. A compaction item names
+// no arc: it names the session and the COMPACTION_REQUESTED event being
+// served.
+type CompactionRunner interface {
+	Work(ctx context.Context, sessionID, requestID, agentID string) (worked bool, err error)
+}
+
+// WorkQueue is the queue that delivers the runs a write owes an arc, and the
+// compactions a due round owes a session. Every write that changes what an
+// arc has to do must be followed by a run of that arc, and no trigger may be
+// lost, so an enqueue must not fail silently and a consume must not drop an
+// item it could not work.
+type WorkQueue interface {
+	WorkEnqueuer
+	CompactionEnqueuer
+
+	// Consume claims items and runs the workers over them, until the context
+	// is cancelled or the queue cannot go on: arc items go to arcs,
+	// compaction items to compactions. A nil compactions serves no compaction
+	// and leaves those items pending for a consumer that does. It returns
+	// only when there is nothing left to consume with.
+	Consume(ctx context.Context, arcs ArcRunner, compactions CompactionRunner) error
+}

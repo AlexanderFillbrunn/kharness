@@ -1,14 +1,13 @@
 package harness
 
 import (
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"context"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"fillbrunn.ai/kube-agent/devchat/internal/filestore"
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/ingress/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
@@ -38,7 +37,7 @@ func (l *scriptLLM) Response(ctx context.Context, t *history.ModelTranscript, op
 
 // harness is devchat's wiring with a scripted model in place of a real one.
 type harness struct {
-	store   *filestore.Store
+	store   *common.FileStore
 	session *session
 	reports *ingress.TaskReports
 	runner  *localTasks
@@ -53,7 +52,7 @@ func newHarness(t *testing.T, replies ...*agent.LLMResponse) *harness {
 	t.Cleanup(func() { auditDelay = 4 * time.Second })
 
 	path := filepath.Join(t.TempDir(), "session.jsonl")
-	store, err := filestore.Open(path)
+	store, err := common.OpenFile(path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -71,8 +70,8 @@ func newHarness(t *testing.T, replies ...*agent.LLMResponse) *harness {
 	}
 
 	persistor := common.MintIdentity(common.GuardCancellation(store, store))
-	cancels := agent.NewLocalCancels()
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), agent.NewLocalLease(),
+	cancels := common.NewMemCancels()
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(),
 		agent.WithCancelWatcher(cancels),
 		agent.WithTaskController(runner))
 	if err != nil {

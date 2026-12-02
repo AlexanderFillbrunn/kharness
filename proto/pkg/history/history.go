@@ -145,12 +145,6 @@ func (c *ToolCall) Phase() ToolCallPhase {
 	}
 }
 
-// AsyncTaskStatus is the lifecycle state of an asynchronous task. The
-// vocabulary is defined in the events package, next to the outcome it is
-// derived from, so a store query and the fold read the same one; history
-// re-exports it under its own name.
-type AsyncTaskStatus = events.TaskStatus
-
 const (
 	AsyncTaskPending   = events.TaskStatusPending
 	AsyncTaskSuccess   = events.TaskStatusSuccess
@@ -201,10 +195,10 @@ type AsyncTask struct {
 	// projection can render the start as the tool call it was to the model.
 	MessageID string `json:"message_id,omitempty"`
 
-	TaskName string          `json:"task_name"`
-	Status   AsyncTaskStatus `json:"status"`
-	Args     any             `json:"args,omitempty"`
-	Result   any             `json:"result,omitempty"`
+	TaskName string            `json:"task_name"`
+	Status   events.TaskStatus `json:"status"`
+	Args     any               `json:"args,omitempty"`
+	Result   any               `json:"result,omitempty"`
 
 	// ExternalRef is the ID the task's runner assigned it, recorded on the
 	// task's ASYNC_TASK_LAUNCH_RESULT event; empty until that event is folded. A
@@ -1267,7 +1261,7 @@ func (h *History) applyAsyncTaskResult(ev *events.Event, state *FoldState) error
 // taskStatusOf carries a reported outcome into the status a reader sees. The
 // two are separate types because a status also covers a task that has not
 // ended, which no result can report.
-func taskStatusOf(outcome events.AsyncTaskOutcome) AsyncTaskStatus {
+func taskStatusOf(outcome events.AsyncTaskOutcome) events.TaskStatus {
 	switch outcome {
 	case events.AsyncTaskOutcomeFailed:
 		return AsyncTaskFailed

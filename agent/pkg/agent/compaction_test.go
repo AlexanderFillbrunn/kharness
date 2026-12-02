@@ -539,7 +539,7 @@ func TestCompactionWorkerComputesAndScans(t *testing.T) {
 	)
 	enqueuer := &fakeArcEnqueuer{}
 	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(prunePlan()),
-		NewLocalSessionLease(), enqueuer, history.DefaultModes())
+		common.NewMemSessionLease(), enqueuer, history.DefaultModes())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
 	}
@@ -589,7 +589,7 @@ func TestCompactionWorkerDiscardsCoveredAndHeld(t *testing.T) {
 		compactedEvent(2, "c1", 5, "already covers req-1"),
 	)
 	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(prunePlan()),
-		NewLocalSessionLease(), nil, history.DefaultModes())
+		common.NewMemSessionLease(), nil, history.DefaultModes())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
 	}
@@ -606,7 +606,7 @@ func TestCompactionWorkerDiscardsCoveredAndHeld(t *testing.T) {
 	// A held session lease leaves the item unworked.
 	store2 := &logStore{}
 	arcHistoryWith(t, store2, userEvent(0, "a1", "q"), requestEvent(1, "a1", "req-1", -1))
-	lease := NewLocalSessionLease()
+	lease := common.NewMemSessionLease()
 	release, ok, _ := lease.Acquire(context.Background(), testSessionID)
 	if !ok {
 		t.Fatal("could not take the lease")
@@ -829,7 +829,7 @@ func TestArcWorkerStartsCompactionOutsideTheRun(t *testing.T) {
 		ModelID: "model-1", Content: "there are two", Usage: &TokenUsage{Input: 500},
 	}}}
 	starter := &fakeCompactionStarter{}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), nil,
+	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{},
 		WithCompactionStarter(starter))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -952,7 +952,7 @@ func TestCompactionWorkerPropagatesCompactorFailure(t *testing.T) {
 	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(&CompactionPlan{
 		Compactor: failingCompactor{err: errors.New("the summariser is down")},
 		Limits:    testLimits(),
-	}), NewLocalSessionLease(), nil, history.DefaultModes())
+	}), common.NewMemSessionLease(), nil, history.DefaultModes())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
 	}
@@ -972,7 +972,7 @@ func TestCompactionWorkerPropagatesResolverFailure(t *testing.T) {
 	store := &logStore{}
 	arcHistoryWith(t, store, userEvent(0, "a1", "q"), requestEvent(1, "a1", "req-1", -1))
 	worker, err := NewCompactionWorker(store, store, failingCompactionResolver{err: errors.New("no such agent")},
-		NewLocalSessionLease(), nil, history.DefaultModes())
+		common.NewMemSessionLease(), nil, history.DefaultModes())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
 	}
@@ -1058,7 +1058,7 @@ func TestArcWorkerWithoutStarterLeavesTheRequestStanding(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{
 		ModelID: "model-1", Content: "there are two", Usage: &TokenUsage{Input: 500},
 	}}}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), nil,
+	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{},
 		WithModes(history.DefaultModes()))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

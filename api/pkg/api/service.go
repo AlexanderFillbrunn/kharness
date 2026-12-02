@@ -1,0 +1,211 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
+	"fillbrunn.ai/kube-agent/proto/pkg/users"
+)
+
+// This file is the logic behind the HTTP handlers: each function receives the
+// stores and brokers it needs, does the work, and returns plain values or
+// sentinel errors. The handlers in handlers.go only unwrap the request, call
+// these, and wrap the result.
+
+// ErrInterruptNotFound is returned when no pending interrupt matches.
+var ErrInterruptNotFound = errors.New("no pending interrupt")
+
+// ErrTaskNotFound is returned when the session's fold has no such task.
+var ErrTaskNotFound = errors.New("no such task")
+
+// ErrTaskNotWaiting is returned when the task is not waiting for input.
+var ErrTaskNotWaiting = errors.New("task is not waiting for input")
+
+// ErrRequestIDMismatch is returned when the request_id is not the pending
+// question's event ID.
+var ErrRequestIDMismatch = errors.New("request_id does not match the task's pending question")
+
+// fold loads a session's log into a History.
+func fold(ctx context.Context, src common.EventSource, sessionID string) (*history.History, error) {
+	snap, evs, err := src.GetEventsForSession(ctx, sessionID, common.ReadOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return common.FoldEvents(snap, evs)
+}
+
+// openSession validates the agent and records a new session with a minted ID.
+// Nil modes opens the session with the default projection modes.
+func openSession(ctx context.Context, agents AgentStore, sessions SessionStore, agent string, actor users.Actor, modes *history.Modes) (*Session, error) {
+	if _, err := agents.GetAgent(ctx, agent); err != nil {
+		return nil, err
+	}
+	m := history.DefaultModes()
+	if modes != nil {
+		m = *modes
+	}
+	sess := Session{ID: common.NewEventID(), Agent: agent, Actor: actor, Modes: m}
+	if err := sessions.CreateSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	return &sess, nil
+}
+
+// postMessage opens an arc with the message and enqueues it for a worker. The
+// opening USER_MESSAGE is written before the enqueue, so the log names the
+// arc before anything works it. The arc ID is minted here, never by the
+// client.
+func postMessage(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, sess *Session, content string, logger *slog.Logger) (string, []*events.Event, error) {
+	arc := common.NewEventID()
+	opening := &events.Event{
+		SessionID:     sess.ID,
+		AgentID:       sess.Agent,
+		Typ:           events.UserMessageEventType,
+		CorrelationID: &arc,
+		Actor:         sess.Actor,
+		Payload:       events.UserMessagePayload{Content: content, Actor: sess.Actor},
+	}
+	stored, err := p.Persist(ctx, opening)
+	if err != nil {
+		return "", nil, err
+	}
+	if q != nil {
+		if err := q.Enqueue(ctx, common.ArcRef{SessionID: sess.ID, ArcID: arc}, sess.Agent, stored[0].Seq); err != nil && logger != nil {
+			logger.WarnContext(ctx, "enqueue failed, the message is logged", "arc", arc, "error", err)
+		}
+	}
+	return arc, stored, nil
+}
+
+// cancelArc records a cancel for the named arc — or the session's latest open
+// arc — and wakes any run holding it. It returns the resolved arc ID.
+func cancelArc(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, cancels CancelNotifier, src common.EventSource, sess *Session, arc, reason string) (string, int, error) {
+	if arc == "" {
+		h, err := fold(ctx, src, sess.ID)
+		if err != nil {
+			return "", 0, err
+		}
+		if len(h.Arcs) == 0 {
+			return "", 0, errors.New("the session has no arc to cancel")
+		}
+		arc = h.Arcs[len(h.Arcs)-1].ID
+	}
+	var reasonPtr *string
+	if reason != "" {
+		reasonPtr = &reason
+	}
+	stored, err := p.Persist(ctx, &events.Event{
+		SessionID: sess.ID, AgentID: sess.Agent, Typ: events.CancelEventType,
+		CorrelationID: &arc, Actor: sess.Actor,
+		Payload: events.CancelPayload{Reason: reasonPtr},
+	})
+	if err != nil {
+		return "", 0, err
+	}
+	ref := common.ArcRef{SessionID: sess.ID, ArcID: arc}
+	if cancels != nil {
+		_ = cancels.NotifyCancel(ctx, ref)
+	}
+	if q != nil {
+		_ = q.Enqueue(ctx, ref, sess.Agent, stored[0].Seq)
+	}
+	return arc, stored[0].Seq, nil
+}
+
+// answerInterrupt records the response to a pending interrupt of the session
+// and enqueues the arc that raised it. It returns ErrInterruptNotFound when
+// no pending interrupt in the session matches.
+func answerInterrupt(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, src common.EventSource, sess *Session, iid string, response any, isRejected bool) (int, error) {
+	h, err := fold(ctx, src, sess.ID)
+	if err != nil {
+		return 0, err
+	}
+	for _, arc := range h.Arcs {
+		for _, in := range arc.Interrupts {
+			if in.ID != iid || in.ResolvedSeq != nil {
+				continue
+			}
+			stored, err := p.Persist(ctx, &events.Event{
+				SessionID: sess.ID, AgentID: sess.Agent, Typ: events.InterruptResponseEventType,
+				CorrelationID: &arc.ID, Actor: sess.Actor,
+				Payload: events.InterruptResponsePayload{
+					CausationID: in.ID, Response: response, IsRejected: isRejected, Actor: sess.Actor,
+				},
+			})
+			if err != nil {
+				return 0, err
+			}
+			if q != nil {
+				_ = q.Enqueue(ctx, common.ArcRef{SessionID: sess.ID, ArcID: arc.ID}, sess.Agent, stored[0].Seq)
+			}
+			return stored[0].Seq, nil
+		}
+	}
+	return 0, ErrInterruptNotFound
+}
+
+// provideTaskInput answers a waiting task: requestID must be the pending
+// INPUT_REQUESTED event's ID, and the answer is recorded as INPUT_PROVIDED on
+// the arc that asked, which is then enqueued.
+func provideTaskInput(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, src common.EventSource, sess *Session, tid, requestID, input string) (int, error) {
+	h, err := fold(ctx, src, sess.ID)
+	if err != nil {
+		return 0, err
+	}
+	task := h.Tasks[tid]
+	if task == nil {
+		return 0, ErrTaskNotFound
+	}
+	if task.Status != history.AsyncTaskWaiting {
+		return 0, ErrTaskNotWaiting
+	}
+	var pending *history.AsyncTaskEvent
+	for i := range task.Events {
+		if task.Events[i].Type == history.AsyncTaskEventInputRequested {
+			pending = &task.Events[i]
+		}
+	}
+	if pending == nil || pending.ID != requestID {
+		return 0, ErrRequestIDMismatch
+	}
+	// The record lands on the arc the ask opened, which is where the answer
+	// belongs: that arc exists, so the event attaches to it and opens no other.
+	answerArc := task.CorrelationID
+	if task.WaitingArc != nil {
+		answerArc = *task.WaitingArc
+	}
+	stored, err := p.Persist(ctx, &events.Event{
+		SessionID: sess.ID, AgentID: sess.Agent, Typ: events.AsyncTaskInputProvidedEventType,
+		CorrelationID: &answerArc, Actor: sess.Actor,
+		Payload: events.AsyncTaskInputProvidedPayload{CausationID: tid, Message: input},
+	})
+	if err != nil {
+		return 0, err
+	}
+	if q != nil {
+		_ = q.Enqueue(ctx, common.ArcRef{SessionID: sess.ID, ArcID: answerArc}, sess.Agent, stored[0].Seq)
+	}
+	return stored[0].Seq, nil
+}
+
+// cancelTask records a task-addressed cancel. The run's guarded writes refuse
+// once the log shows it; the task's controller is reached through the run.
+func cancelTask(ctx context.Context, p common.EventPersistor, sess *Session, tid, reason string) (int, error) {
+	var reasonPtr *string
+	if reason != "" {
+		reasonPtr = &reason
+	}
+	stored, err := p.Persist(ctx, &events.Event{
+		SessionID: sess.ID, AgentID: sess.Agent, Typ: events.CancelEventType,
+		CorrelationID: &tid, Actor: sess.Actor,
+		Payload: events.CancelPayload{Reason: reasonPtr, TaskID: &tid},
+	})
+	if err != nil {
+		return 0, err
+	}
+	return stored[0].Seq, nil
+}

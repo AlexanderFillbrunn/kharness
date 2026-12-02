@@ -11,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
@@ -209,7 +210,7 @@ func TestAnAgentInheritsTheWorkersLogger(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	var buf bytes.Buffer
-	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), nil, WithLogger(bufferLogger(&buf)))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, WithLogger(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -239,7 +240,7 @@ func TestAnExplicitAgentLoggerWinsOverTheWorkers(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	var workerBuf bytes.Buffer
-	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), nil, WithLogger(bufferLogger(&workerBuf)))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, WithLogger(bufferLogger(&workerBuf)))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

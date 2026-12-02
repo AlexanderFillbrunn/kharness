@@ -3,6 +3,14 @@
 // imports this package; the agent never does — the agent worker only takes
 // work items off the queue, and the enqueue happens here, on the producer's
 // side of the line, right after the event that opened an arc is persisted.
+//
+// This package depends only on proto: it writes through the
+// common.EventPersistor and enqueues through common.WorkEnqueuer interfaces,
+// so the host picks the store and the queue. To get real-time wake-ups, the
+// host wraps its persistor once with
+// common.PublishEvents(store, common.HintSink(hints)) — every write through
+// ingress then announces itself on the hint bus, and a tailing reader (an API
+// stream, a webhook UI) wakes on commit instead of polling.
 package ingress
 
 import (
@@ -11,9 +19,9 @@ import (
 	"fmt"
 	"log/slog"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 // TaskReport is one thing a task has to say.

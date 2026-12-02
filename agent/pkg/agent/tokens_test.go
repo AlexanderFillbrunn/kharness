@@ -151,10 +151,10 @@ func TestAFailingTokenSinkDoesNotFailTheRun(t *testing.T) {
 	}
 }
 
-// collectedTokens is a TokenSink that keeps what it was handed.
-type collectedTokens struct{ tokens []StreamToken }
+// collectedTokens is a common.TokenSink that keeps what it was handed.
+type collectedTokens struct{ tokens []common.StreamToken }
 
-func (c *collectedTokens) Token(_ context.Context, tok StreamToken) {
+func (c *collectedTokens) Token(_ context.Context, tok common.StreamToken) {
 	c.tokens = append(c.tokens, tok)
 }
 
@@ -184,7 +184,7 @@ func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 	}
 
 	collected := &collectedTokens{}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), nil, WithTokenSink(collected))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, WithTokenSink(collected))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

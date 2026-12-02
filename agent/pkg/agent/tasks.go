@@ -567,7 +567,6 @@ func (a Agent) decideLaunch(ctx context.Context, task *history.AsyncTask, state 
 	}
 	d := launchDecision{launchResult: eff.LaunchResult}
 	switch {
-	case eff.Run:
 	case eff.Block != nil:
 		d.block = eff.Block
 	case eff.Ask != nil:

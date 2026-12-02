@@ -267,7 +267,7 @@ func workerOver(t *testing.T, store *logStore, controller common.TaskController,
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), nil, append(options, WithTaskController(tasks))...)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, append(options, WithTaskController(tasks))...)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -387,7 +387,7 @@ func openArcStore(t *testing.T) *logStore {
 // dispatch, which is one tool too late. The watcher is the half that reaches
 // inside, and the tool's own account of what it did still reaches the log.
 func TestTheWatcherStopsAToolAlreadyRunning(t *testing.T) {
-	cancels := NewLocalCancels()
+	cancels := common.NewMemCancels()
 	running := make(chan struct{})
 	registry := registryWith(t, "wait", func(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		close(running)
@@ -405,7 +405,7 @@ func TestTheWatcherStopsAToolAlreadyRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(chat), nil, WithCancelWatcher(cancels))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(chat), common.NoopLease{}, WithCancelWatcher(cancels))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -433,53 +433,5 @@ func TestTheWatcherStopsAToolAlreadyRunning(t *testing.T) {
 	want := "USER_MESSAGE, ASSISTANT_MESSAGE, TOOL_CALL, TOOL_DISPATCHED, TOOL_RESULT"
 	if got := store.types(); got != want {
 		t.Fatalf("log = %s, want %s", got, want)
-	}
-}
-
-// Watching an arc that is cancelled later and one that is not must not be
-// confused, or a cancel stops a run on a different arc.
-func TestNotifyingOneArcLeavesAnotherAlone(t *testing.T) {
-	cancels := NewLocalCancels()
-	mine, stopMine := cancels.Watch(context.Background(), testRef())
-	defer stopMine()
-	theirs, stopTheirs := cancels.Watch(context.Background(), common.ArcRef{SessionID: testSessionID, ArcID: "arc-2"})
-	defer stopTheirs()
-
-	if err := cancels.NotifyCancel(context.Background(), testRef()); err != nil {
-		t.Fatalf("NotifyCancel: %v", err)
-	}
-
-	select {
-	case <-mine:
-	case <-time.After(time.Second):
-		t.Error("the cancelled arc's watcher was not told")
-	}
-	select {
-	case <-theirs:
-		t.Error("another arc's watcher was told")
-	default:
-	}
-}
-
-// A watcher that stops after the cancel must not close a channel twice, and
-// one that stops before it must not be told at all.
-func TestStoppingAWatchIsSafeEitherSideOfTheCancel(t *testing.T) {
-	cancels := NewLocalCancels()
-
-	_, stopFirst := cancels.Watch(context.Background(), testRef())
-	if err := cancels.NotifyCancel(context.Background(), testRef()); err != nil {
-		t.Fatalf("NotifyCancel: %v", err)
-	}
-	stopFirst()
-
-	left, stopSecond := cancels.Watch(context.Background(), testRef())
-	stopSecond()
-	if err := cancels.NotifyCancel(context.Background(), testRef()); err != nil {
-		t.Fatalf("NotifyCancel: %v", err)
-	}
-	select {
-	case <-left:
-		t.Error("a watch that was stopped was still told")
-	default:
 	}
 }

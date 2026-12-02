@@ -25,7 +25,7 @@ func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	lease := NewLocalLease()
+	lease := common.NewMemArcLease()
 	worker, err := NewArcWorker(&logStore{}, &logStore{}, NewFixedResolver(agent), lease)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -51,7 +51,7 @@ func TestARunStampsItsEventsWithTheWorkItemsAgent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), nil)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{})
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -81,7 +81,7 @@ func (r refusingResolver) ResolveAgent(context.Context, string) (*Agent, error) 
 }
 
 func TestAnUnresolvableAgentFailsTheWork(t *testing.T) {
-	worker, err := NewArcWorker(&logStore{}, &logStore{}, refusingResolver{err: errors.New("no such definition")}, nil)
+	worker, err := NewArcWorker(&logStore{}, &logStore{}, refusingResolver{err: errors.New("no such definition")}, common.NoopLease{})
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -650,5 +650,20 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 	}
 	if agent.tasks != nil {
 		t.Error("an agent built without a tasks block carries tasks")
+	}
+}
+
+// The lease is required, not defaulted: a nil lease is refused, because a
+// wrong default would run an arc twice. The caller states its serialization
+// — NoopLease for a one-shot process, MemArcLease in-process, a real lease
+// across processes.
+func TestNewArcWorkerRefusesANilLease(t *testing.T) {
+	store := &logStore{}
+	ag, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}})
+	if err != nil {
+		t.Fatalf("NewAgent: %v", err)
+	}
+	if _, err := NewArcWorker(store, store, NewFixedResolver(ag), nil); err == nil {
+		t.Fatal("NewArcWorker with a nil lease succeeded, want a refusal")
 	}
 }
