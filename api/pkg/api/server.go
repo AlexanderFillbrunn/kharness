@@ -8,6 +8,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"log/slog"
 	"net/http"
 
@@ -44,8 +45,8 @@ type Server struct {
 	Source    common.EventSource
 	Enqueuer  common.WorkEnqueuer
 	Cancels   CancelNotifier
-	Agents    AgentStore
-	Sessions  SessionStore
+	Agents    catalog.AgentStore
+	Sessions  catalog.SessionStore
 
 	// Hints wakes the stream endpoint when the log grows. Writers must go
 	// through a persistor wrapped with common.PublishEvents(p, common.HintSink(Hints)).

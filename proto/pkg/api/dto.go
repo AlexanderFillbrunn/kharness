@@ -19,6 +19,9 @@ type AgentRequest struct {
 	// Config is the agent's own settings — budgets, model, sources such as
 	// MCP servers and A2A agents — kept opaque by the API.
 	Config json.RawMessage `json:"config,omitempty"`
+	// Data is the overflow channel for custom agent-table columns; the API
+	// passes it through untouched.
+	Data map[string]any `json:"data,omitempty"`
 }
 
 // AgentDTO is one agent definition as the API returns it.
@@ -27,6 +30,7 @@ type AgentDTO struct {
 	Description  string          `json:"description,omitempty"`
 	SystemPrompt string          `json:"system_prompt,omitempty"`
 	Config       json.RawMessage `json:"config,omitempty"`
+	Data         map[string]any  `json:"data,omitempty"`
 	CreatedAt    time.Time       `json:"created_at"`
 	UpdatedAt    time.Time       `json:"updated_at"`
 }
@@ -41,11 +45,12 @@ type CreateSessionRequest struct {
 
 // SessionDTO is one session as the API returns it.
 type SessionDTO struct {
-	ID       string        `json:"id"`
-	Agent    string        `json:"agent"`
-	Actor    users.Actor   `json:"actor"`
-	Modes    history.Modes `json:"modes"`
-	OpenedAt time.Time     `json:"opened_at"`
+	ID       string         `json:"id"`
+	Agent    string         `json:"agent"`
+	Actor    users.Actor    `json:"actor"`
+	Modes    history.Modes  `json:"modes"`
+	Data     map[string]any `json:"data,omitempty"`
+	OpenedAt time.Time      `json:"opened_at"`
 }
 
 // SendMessageRequest posts one user message. Every user message opens a new

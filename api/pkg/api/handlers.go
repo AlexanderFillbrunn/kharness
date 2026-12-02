@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,13 +13,13 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-func sessionDTO(s Session) apiproto.SessionDTO {
-	return apiproto.SessionDTO{ID: s.ID, Agent: s.Agent, Actor: s.Actor, Modes: s.Modes, OpenedAt: s.OpenedAt}
+func sessionDTO(s catalog.Session) apiproto.SessionDTO {
+	return apiproto.SessionDTO{ID: s.ID, Agent: s.Agent, Actor: s.Actor, Modes: s.Modes, Data: s.Data, OpenedAt: s.OpenedAt}
 }
 
-func (s *Server) sessionOr404(w http.ResponseWriter, r *http.Request, sid string) *Session {
+func (s *Server) sessionOr404(w http.ResponseWriter, r *http.Request, sid string) *catalog.Session {
 	sess, err := s.Sessions.GetSession(r.Context(), sid)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, catalog.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "no session "+sid)
 		return nil
 	}
@@ -31,10 +32,10 @@ func (s *Server) sessionOr404(w http.ResponseWriter, r *http.Request, sid string
 
 // --- agents ---
 
-func agentDTO(a AgentDef) apiproto.AgentDTO {
+func agentDTO(a catalog.AgentDef) apiproto.AgentDTO {
 	return apiproto.AgentDTO{
 		Name: a.Name, Description: a.Description, SystemPrompt: a.SystemPrompt,
-		Config: a.Config, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+		Config: a.Config, Data: a.Data, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 	}
 }
 
@@ -44,7 +45,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "a JSON body with a name is required")
 		return
 	}
-	def := AgentDef{Name: req.Name, Description: req.Description, SystemPrompt: req.SystemPrompt, Config: req.Config}
+	def := catalog.AgentDef{Name: req.Name, Description: req.Description, SystemPrompt: req.SystemPrompt, Config: req.Config, Data: req.Data}
 	if err := s.Agents.CreateAgent(r.Context(), def); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -68,7 +69,7 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) {
 	a, err := s.Agents.GetAgent(r.Context(), r.PathValue("agent"))
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, catalog.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "no such agent")
 		return
 	}
@@ -86,9 +87,9 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Name = r.PathValue("agent")
-	def := AgentDef{Name: req.Name, Description: req.Description, SystemPrompt: req.SystemPrompt, Config: req.Config}
+	def := catalog.AgentDef{Name: req.Name, Description: req.Description, SystemPrompt: req.SystemPrompt, Config: req.Config, Data: req.Data}
 	if err := s.Agents.UpdateAgent(r.Context(), def); err != nil {
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, catalog.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "no such agent")
 			return
 		}
@@ -101,7 +102,7 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 	if err := s.Agents.DeleteAgent(r.Context(), r.PathValue("agent")); err != nil {
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, catalog.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "no such agent")
 			return
 		}
@@ -116,7 +117,7 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 // the declared config.
 func (s *Server) agentSurface(w http.ResponseWriter, r *http.Request) {
 	a, err := s.Agents.GetAgent(r.Context(), r.PathValue("agent"))
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, catalog.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "no such agent")
 		return
 	}
@@ -136,7 +137,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, err := openSession(r.Context(), s.Agents, s.Sessions, req.Agent, req.Actor, req.Modes)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, catalog.ErrNotFound) {
 		writeErr(w, http.StatusBadRequest, "no such agent "+req.Agent)
 		return
 	}
@@ -170,7 +171,7 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	if err := s.Sessions.DeleteSession(r.Context(), r.PathValue("sid")); err != nil {
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, catalog.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "no such session")
 			return
 		}

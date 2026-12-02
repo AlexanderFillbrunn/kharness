@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"log/slog"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
@@ -40,7 +41,7 @@ func fold(ctx context.Context, src common.EventSource, sessionID string) (*histo
 
 // openSession validates the agent and records a new session with a minted ID.
 // Nil modes opens the session with the default projection modes.
-func openSession(ctx context.Context, agents AgentStore, sessions SessionStore, agent string, actor users.Actor, modes *history.Modes) (*Session, error) {
+func openSession(ctx context.Context, agents catalog.AgentStore, sessions catalog.SessionStore, agent string, actor users.Actor, modes *history.Modes) (*catalog.Session, error) {
 	if _, err := agents.GetAgent(ctx, agent); err != nil {
 		return nil, err
 	}
@@ -48,7 +49,7 @@ func openSession(ctx context.Context, agents AgentStore, sessions SessionStore, 
 	if modes != nil {
 		m = *modes
 	}
-	sess := Session{ID: common.NewEventID(), Agent: agent, Actor: actor, Modes: m}
+	sess := catalog.Session{ID: common.NewEventID(), Agent: agent, Actor: actor, Modes: m}
 	if err := sessions.CreateSession(ctx, sess); err != nil {
 		return nil, err
 	}
@@ -59,7 +60,7 @@ func openSession(ctx context.Context, agents AgentStore, sessions SessionStore, 
 // opening USER_MESSAGE is written before the enqueue, so the log names the
 // arc before anything works it. The arc ID is minted here, never by the
 // client.
-func postMessage(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, sess *Session, content string, logger *slog.Logger) (string, []*events.Event, error) {
+func postMessage(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, sess *catalog.Session, content string, logger *slog.Logger) (string, []*events.Event, error) {
 	arc := common.NewEventID()
 	opening := &events.Event{
 		SessionID:     sess.ID,
@@ -83,7 +84,7 @@ func postMessage(ctx context.Context, p common.EventPersistor, q common.WorkEnqu
 
 // cancelArc records a cancel for the named arc — or the session's latest open
 // arc — and wakes any run holding it. It returns the resolved arc ID.
-func cancelArc(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, cancels CancelNotifier, src common.EventSource, sess *Session, arc, reason string) (string, int, error) {
+func cancelArc(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, cancels CancelNotifier, src common.EventSource, sess *catalog.Session, arc, reason string) (string, int, error) {
 	if arc == "" {
 		h, err := fold(ctx, src, sess.ID)
 		if err != nil {
@@ -119,7 +120,7 @@ func cancelArc(ctx context.Context, p common.EventPersistor, q common.WorkEnqueu
 // answerInterrupt records the response to a pending interrupt of the session
 // and enqueues the arc that raised it. It returns ErrInterruptNotFound when
 // no pending interrupt in the session matches.
-func answerInterrupt(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, src common.EventSource, sess *Session, iid string, response any, isRejected bool) (int, error) {
+func answerInterrupt(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, src common.EventSource, sess *catalog.Session, iid string, response any, isRejected bool) (int, error) {
 	h, err := fold(ctx, src, sess.ID)
 	if err != nil {
 		return 0, err
@@ -151,7 +152,7 @@ func answerInterrupt(ctx context.Context, p common.EventPersistor, q common.Work
 // provideTaskInput answers a waiting task: requestID must be the pending
 // INPUT_REQUESTED event's ID, and the answer is recorded as INPUT_PROVIDED on
 // the arc that asked, which is then enqueued.
-func provideTaskInput(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, src common.EventSource, sess *Session, tid, requestID, input string) (int, error) {
+func provideTaskInput(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, src common.EventSource, sess *catalog.Session, tid, requestID, input string) (int, error) {
 	h, err := fold(ctx, src, sess.ID)
 	if err != nil {
 		return 0, err
@@ -194,7 +195,7 @@ func provideTaskInput(ctx context.Context, p common.EventPersistor, q common.Wor
 
 // cancelTask records a task-addressed cancel. The run's guarded writes refuse
 // once the log shows it; the task's controller is reached through the run.
-func cancelTask(ctx context.Context, p common.EventPersistor, sess *Session, tid, reason string) (int, error) {
+func cancelTask(ctx context.Context, p common.EventPersistor, sess *catalog.Session, tid, reason string) (int, error) {
 	var reasonPtr *string
 	if reason != "" {
 		reasonPtr = &reason

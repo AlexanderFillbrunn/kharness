@@ -21,6 +21,7 @@ package main
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"log/slog"
 	"net/http"
 	"os"
@@ -57,8 +58,8 @@ func main() {
 
 	var persistor common.EventPersistor
 	var source common.EventSource
-	var agents api.AgentStore
-	var sessions api.SessionStore
+	var agents catalog.AgentStore
+	var sessions catalog.SessionStore
 	var broker common.TokenBroker
 	var hints common.EventHintBroker
 	var enqueuer common.WorkEnqueuer
@@ -87,8 +88,8 @@ func main() {
 	} else {
 		mem := common.NewMemStore()
 		persistor, source = mem, mem
-		agents = api.NewMemAgentStore()
-		sessions = api.NewMemSessionStore()
+		agents = catalog.NewMemAgentStore()
+		sessions = catalog.NewMemSessionStore()
 	}
 
 	opt, err := redis.ParseURL(cfg.RedisURL)
