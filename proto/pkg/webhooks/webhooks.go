@@ -344,59 +344,48 @@ func (w *Dispatcher) Close(ctx context.Context) error {
 // dispatcher closed — rather than sent.
 func (w *Dispatcher) Dropped() int64 { return w.dropped.Load() }
 
-// Decide wraps a hook that returns a decision or changes. allow is the
-// result the hook yields where no decision comes back — async mode, an empty
-// reply body, or FailOpen. auto is the mode DeliveryAuto resolves to.
-//
-// A local hook, where set, always decides first and its result stands; the
-// webhook is still notified, asynchronously. With no local hook the webhook
-// is authoritative: sync mode decodes the reply into Res, async mode passes
-// through with allow.
-func Decide[Req, Res any](w *Dispatcher, event Event, local func(context.Context, Req) (Res, error), allow Res, auto DeliveryMode) func(context.Context, Req) (Res, error) {
+// SyncHandler wraps a hook whose result can come from the webhook: sync mode
+// POSTs inline and decodes the reply into Res, async mode notifies and passes
+// through with allow. allow is the result where no decision comes back —
+// async mode, an empty reply body, or FailOpen. auto is the mode
+// DeliveryAuto resolves to for this hook point. No URL for the event yields a
+// nil hook.
+func SyncHandler[Req, Res any](w *Dispatcher, event Event, allow Res, auto DeliveryMode) func(context.Context, Req) (Res, error) {
 	rd := w.resolve(event, auto)
 	if rd.url == "" {
-		return local
-	}
-	if local == nil {
-		return func(ctx context.Context, req Req) (Res, error) {
-			if rd.mode == DeliveryAsync {
-				w.notify(ctx, event, rd, req)
-				return allow, nil
-			}
-			body, err := w.callSync(ctx, rd, event, req)
-			if err == nil {
-				out, derr := decodeReply(event, body, allow)
-				if derr == nil {
-					return out, nil
-				}
-				err = derr
-			}
-			if rd.failPolicy == FailOpen {
-				w.logf(ctx, "the %s webhook failed, failing open: %v", event, err)
-				return allow, nil
-			}
-			return allow, fmt.Errorf("the %s webhook failed: %w", event, err)
-		}
+		return nil
 	}
 	return func(ctx context.Context, req Req) (Res, error) {
-		res, err := local(ctx, req)
-		w.notify(ctx, event, rd, req)
-		return res, err
+		if rd.mode == DeliveryAsync {
+			w.notify(ctx, event, rd, req)
+			return allow, nil
+		}
+		body, err := w.callSync(ctx, rd, event, req)
+		if err == nil {
+			out, derr := decodeReply(event, body, allow)
+			if derr == nil {
+				return out, nil
+			}
+			err = derr
+		}
+		if rd.failPolicy == FailOpen {
+			w.logf(ctx, "the %s webhook failed, failing open: %v", event, err)
+			return allow, nil
+		}
+		return allow, fmt.Errorf("the %s webhook failed: %w", event, err)
 	}
 }
 
-// Info wraps a hook that returns nothing. The webhook is notified of every
-// firing — async by default, or inline in sync mode — and a sync failure is
-// only logged: an info hook can never fail a run.
-func Info[Req any](w *Dispatcher, event Event, local func(context.Context, Req)) func(context.Context, Req) {
+// AsyncHandler wraps a hook that returns nothing: the webhook is notified of
+// every firing — queued async by default, or inline in sync mode — and a sync
+// failure is only logged: an info hook can never fail the caller. No URL for
+// the event yields a nil hook.
+func AsyncHandler[Req any](w *Dispatcher, event Event) func(context.Context, Req) {
 	rd := w.resolve(event, DeliveryAsync)
 	if rd.url == "" {
-		return local
+		return nil
 	}
 	return func(ctx context.Context, req Req) {
-		if local != nil {
-			local(ctx, req)
-		}
 		if rd.mode == DeliveryAsync {
 			w.notify(ctx, event, rd, req)
 			return

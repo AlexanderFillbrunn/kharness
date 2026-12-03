@@ -209,11 +209,11 @@ func TestSyncWebhookFailOpen(t *testing.T) {
 	}
 }
 
-// A local hook decides first and its decision stands; the webhook is still
-// notified, asynchronously.
-func TestLocalHookWinsAndWebhookNotified(t *testing.T) {
+// There is no stacking: WithWebhooks replaces the hook set, so the webhook's
+// reply decides and a local hook set earlier is not consulted.
+func TestWebhooksReplaceLocalHooks(t *testing.T) {
 	srv, reqs := newWebhookServer(t, func(_ int, _ webhookRequest, _ http.ResponseWriter) (int, string) {
-		return 200, `{"Run":true}`
+		return 200, `{"Block":{"Message":"webhook says no"}}`
 	})
 	w, err := NewWebhooks(WebhookConfig{
 		DeliveryConfig: DeliveryConfig{URL: srv.URL, MaxRetries: -1},
@@ -226,7 +226,7 @@ func TestLocalHookWinsAndWebhookNotified(t *testing.T) {
 	agent := webhookAgent(t, &invoked,
 		WithHooks(Hooks{
 			BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
-				return ToolCallEffects{HookEffects: HookEffects{Block: &BlockRequest{Message: "local says no"}}}, nil
+				return ToolCallEffects{}, nil // would allow; must not be consulted
 			},
 		}),
 		WithWebhooks(w),
@@ -238,8 +238,8 @@ func TestLocalHookWinsAndWebhookNotified(t *testing.T) {
 		t.Error("the blocked tool ran")
 	}
 	blocked := persistedOfType(persistor, events.GuardrailBlockedEventType)
-	if len(blocked) != 1 || blocked[0].Payload.(events.GuardrailBlockedPayload).Message != "local says no" {
-		t.Fatalf("blocked = %v, want the local hook's message", blocked)
+	if len(blocked) != 1 || blocked[0].Payload.(events.GuardrailBlockedPayload).Message != "webhook says no" {
+		t.Fatalf("blocked = %v, want the webhook's message", blocked)
 	}
 	seen := false
 	for _, r := range reqs() {
@@ -248,7 +248,7 @@ func TestLocalHookWinsAndWebhookNotified(t *testing.T) {
 		}
 	}
 	if !seen {
-		t.Error("webhook was not notified of the locally decided call")
+		t.Error("webhook was not called")
 	}
 }
 

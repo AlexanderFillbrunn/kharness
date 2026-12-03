@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
 )
 
 // A report logs its write and the arc it opened at Info, tagged with the

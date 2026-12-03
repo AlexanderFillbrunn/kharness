@@ -75,51 +75,42 @@ func NewWebhooks(urls map[webhooks.Event]string, client *http.Client, allowInsec
 // Close drains and stops the dispatcher.
 func (h *WebhookHooks) Close(ctx context.Context) error { return h.d.Close(ctx) }
 
-// Compose returns the catalog Hooks backed by the webhooks, merged with local
-// hooks where given: a local hook always decides first and the webhook is
-// then notified asynchronously; where no local hook is set, a sync webhook
-// decides and an async one lets the operation pass.
-func (h *WebhookHooks) Compose(local Hooks) Hooks {
+// Hooks returns the catalog Hooks backed purely by the webhooks: Authorize and
+// the Before* hooks are delivered synchronously and their reply is the result,
+// the After* hooks are notified asynchronously. There is no stacking with
+// local hooks — a local hook that also wants the webhook fired wraps
+// webhooks.SyncHandler / AsyncHandler around Dispatcher() itself.
+func (h *WebhookHooks) Hooks() Hooks {
 	d := h.d
 	var out Hooks
-	out.Authorize = webhooks.Decide(d, EventAuthorize, local.Authorize, AuthorizeDecision{Allow: true}, webhooks.DeliverySync)
-	out.BeforeSessionCreate = webhooks.Decide(d, EventSessionCreateBefore, local.BeforeSessionCreate, Change{}, webhooks.DeliverySync)
-	out.AfterSessionCreate = webhooks.Info(d, EventSessionCreateAfter, local.AfterSessionCreate)
-	out.BeforeSessionUpdate = webhooks.Decide(d, EventSessionUpdateBefore, local.BeforeSessionUpdate, Change{}, webhooks.DeliverySync)
-	out.AfterSessionUpdate = webhooks.Info(d, EventSessionUpdateAfter, local.AfterSessionUpdate)
-	out.BeforeSessionDelete = webhooks.Decide(d, EventSessionDeleteBefore, local.BeforeSessionDelete, Change{}, webhooks.DeliverySync)
-	out.AfterSessionDelete = webhooks.Info(d, EventSessionDeleteAfter, local.AfterSessionDelete)
-	decideMessage := webhooks.Decide(d, EventSessionMessageBefore, adaptMessage(local.BeforeMessage), Change{}, webhooks.DeliverySync)
+	out.Authorize = webhooks.SyncHandler[AuthorizeRequest, AuthorizeDecision](d, EventAuthorize, AuthorizeDecision{Allow: true}, webhooks.DeliverySync)
+	out.BeforeSessionCreate = webhooks.SyncHandler[*Session, Change](d, EventSessionCreateBefore, Change{}, webhooks.DeliverySync)
+	out.AfterSessionCreate = webhooks.AsyncHandler[*Session](d, EventSessionCreateAfter)
+	out.BeforeSessionUpdate = webhooks.SyncHandler[*Session, Change](d, EventSessionUpdateBefore, Change{}, webhooks.DeliverySync)
+	out.AfterSessionUpdate = webhooks.AsyncHandler[*Session](d, EventSessionUpdateAfter)
+	out.BeforeSessionDelete = webhooks.SyncHandler[*Session, Change](d, EventSessionDeleteBefore, Change{}, webhooks.DeliverySync)
+	out.AfterSessionDelete = webhooks.AsyncHandler[string](d, EventSessionDeleteAfter)
+	callMessage := webhooks.SyncHandler[MessageRequest, Change](d, EventSessionMessageBefore, Change{}, webhooks.DeliverySync)
 	out.BeforeMessage = func(ctx context.Context, s *Session, content string) (Change, error) {
-		return decideMessage(ctx, MessageRequest{Session: s, Content: content})
+		return callMessage(ctx, MessageRequest{Session: s, Content: content})
 	}
-	out.BeforeAgentCreate = webhooks.Decide(d, EventAgentCreateBefore, local.BeforeAgentCreate, Change{}, webhooks.DeliverySync)
-	out.AfterAgentCreate = webhooks.Info(d, EventAgentCreateAfter, local.AfterAgentCreate)
-	out.BeforeAgentUpdate = webhooks.Decide(d, EventAgentUpdateBefore, local.BeforeAgentUpdate, Change{}, webhooks.DeliverySync)
-	out.AfterAgentUpdate = webhooks.Info(d, EventAgentUpdateAfter, local.AfterAgentUpdate)
-	out.BeforeAgentDelete = webhooks.Decide(d, EventAgentDeleteBefore, local.BeforeAgentDelete, Change{}, webhooks.DeliverySync)
-	out.AfterAgentDelete = webhooks.Info(d, EventAgentDeleteAfter, local.AfterAgentDelete)
+	out.BeforeAgentCreate = webhooks.SyncHandler[*AgentDef, Change](d, EventAgentCreateBefore, Change{}, webhooks.DeliverySync)
+	out.AfterAgentCreate = webhooks.AsyncHandler[*AgentDef](d, EventAgentCreateAfter)
+	out.BeforeAgentUpdate = webhooks.SyncHandler[*AgentDef, Change](d, EventAgentUpdateBefore, Change{}, webhooks.DeliverySync)
+	out.AfterAgentUpdate = webhooks.AsyncHandler[*AgentDef](d, EventAgentUpdateAfter)
+	out.BeforeAgentDelete = webhooks.SyncHandler[string, Change](d, EventAgentDeleteBefore, Change{}, webhooks.DeliverySync)
+	out.AfterAgentDelete = webhooks.AsyncHandler[string](d, EventAgentDeleteAfter)
 	return out
 }
 
-// Hooks returns the webhook-backed Hooks with no local hooks.
-func (h *WebhookHooks) Hooks() Hooks { return h.Compose(Hooks{}) }
+// Dispatcher exposes the underlying delivery core, so a local hook can fire
+// webhook deliveries itself via webhooks.SyncHandler / AsyncHandler.
+func (h *WebhookHooks) Dispatcher() *webhooks.Dispatcher { return h.d }
 
 // MessageRequest is the BeforeMessage payload on the wire.
 type MessageRequest struct {
 	Session *Session `json:"session"`
 	Content string   `json:"content"`
-}
-
-// adaptMessage lifts the two-argument BeforeMessage signature onto the
-// single-request Decide helper.
-func adaptMessage(local func(ctx context.Context, s *Session, content string) (Change, error)) func(context.Context, MessageRequest) (Change, error) {
-	if local == nil {
-		return nil
-	}
-	return func(ctx context.Context, m MessageRequest) (Change, error) {
-		return local(ctx, m.Session, m.Content)
-	}
 }
 
 func knownCatalogEvent(e webhooks.Event) bool {

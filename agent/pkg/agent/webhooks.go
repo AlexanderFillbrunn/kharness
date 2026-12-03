@@ -92,47 +92,46 @@ func NewWebhooks(cfg WebhookConfig) (*Webhooks, error) {
 	return webhooks.New(cfg)
 }
 
-// WithWebhooks attaches the dispatcher to an agent by composing it into the
-// agent's hooks — nothing else: the agent holds no reference to the
-// dispatcher. A local hook always decides first, and where one is set the
-// webhook is notified asynchronously and cannot override it; where none is
-// set, a sync webhook decides and an async one lets the step pass. Apply
-// WithWebhooks after WithHooks: options run in order, and a later WithHooks
-// replaces the whole set, webhooks included.
+// WithWebhooks attaches the dispatcher to an agent by setting its hooks to
+// the webhook-backed ones — nothing else: the agent holds no reference to the
+// dispatcher. A sync webhook decides, an async one lets the step pass. There
+// is no stacking with local hooks: options run in order and a later WithHooks
+// or WithWebhooks replaces the whole set. A local hook that also wants the
+// webhook fired wraps it itself with webhooks.SyncHandler / AsyncHandler.
 func WithWebhooks(w *Webhooks) AgentOption {
 	return func(a *Agent) error {
 		if w == nil {
 			return errors.New("webhooks need a non-nil *Webhooks")
 		}
-		a.hooks = Compose(w, a.hooks)
+		a.hooks = Compose(w)
 		return nil
 	}
 }
 
-// Compose wraps every hook point of local with its webhook delivery, for a
+// Compose returns the agent's hook points backed by the webhook URLs. For a
 // consumer that attaches the dispatcher through WithHooks itself:
-// WithHooks(Compose(w, myHooks)).
-func Compose(w *Webhooks, local Hooks) Hooks {
+// WithHooks(Compose(w)).
+func Compose(w *Webhooks) Hooks {
 	var out Hooks
 	run := ToolCallEffects{}
-	out.BeforeRun = webhooks.Decide(w, EventRunBefore, local.BeforeRun, RunDecision{Pass: true}, DeliverySync)
-	out.AfterRun = webhooks.Info(w, EventRunAfter, local.AfterRun)
-	out.BeforeAssistant = webhooks.Decide(w, EventAssistantBefore, local.BeforeAssistant, AssistantRequestChanges{}, DeliverySync)
-	out.AfterAssistant = webhooks.Decide(w, EventAssistantAfter, local.AfterAssistant, AssistantReplyChanges{}, DeliveryAsync)
-	out.BeforeToolCall = webhooks.Decide(w, EventToolCallBefore, local.BeforeToolCall, run, DeliverySync)
-	out.AfterToolCall = webhooks.Decide(w, EventToolCallAfter, local.AfterToolCall, ToolCallChanges{}, DeliveryAsync)
-	out.BeforeTaskStart = webhooks.Decide(w, EventTaskStartBefore, local.BeforeTaskStart, TaskStartEffects{}, DeliverySync)
-	out.BeforeTaskCancel = webhooks.Decide(w, EventTaskCancelBefore, local.BeforeTaskCancel, TaskCancelEffects{}, DeliverySync)
-	out.BeforeTaskInput = webhooks.Decide(w, EventTaskInputBefore, local.BeforeTaskInput, TaskInputEffects{}, DeliverySync)
-	out.AfterTaskResult = webhooks.Info(w, EventTaskResultAfter, local.AfterTaskResult)
-	out.AfterTaskEvent = webhooks.Info(w, EventTaskEventAfter, local.AfterTaskEvent)
-	out.BeforeSkillLoad = webhooks.Decide(w, EventSkillLoadBefore, local.BeforeSkillLoad, run, DeliverySync)
-	out.AfterSkillLoad = webhooks.Decide(w, EventSkillLoadAfter, local.AfterSkillLoad, ToolCallChanges{}, DeliveryAsync)
-	out.BeforeInterrupt = webhooks.Decide(w, EventInterruptBefore, local.BeforeInterrupt, InterruptChanges{}, DeliverySync)
-	out.AfterInterrupt = webhooks.Info(w, EventInterruptAfter, local.AfterInterrupt)
-	out.BeforeInterruptResponse = webhooks.Decide(w, EventInterruptResponseBefore, local.BeforeInterruptResponse, InterruptResponseChanges{}, DeliverySync)
-	out.AfterInterruptResponse = webhooks.Info(w, EventInterruptResponseAfter, local.AfterInterruptResponse)
-	out.AfterArcClosed = webhooks.Info(w, EventArcClosedAfter, local.AfterArcClosed)
+	out.BeforeRun = webhooks.SyncHandler[RunView, RunDecision](w, EventRunBefore, RunDecision{Pass: true}, DeliverySync)
+	out.AfterRun = webhooks.AsyncHandler[RunSummary](w, EventRunAfter)
+	out.BeforeAssistant = webhooks.SyncHandler[AssistantRequest, AssistantRequestChanges](w, EventAssistantBefore, AssistantRequestChanges{}, DeliverySync)
+	out.AfterAssistant = webhooks.SyncHandler[AssistantReply, AssistantReplyChanges](w, EventAssistantAfter, AssistantReplyChanges{}, DeliveryAsync)
+	out.BeforeToolCall = webhooks.SyncHandler[ToolCallView, ToolCallEffects](w, EventToolCallBefore, run, DeliverySync)
+	out.AfterToolCall = webhooks.SyncHandler[ToolCallResult, ToolCallChanges](w, EventToolCallAfter, ToolCallChanges{}, DeliveryAsync)
+	out.BeforeTaskStart = webhooks.SyncHandler[TaskStartView, TaskStartEffects](w, EventTaskStartBefore, TaskStartEffects{}, DeliverySync)
+	out.BeforeTaskCancel = webhooks.SyncHandler[TaskCancelView, TaskCancelEffects](w, EventTaskCancelBefore, TaskCancelEffects{}, DeliverySync)
+	out.BeforeTaskInput = webhooks.SyncHandler[TaskInputView, TaskInputEffects](w, EventTaskInputBefore, TaskInputEffects{}, DeliverySync)
+	out.AfterTaskResult = webhooks.AsyncHandler[TaskResultView](w, EventTaskResultAfter)
+	out.AfterTaskEvent = webhooks.AsyncHandler[TaskEventView](w, EventTaskEventAfter)
+	out.BeforeSkillLoad = webhooks.SyncHandler[ToolCallView, ToolCallEffects](w, EventSkillLoadBefore, run, DeliverySync)
+	out.AfterSkillLoad = webhooks.SyncHandler[ToolCallResult, ToolCallChanges](w, EventSkillLoadAfter, ToolCallChanges{}, DeliveryAsync)
+	out.BeforeInterrupt = webhooks.SyncHandler[InterruptRequest, InterruptChanges](w, EventInterruptBefore, InterruptChanges{}, DeliverySync)
+	out.AfterInterrupt = webhooks.AsyncHandler[InterruptView](w, EventInterruptAfter)
+	out.BeforeInterruptResponse = webhooks.SyncHandler[InterruptResponseView, InterruptResponseChanges](w, EventInterruptResponseBefore, InterruptResponseChanges{}, DeliverySync)
+	out.AfterInterruptResponse = webhooks.AsyncHandler[InterruptResponseView](w, EventInterruptResponseAfter)
+	out.AfterArcClosed = webhooks.AsyncHandler[ArcSummary](w, EventArcClosedAfter)
 	return out
 }
 

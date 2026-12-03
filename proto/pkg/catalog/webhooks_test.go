@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
@@ -81,29 +80,9 @@ func TestWebhookBeforeSessionCreateSyncAndLocalWins(t *testing.T) {
 		t.Errorf("change = %+v, want the webhook's Data", ch)
 	}
 
-	// Local hook set: it wins, the webhook is only notified (async after hook).
-	local := catalog.Hooks{
-		BeforeSessionCreate: func(_ context.Context, _ *catalog.Session) (catalog.Change, error) {
-			return catalog.Change{Data: map[string]any{"plan": "local"}}, nil
-		},
-		AfterSessionCreate: func(_ context.Context, _ *catalog.Session) {},
-	}
-	merged := h.Compose(local)
-	ch, err = merged.BeforeSessionCreate(context.Background(), &catalog.Session{ID: "s1"})
-	if err != nil {
-		t.Fatalf("BeforeSessionCreate: %v", err)
-	}
-	if ch.Data["plan"] != "local" {
-		t.Errorf("local hook lost: change = %+v", ch)
-	}
-	merged.AfterSessionCreate(context.Background(), &catalog.Session{ID: "s1"})
-	deadline := time.Now().Add(2 * time.Second)
-	for len(got) < 2 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if !contains(got, "session.create.before") || !contains(got, "session.create.after") {
-		t.Errorf("webhook notifications = %v, want before+after delivered", got)
-	}
+	// No stacking: Hooks() is purely webhook-backed; a local hook that also
+	// wants the webhook fired wraps webhooks.SyncHandler around Dispatcher().
+	_ = h.Dispatcher()
 }
 
 func TestWebhookSyncFailureFailsClosed(t *testing.T) {

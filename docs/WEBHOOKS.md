@@ -29,10 +29,11 @@ only delivers synchronously — or an agent that never runs — spawns none.
 by its context: on the deadline, in-flight requests are canceled.
 
 Apply `WithWebhooks` after `WithHooks`. Options run in order and a later
-`WithHooks` replaces the whole hook set, webhooks included; where both are
-set, the local hook decides first and its decision stands — the webhook is
-still notified, asynchronously, but cannot override it. Where no local hook
-is set, the webhook is authoritative (see delivery modes).
+`WithHooks` or `WithWebhooks` replaces the whole hook set — there is no
+stacking of local hooks and webhooks. A local hook that also wants the
+webhook fired wraps the dispatcher itself with `webhooks.SyncHandler` /
+`webhooks.AsyncHandler`. Where only webhooks are set, a sync webhook is
+authoritative (see delivery modes).
 
 Events
 ------

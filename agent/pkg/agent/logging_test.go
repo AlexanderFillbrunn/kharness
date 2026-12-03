@@ -155,7 +155,7 @@ func TestWebhooksPluggedInAsHooksLogToTheRunLogger(t *testing.T) {
 	}
 	invoked := false
 	// Attached through WithHooks alone: the agent holds no webhook reference.
-	agent := webhookAgent(t, &invoked, WithLogging(bufferLogger(&runBuf)), WithHooks(Compose(w, Hooks{})))
+	agent := webhookAgent(t, &invoked, WithLogging(bufferLogger(&runBuf)), WithHooks(Compose(w)))
 	runWebhookAgent(t, agent)
 	closeWebhooks(t, w)
 
@@ -175,7 +175,7 @@ func TestWebhooksPluggedInAsHooksLogToTheRunLogger(t *testing.T) {
 		t.Fatalf("NewWebhooks: %v", err)
 	}
 	var runBuf2 bytes.Buffer
-	agent2 := webhookAgent(t, &invoked, WithLogging(bufferLogger(&runBuf2)), WithHooks(Compose(w2, Hooks{})))
+	agent2 := webhookAgent(t, &invoked, WithLogging(bufferLogger(&runBuf2)), WithHooks(Compose(w2)))
 	runWebhookAgent(t, agent2)
 	closeWebhooks(t, w2)
 
