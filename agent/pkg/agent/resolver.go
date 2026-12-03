@@ -51,6 +51,30 @@ func (f *FixedResolver) ResolveAgent(_ context.Context, _ string) (*Agent, error
 	return f.agent, nil
 }
 
+// ChainResolvers answers with the first resolver that resolves the id: file
+// agents and catalog agents coexist, and the first hit wins. An id no
+// resolver knows is an error, never a guess.
+func ChainResolvers(resolvers ...AgentResolver) AgentResolver {
+	return chainResolver(resolvers)
+}
+
+type chainResolver []AgentResolver
+
+func (c chainResolver) ResolveAgent(ctx context.Context, agentID string) (*Agent, error) {
+	var errs []error
+	for _, r := range c {
+		if r == nil {
+			continue
+		}
+		ag, err := r.ResolveAgent(ctx, agentID)
+		if err == nil {
+			return ag, nil
+		}
+		errs = append(errs, err)
+	}
+	return nil, fmt.Errorf("no resolver resolved agent %q: %w", agentID, errors.Join(errs...))
+}
+
 // FixedCompactionResolver answers every id with the same compaction plan. It
 // is the resolver a process with one compaction already equipped has, and the
 // one tests run under.
@@ -311,32 +335,38 @@ func (f *FileResolver) ResolveCompaction(_ context.Context, _ string) (*Compacti
 
 // build turns what the file says into the agent that runs it.
 func (f *FileResolver) build(settings AgentSettings) (*Agent, error) {
+	return buildAgent(settings, f.toolSources, f.skillSources, f.taskSources, f.modelSources, f.options...)
+}
+
+// buildAgent turns a definition's settings into the agent that runs it, using
+// the sources the process holds. Shared by FileResolver and CatalogResolver.
+func buildAgent(settings AgentSettings, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, modelSources map[string]ModelFactory, options ...AgentOption) (*Agent, error) {
 	if settings.Model.Name == "" || settings.Model.Source == "" {
 		return nil, errors.New("the settings name no model to ask")
 	}
-	tools, err := SelectTools(settings.Tools, f.toolSources)
+	tools, err := SelectTools(settings.Tools, toolSources)
 	if err != nil {
 		return nil, err
 	}
-	options := f.options
+	opts := options
 	if len(settings.Skills) > 0 {
-		skills, err := SelectSkills(settings.Skills, f.skillSources)
+		skills, err := SelectSkills(settings.Skills, skillSources)
 		if err != nil {
 			return nil, err
 		}
-		options = append(slices.Clone(f.options), WithSkills(skills))
+		opts = append(slices.Clone(opts), WithSkills(skills))
 	}
 	if len(settings.Tasks) > 0 {
-		tasks, err := SelectTasks(settings.Tasks, f.taskSources)
+		tasks, err := SelectTasks(settings.Tasks, taskSources)
 		if err != nil {
 			return nil, err
 		}
-		options = append(slices.Clone(options), WithTasks(tasks))
+		opts = append(slices.Clone(opts), WithTasks(tasks))
 	}
 	if len(settings.Interrupts) > 0 {
-		options = append(slices.Clone(options), WithInterrupts(settings.Interrupts))
+		opts = append(slices.Clone(opts), WithInterrupts(settings.Interrupts))
 	}
-	factory, ok := f.modelSources[settings.Model.Source]
+	factory, ok := modelSources[settings.Model.Source]
 	if !ok {
 		return nil, fmt.Errorf("no model source %s is held by this process", settings.Model.Source)
 	}
@@ -371,7 +401,7 @@ func (f *FileResolver) build(settings AgentSettings) (*Agent, error) {
 
 	// The compactor the method names is not built here: the agent only checks
 	// budgets and writes records, and ResolveCompaction equips the worker.
-	return NewAgent(config, tools, llm, options...)
+	return NewAgent(config, tools, llm, opts...)
 }
 
 // contextWindowFor resolves the context window of a model: the settings'
