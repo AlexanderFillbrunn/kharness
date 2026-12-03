@@ -1,5 +1,7 @@
--- The API's own records: agent definitions and sessions. The event log itself
--- is kharness_events, owned by postgresinfra.
+-- The catalog: agent definitions and sessions. The event log (schema.sql)
+-- stays FK-free towards this; the sessions->agents FK is added separately by
+-- MigrateCatalog/MigrateSessionCatalog, guarded on pg_constraint, so a
+-- sessions-only deployment on a database without the agents table works.
 CREATE TABLE IF NOT EXISTS kharness_agents (
     name          TEXT PRIMARY KEY,
     description   TEXT NOT NULL DEFAULT '',
@@ -12,7 +14,7 @@ CREATE TABLE IF NOT EXISTS kharness_agents (
 
 CREATE TABLE IF NOT EXISTS kharness_api_sessions (
     id        TEXT PRIMARY KEY,
-    agent     TEXT NOT NULL REFERENCES kharness_agents(name),
+    agent     TEXT NOT NULL,
     actor     JSONB NOT NULL,
     modes     JSONB,
     data      JSONB,

@@ -28,30 +28,49 @@ type Store struct {
 	db *sql.DB
 }
 
-// New opens the database at dsn and applies the schema.
-func New(ctx context.Context, dsn string) (*Store, error) {
+// Open opens the database at dsn with the pool settings the log wants. The
+// caller owns the *sql.DB: it passes it to NewFromDB, to the catalog, and
+// closes it.
+func Open(dsn string) (*sql.DB, error) {
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(10)
+	return db, nil
+}
+
+// New opens the database at dsn and applies the schema. Sugar for Open +
+// NewFromDB.
+func New(ctx context.Context, dsn string) (*Store, error) {
+	db, err := Open(dsn)
+	if err != nil {
+		return nil, err
+	}
+	store, err := NewFromDB(ctx, db)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return store, nil
+}
+
+// NewFromDB applies the schema on an open database and returns the store. The
+// caller keeps ownership of db (and closes it).
+func NewFromDB(ctx context.Context, db *sql.DB) (*Store, error) {
 	schema, err := schemaSQL.ReadFile("schema.sql")
 	if err != nil {
 		return nil, err
 	}
 	if _, err := db.ExecContext(ctx, string(schema)); err != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
 	return &Store{db: db}, nil
 }
 
-// Close releases the database.
+// Close releases the database of a store built with New. A store built with
+// NewFromDB does not own its database; the caller closes it.
 func (s *Store) Close() error { return s.db.Close() }
-
-// DB returns the underlying database, for the API's own tables (agents,
-// sessions) in the same database.
-func (s *Store) DB() *sql.DB { return s.db }
 
 // Persist appends the events in one transaction: the session row is locked,
 // its seq counter advanced by len(evs), and every event inserted with its
