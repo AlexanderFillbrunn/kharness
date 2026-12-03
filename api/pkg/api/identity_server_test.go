@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -58,15 +59,26 @@ func TestCreateSessionTakesActorFromHeaders(t *testing.T) {
 func TestCustomIdentityExtractor(t *testing.T) {
 	srv, _, _, _, _ := newTestServer(t)
 	srv.Identity = cookieIdentity{}
-	if rec := do(t, srv, "POST", "/api/v1/agents", apiproto.AgentRequest{Name: "helper"}); rec.Code != http.StatusCreated {
+	doCookie := func(method, path string, body any) *httptest.ResponseRecorder {
+		var rdr io.Reader
+		if body != nil {
+			raw, _ := json.Marshal(body)
+			rdr = strings.NewReader(string(raw))
+		}
+		req := httptest.NewRequest(method, path, rdr)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		req.AddCookie(&http.Cookie{Name: "session", Value: "carol"})
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := doCookie("POST", "/api/v1/agents", apiproto.AgentRequest{Name: "helper"}); rec.Code != http.StatusCreated {
 		t.Fatalf("create agent: %d %s", rec.Code, rec.Body)
 	}
 	// No identity headers set by do(): the cookie extractor must not see them.
-	req := httptest.NewRequest("POST", "/api/v1/sessions", strings.NewReader(`{"agent":"helper"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: "session", Value: "carol"})
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, req)
+	rec := doCookie("POST", "/api/v1/sessions", apiproto.CreateSessionRequest{Agent: "helper"})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create session with cookie identity: %d %s", rec.Code, rec.Body)
 	}

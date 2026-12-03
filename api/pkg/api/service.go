@@ -3,9 +3,10 @@ package api
 import (
 	"context"
 	"errors"
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	"fmt"
 	"log/slog"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -39,9 +40,11 @@ func fold(ctx context.Context, src common.EventSource, sessionID string) (*histo
 	return common.FoldEvents(snap, evs)
 }
 
-// openSession validates the agent and records a new session with a minted ID.
-// Nil modes opens the session with the default projection modes.
-func openSession(ctx context.Context, agents catalog.AgentStore, sessions catalog.SessionStore, agent string, actor users.Actor, modes *history.Modes) (*catalog.Session, error) {
+// openSession validates the agent and records a new session with a minted ID,
+// gated by Authorize(session.create) and the Before/AfterSessionCreate hooks.
+// A denial or hook error writes nothing. Nil modes opens the session with the
+// default projection modes.
+func openSession(ctx context.Context, agents catalog.AgentStore, sessions catalog.SessionStore, hooks catalog.Hooks, agent string, actor users.Actor, modes *history.Modes) (*catalog.Session, error) {
 	if _, err := agents.GetAgent(ctx, agent); err != nil {
 		return nil, err
 	}
@@ -50,8 +53,26 @@ func openSession(ctx context.Context, agents catalog.AgentStore, sessions catalo
 		m = *modes
 	}
 	sess := catalog.Session{ID: common.NewEventID(), Agent: agent, Actor: actor, Modes: m}
+	if hooks.Authorize != nil {
+		d, err := hooks.Authorize(ctx, catalog.AuthorizeRequest{Actor: actor, Op: catalog.OpSessionCreate, Target: &sess})
+		if err != nil {
+			return nil, err
+		}
+		if !d.Allow {
+			return nil, fmt.Errorf("%w: %s", catalog.ErrForbidden, d.Reason)
+		}
+	}
+	if hooks.BeforeSessionCreate != nil {
+		ch, err := hooks.BeforeSessionCreate(ctx, &sess)
+		if err := beforeChange(&sess, actor, ch, err); err != nil {
+			return nil, err
+		}
+	}
 	if err := sessions.CreateSession(ctx, sess); err != nil {
 		return nil, err
+	}
+	if hooks.AfterSessionCreate != nil {
+		hooks.AfterSessionCreate(ctx, &sess)
 	}
 	return &sess, nil
 }

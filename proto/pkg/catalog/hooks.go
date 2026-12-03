@@ -42,12 +42,14 @@ type AuthorizeDecision struct {
 }
 
 // Change is what a Before* hook returns: Block refuses the operation (with a
-// Reason), Data is merged into the record's Data before the store write. The
-// zero value allows and changes nothing.
+// Reason), and Set, when non-nil, replaces the record wholesale — a hook
+// (local or webhook) may return a mutated object that is used instead. The
+// zero value allows and changes nothing. A session's Actor is never taken
+// from Set: it is always restored from the original record.
 type Change struct {
 	Block  bool
 	Reason string
-	Data   map[string]any
+	Set    any `json:"set,omitempty"` // *Session or *AgentDef, as the hook's target
 }
 
 // Validate checks a Change: a block must carry a reason.
