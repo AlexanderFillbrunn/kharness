@@ -148,7 +148,9 @@ func (r *rowScanner) text(name string) string {
 // ScanSession maps one row onto a Session. cols carries each column's name and
 // declared database type (see ColumnsFromTypes); scan is rows.Scan. Dispatch is
 // by column NAME, so SELECT * order is irrelevant. Known columns fill the
-// fields (user_id/tenant_id are aliases for Actor), the configured overflow
+// fields. The actor comes from an actor jsonb column, or from the user_id
+// alias (required then) plus tenant_id (optional — an app without tenants
+// omits the column and the tenant is empty), the configured overflow
 // column and every other unknown column land in Data. A missing required
 // column (id, agent, and the actor as actor or user_id) is a hard error.
 func ScanSession(cols []Column, scan func(...any) error, opts ...ScanOption) (Session, error) {

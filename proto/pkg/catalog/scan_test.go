@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
 // col builds a declared column.
@@ -88,6 +89,18 @@ func TestScanSessionCorruptJSONBIsAnError(t *testing.T) {
 	_, err := catalog.ScanSession(cols, fakeScan("s1", "a", "alice", []byte(`{not json`)))
 	if err == nil || !strings.Contains(err.Error(), "meta") {
 		t.Errorf("err = %v, want a corrupt-jsonb error naming the column", err)
+	}
+}
+
+func TestScanSessionUserIDWithoutTenantID(t *testing.T) {
+	// No tenants in this app: the tenant_id column is simply absent.
+	cols := []catalog.Column{col("id", "TEXT"), col("agent", "TEXT"), col("user_id", "TEXT")}
+	s, err := catalog.ScanSession(cols, fakeScan("s1", "a", "alice"))
+	if err != nil {
+		t.Fatalf("ScanSession: %v", err)
+	}
+	if s.Actor != (users.Actor{UserID: "alice"}) {
+		t.Errorf("actor = %+v, want alice with empty tenant", s.Actor)
 	}
 }
 
