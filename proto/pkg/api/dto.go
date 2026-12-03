@@ -54,6 +54,13 @@ type SessionDTO struct {
 	OpenedAt time.Time      `json:"opened_at"`
 }
 
+// UpdateSessionRequest changes a session's mutable fields: modes and the
+// Data overflow map. Agent and actor are not changeable here.
+type UpdateSessionRequest struct {
+	Modes *history.Modes `json:"modes,omitempty"`
+	Data  map[string]any `json:"data,omitempty"`
+}
+
 // SendMessageRequest posts one user message. Every user message opens a new
 // arc; the arc ID is minted by the server and returned in the response, never
 // chosen by the client.

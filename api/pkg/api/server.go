@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -116,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/sessions", s.createSession)
 	mux.HandleFunc("GET /api/v1/sessions", s.listSessions)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}", s.getSession)
+	mux.HandleFunc("PATCH /api/v1/sessions/{sid}", s.updateSession)
 	mux.HandleFunc("DELETE /api/v1/sessions/{sid}", s.deleteSession)
 
 	mux.HandleFunc("POST /api/v1/sessions/{sid}/messages", s.postMessage)
@@ -173,4 +175,43 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 
 func decodeJSON(r *http.Request, v any) error {
 	return json.NewDecoder(r.Body).Decode(v)
+}
+
+// authorize consults the server's Hooks.Authorize for the op. A nil hook
+// allows (documented on catalog.Hooks); a denial maps to catalog.ErrForbidden
+// with the hook's reason, and a hook error fails closed as an error — in both
+// cases the caller must not proceed, and nothing is written.
+func (s *Server) authorize(ctx context.Context, actor users.Actor, op catalog.Op, target any) error {
+	if s.Hooks.Authorize == nil {
+		return nil
+	}
+	d, err := s.Hooks.Authorize(ctx, catalog.AuthorizeRequest{Actor: actor, Op: op, Target: target})
+	if err != nil {
+		return err
+	}
+	if !d.Allow {
+		return fmt.Errorf("%w: %s", catalog.ErrForbidden, d.Reason)
+	}
+	return nil
+}
+
+// beforeChange runs a Before* hook: a block is ErrForbidden with the reason,
+// a hook error fails closed, and Data is merged into the record (a double-set
+// key is an error).
+func beforeChange(ch catalog.Change, err error, data *map[string]any) error {
+	if err != nil {
+		return err
+	}
+	if err := ch.Validate(); err != nil {
+		return err
+	}
+	if ch.Block {
+		return fmt.Errorf("%w: %s", catalog.ErrForbidden, ch.Reason)
+	}
+	merged, err := catalog.MergeData(*data, ch.Data)
+	if err != nil {
+		return err
+	}
+	*data = merged
+	return nil
 }

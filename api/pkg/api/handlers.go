@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,6 +16,16 @@ import (
 
 func sessionDTO(s catalog.Session) apiproto.SessionDTO {
 	return apiproto.SessionDTO{ID: s.ID, Agent: s.Agent, Actor: s.Actor, Modes: s.Modes, Data: s.Data, OpenedAt: s.OpenedAt}
+}
+
+// writeHookErr maps a hook failure: a denial is 403, anything else 500. Both
+// mean the operation did not happen and nothing was written.
+func writeHookErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, catalog.ErrForbidden) {
+		writeErr(w, http.StatusForbidden, err.Error())
+		return
+	}
+	writeErr(w, http.StatusInternalServerError, err.Error())
 }
 
 func (s *Server) sessionOr404(w http.ResponseWriter, r *http.Request, sid string) *catalog.Session {
@@ -45,16 +56,42 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "a JSON body with a name is required")
 		return
 	}
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpAgentManage, req.Name); err != nil {
+		writeHookErr(w, err)
+		return
+	}
 	def := catalog.AgentDef{Name: req.Name, Description: req.Description, SystemPrompt: req.SystemPrompt, Config: req.Config, Data: req.Data}
+	if s.Hooks.BeforeAgentCreate != nil {
+		ch, err := s.Hooks.BeforeAgentCreate(r.Context(), &def)
+		if err := beforeChange(ch, err, &def.Data); err != nil {
+			writeHookErr(w, err)
+			return
+		}
+	}
 	if err := s.Agents.CreateAgent(r.Context(), def); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if s.Hooks.AfterAgentCreate != nil {
+		s.Hooks.AfterAgentCreate(r.Context(), &def)
 	}
 	created, _ := s.Agents.GetAgent(r.Context(), req.Name)
 	writeJSON(w, http.StatusCreated, agentDTO(*created))
 }
 
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpAgentRead, ""); err != nil {
+		writeHookErr(w, err)
+		return
+	}
 	agents, err := s.Agents.ListAgents(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -68,6 +105,14 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpAgentRead, r.PathValue("agent")); err != nil {
+		writeHookErr(w, err)
+		return
+	}
 	a, err := s.Agents.GetAgent(r.Context(), r.PathValue("agent"))
 	if errors.Is(err, catalog.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "no such agent")
@@ -87,7 +132,22 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Name = r.PathValue("agent")
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpAgentManage, req.Name); err != nil {
+		writeHookErr(w, err)
+		return
+	}
 	def := catalog.AgentDef{Name: req.Name, Description: req.Description, SystemPrompt: req.SystemPrompt, Config: req.Config, Data: req.Data}
+	if s.Hooks.BeforeAgentUpdate != nil {
+		ch, err := s.Hooks.BeforeAgentUpdate(r.Context(), &def)
+		if err := beforeChange(ch, err, &def.Data); err != nil {
+			writeHookErr(w, err)
+			return
+		}
+	}
 	if err := s.Agents.UpdateAgent(r.Context(), def); err != nil {
 		if errors.Is(err, catalog.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "no such agent")
@@ -96,11 +156,37 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if s.Hooks.AfterAgentUpdate != nil {
+		s.Hooks.AfterAgentUpdate(r.Context(), &def)
+	}
 	updated, _ := s.Agents.GetAgent(r.Context(), req.Name)
 	writeJSON(w, http.StatusOK, agentDTO(*updated))
 }
 
 func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpAgentManage, r.PathValue("agent")); err != nil {
+		writeHookErr(w, err)
+		return
+	}
+	if s.Hooks.BeforeAgentDelete != nil {
+		ch, err := s.Hooks.BeforeAgentDelete(r.Context(), r.PathValue("agent"))
+		if err != nil {
+			writeHookErr(w, err)
+			return
+		}
+		if err := ch.Validate(); err != nil {
+			writeHookErr(w, err)
+			return
+		}
+		if ch.Block {
+			writeHookErr(w, fmt.Errorf("%w: %s", catalog.ErrForbidden, ch.Reason))
+			return
+		}
+	}
 	if err := s.Agents.DeleteAgent(r.Context(), r.PathValue("agent")); err != nil {
 		if errors.Is(err, catalog.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "no such agent")
@@ -109,6 +195,9 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if s.Hooks.AfterAgentDelete != nil {
+		s.Hooks.AfterAgentDelete(r.Context(), r.PathValue("agent"))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": r.PathValue("agent")})
 }
 
@@ -116,6 +205,14 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 // servers and A2A cards into live tools happens in the worker; the API returns
 // the declared config.
 func (s *Server) agentSurface(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpAgentRead, r.PathValue("agent")); err != nil {
+		writeHookErr(w, err)
+		return
+	}
 	a, err := s.Agents.GetAgent(r.Context(), r.PathValue("agent"))
 	if errors.Is(err, catalog.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "no such agent")
@@ -140,19 +237,23 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sess, err := openSession(r.Context(), s.Agents, s.Sessions, req.Agent, actor, req.Modes)
+	sess, err := openSession(r.Context(), s.Agents, s.Sessions, s.Hooks, req.Agent, actor, req.Modes)
 	if errors.Is(err, catalog.ErrNotFound) {
 		writeErr(w, http.StatusBadRequest, "no such agent "+req.Agent)
 		return
 	}
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		writeHookErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, sessionDTO(*sess))
 }
 
 func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
 	sessions, err := s.Sessions.ListSessions(r.Context(), r.URL.Query().Get("agent"))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -160,6 +261,10 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]apiproto.SessionDTO, 0, len(sessions))
 	for _, sess := range sessions {
+		sess := sess
+		if err := s.authorize(r.Context(), actor, catalog.OpSessionRead, &sess); err != nil {
+			continue // denied reads are omitted, not an error
+		}
 		out = append(out, sessionDTO(sess))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": out})
@@ -170,11 +275,57 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 	if sess == nil {
 		return
 	}
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpSessionRead, sess); err != nil {
+		writeHookErr(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, sessionDTO(*sess))
 }
 
-func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
-	if err := s.Sessions.DeleteSession(r.Context(), r.PathValue("sid")); err != nil {
+// updateSession applies a PATCH: modes and data, gated by OpSessionUpdate and
+// the Before/AfterSessionUpdate hooks.
+func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
+	sess := s.sessionOr404(w, r, r.PathValue("sid"))
+	if sess == nil {
+		return
+	}
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpSessionUpdate, sess); err != nil {
+		writeHookErr(w, err)
+		return
+	}
+	var req apiproto.UpdateSessionRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "a JSON body is required")
+		return
+	}
+	upd := *sess
+	if req.Modes != nil {
+		upd.Modes = *req.Modes
+	}
+	if req.Data != nil {
+		merged, err := catalog.MergeData(upd.Data, req.Data)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		upd.Data = merged
+	}
+	if s.Hooks.BeforeSessionUpdate != nil {
+		ch, err := s.Hooks.BeforeSessionUpdate(r.Context(), &upd)
+		if err := beforeChange(ch, err, &upd.Data); err != nil {
+			writeHookErr(w, err)
+			return
+		}
+	}
+	if err := s.Sessions.UpdateSession(r.Context(), upd); err != nil {
 		if errors.Is(err, catalog.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "no such session")
 			return
@@ -182,7 +333,41 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": r.PathValue("sid")})
+	if s.Hooks.AfterSessionUpdate != nil {
+		s.Hooks.AfterSessionUpdate(r.Context(), &upd)
+	}
+	updated, _ := s.Sessions.GetSession(r.Context(), upd.ID)
+	writeJSON(w, http.StatusOK, sessionDTO(*updated))
+}
+
+func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
+	sess := s.sessionOr404(w, r, r.PathValue("sid"))
+	if sess == nil {
+		return
+	}
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpSessionDelete, sess); err != nil {
+		writeHookErr(w, err)
+		return
+	}
+	if s.Hooks.BeforeSessionDelete != nil {
+		ch, err := s.Hooks.BeforeSessionDelete(r.Context(), sess)
+		if err := beforeChange(ch, err, &sess.Data); err != nil {
+			writeHookErr(w, err)
+			return
+		}
+	}
+	if err := s.Sessions.DeleteSession(r.Context(), sess.ID); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if s.Hooks.AfterSessionDelete != nil {
+		s.Hooks.AfterSessionDelete(r.Context(), sess.ID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": sess.ID})
 }
 
 // --- messages ---
@@ -195,10 +380,25 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	if sess == nil {
 		return
 	}
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpSessionMessage, sess); err != nil {
+		writeHookErr(w, err)
+		return
+	}
 	var req apiproto.SendMessageRequest
 	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.Content) == "" {
 		writeErr(w, http.StatusBadRequest, "a JSON body with content is required")
 		return
+	}
+	if s.Hooks.BeforeMessage != nil {
+		ch, err := s.Hooks.BeforeMessage(r.Context(), sess, req.Content)
+		if err := beforeChange(ch, err, &sess.Data); err != nil {
+			writeHookErr(w, err)
+			return
+		}
 	}
 	arc, stored, err := postMessage(r.Context(), s.Persistor, s.Enqueuer, sess, req.Content, s.logger())
 	if err != nil {
@@ -343,6 +543,14 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 func (s *Server) cancelArc(w http.ResponseWriter, r *http.Request) {
 	sess := s.sessionOr404(w, r, r.PathValue("sid"))
 	if sess == nil {
+		return
+	}
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpSessionCancel, sess); err != nil {
+		writeHookErr(w, err)
 		return
 	}
 	var req apiproto.CancelRequest
