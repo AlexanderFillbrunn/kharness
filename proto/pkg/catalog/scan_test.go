@@ -115,6 +115,14 @@ func TestScanSessionActorJSONB(t *testing.T) {
 	}
 }
 
+func TestScanSessionActorAndUserIDAreAmbiguous(t *testing.T) {
+	cols := []catalog.Column{col("id", "TEXT"), col("agent", "TEXT"), col("actor", "JSONB"), col("user_id", "TEXT")}
+	_, err := catalog.ScanSession(cols, fakeScan("s1", "a", []byte(`{"user_id":"bob"}`), "alice"))
+	if err == nil || !strings.Contains(err.Error(), "both") {
+		t.Errorf("err = %v, want an ambiguity error", err)
+	}
+}
+
 func TestScanSessionMissingRequiredColumn(t *testing.T) {
 	_, err := catalog.ScanSession([]catalog.Column{col("id", "TEXT"), col("agent", "TEXT")}, fakeScan("s1", "a"))
 	if err == nil || !strings.Contains(err.Error(), "actor") {
