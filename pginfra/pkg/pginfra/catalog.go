@@ -152,10 +152,11 @@ func (c *AgentStore) ListAgents(ctx context.Context) ([]catalog.AgentDef, error)
 	var out []catalog.AgentDef
 	for rows.Next() {
 		var a catalog.AgentDef
-		var data []byte
-		if err := rows.Scan(&a.Name, &a.Description, &a.SystemPrompt, &a.Config, &data, &a.CreatedAt, &a.UpdatedAt); err != nil {
+		var config, data []byte
+		if err := rows.Scan(&a.Name, &a.Description, &a.SystemPrompt, &config, &data, &a.CreatedAt, &a.UpdatedAt); err != nil {
 			return nil, err
 		}
+		a.Config = json.RawMessage(config)
 		if err := scanData(data, &a.Data); err != nil {
 			return nil, err
 		}
@@ -166,13 +167,14 @@ func (c *AgentStore) ListAgents(ctx context.Context) ([]catalog.AgentDef, error)
 
 func (c *AgentStore) GetAgent(ctx context.Context, name string) (*catalog.AgentDef, error) {
 	var a catalog.AgentDef
-	var data []byte
+	var config, data []byte
 	err := c.db.QueryRowContext(ctx,
 		`SELECT name, description, system_prompt, config, data, created_at, updated_at FROM kharness_agents WHERE name = $1`, name).
-		Scan(&a.Name, &a.Description, &a.SystemPrompt, &a.Config, &data, &a.CreatedAt, &a.UpdatedAt)
+		Scan(&a.Name, &a.Description, &a.SystemPrompt, &config, &data, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, catalog.ErrNotFound
 	}
+	a.Config = json.RawMessage(config)
 	if err != nil {
 		return nil, err
 	}
