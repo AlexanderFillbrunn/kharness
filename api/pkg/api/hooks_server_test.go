@@ -56,7 +56,9 @@ func TestDenySessionCreateWritesNothing(t *testing.T) {
 func TestBeforeSessionCreateDataLandsInRow(t *testing.T) {
 	srv, _ := hooksServer(t, catalog.Hooks{
 		BeforeSessionCreate: func(_ context.Context, s *catalog.Session) (catalog.Change, error) {
-			return catalog.Change{Data: map[string]any{"plan": "pro", "approved_by": "hooks"}}, nil
+			mutated := *s
+			mutated.Data = map[string]any{"plan": "pro", "approved_by": "hooks"}
+			return catalog.Change{Set: &mutated}, nil
 		},
 	})
 	if rec := do(t, srv, "POST", "/api/v1/agents", apiproto.AgentRequest{Name: "helper"}); rec.Code != http.StatusCreated {
@@ -145,7 +147,9 @@ func TestOwnerAuthorizeDeniesOtherUsersSession(t *testing.T) {
 func TestUpdateSessionEndpoint(t *testing.T) {
 	srv, _ := hooksServer(t, catalog.Hooks{
 		BeforeSessionUpdate: func(_ context.Context, s *catalog.Session) (catalog.Change, error) {
-			return catalog.Change{Data: map[string]any{"touched_by": "hook"}}, nil
+			mutated := *s
+			mutated.Data = map[string]any{"touched_by": "hook"}
+			return catalog.Change{Set: &mutated}, nil
 		},
 	})
 	_, sid := createAgentAndSession(t, srv)

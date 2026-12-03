@@ -58,7 +58,7 @@ func TestWebhookBeforeSessionCreateSyncAndLocalWins(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = append(got, r.Header.Get("X-Webhook-Event"))
 		w.WriteHeader(200)
-		_ = json.NewEncoder(w).Encode(catalog.Change{Data: map[string]any{"plan": "pro"}})
+		_ = json.NewEncoder(w).Encode(catalog.Change{Set: map[string]any{"data": map[string]any{"plan": "pro"}}})
 	}))
 	defer srv.Close()
 
@@ -76,8 +76,8 @@ func TestWebhookBeforeSessionCreateSyncAndLocalWins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeforeSessionCreate: %v", err)
 	}
-	if ch.Data["plan"] != "pro" {
-		t.Errorf("change = %+v, want the webhook's Data", ch)
+	if ch.Set == nil {
+		t.Errorf("change = %+v, want the webhook's Set", ch)
 	}
 
 	// No stacking: Hooks() is purely webhook-backed; a local hook that also

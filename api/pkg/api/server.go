@@ -197,9 +197,8 @@ func (s *Server) authorize(ctx context.Context, actor users.Actor, op catalog.Op
 
 // beforeChange applies a Before* hook result to the record (a *catalog.Session
 // or *catalog.AgentDef): a block is ErrForbidden with the reason, a hook error
-// fails closed, Set replaces the record's fields (a session's Actor is always
-// restored from origActor — the actor is not hook-mutable), and Data is merged
-// (a double-set key is an error).
+// fails closed, and Set replaces the record's fields (a session's Actor is
+// always restored from origActor — the actor is not hook-mutable).
 func beforeChange(record any, origActor users.Actor, ch catalog.Change, err error) error {
 	if err != nil {
 		return err
@@ -222,17 +221,5 @@ func beforeChange(record any, origActor users.Actor, ch catalog.Change, err erro
 			sess.Actor = origActor
 		}
 	}
-	var data *map[string]any
-	switch r := record.(type) {
-	case *catalog.Session:
-		data = &r.Data
-	case *catalog.AgentDef:
-		data = &r.Data
-	}
-	merged, err := catalog.MergeData(*data, ch.Data)
-	if err != nil {
-		return err
-	}
-	*data = merged
 	return nil
 }
