@@ -24,7 +24,7 @@ const (
 	AsyncTaskEventEventType          EventType = "ASYNC_TASK_EVENT"
 	AsyncTaskInputRequestedEventType EventType = "ASYNC_TASK_INPUT_REQUESTED"
 	AsyncTaskInputProvidedEventType  EventType = "ASYNC_TASK_INPUT_PROVIDED"
-	AsyncTaskLaunchResultEventType           EventType = "ASYNC_TASK_LAUNCH_RESULT"
+	AsyncTaskLaunchResultEventType   EventType = "ASYNC_TASK_LAUNCH_RESULT"
 	ErrorEventType                   EventType = "ERROR"
 	GuardrailBlockedEventType        EventType = "GUARDRAIL_BLOCKED"
 	CancelEventType                  EventType = "CANCEL"
@@ -45,22 +45,22 @@ const (
 )
 
 type EventPayload interface {
-    EventType() EventType
-    eventPayload()
+	EventType() EventType
+	eventPayload()
 }
 
 // Event represents an event in the chat history. Payload holds the
 // concrete, typed payload for ev.Typ (e.g. UserMessagePayload)
 type Event struct {
-	SessionID     string      	`json:"session_id"`
-	AgentID       string      	`json:"agent_id"`
-	ID            string      	`json:"id"`
-	Seq           int         	`json:"seq"`
-	Timestamp     time.Time   	`json:"timestamp"`
-	Typ           EventType   	`json:"type"`
-	CorrelationID *string     	`json:"correlation_id"`
-	Actor         users.Actor 	`json:"actor"`
-	Payload       EventPayload	`json:"payload"`
+	SessionID     string       `json:"session_id"`
+	AgentID       string       `json:"agent_id"`
+	ID            string       `json:"id"`
+	Seq           int          `json:"seq"`
+	Timestamp     time.Time    `json:"timestamp"`
+	Typ           EventType    `json:"type"`
+	CorrelationID *string      `json:"correlation_id"`
+	Actor         users.Actor  `json:"actor"`
+	Payload       EventPayload `json:"payload"`
 }
 
 // eventJSON mirrors Event but types Payload as json.RawMessage so decoding

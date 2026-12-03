@@ -27,8 +27,10 @@ Every component tags its lines with a `component` attribute, and per run or
 per item with `arc`, `session`, `task`, `entry` attributes, so one handler
 serves the whole process and can be filtered by attribute.
 
-`proto` logs nothing: it is the wire contract, and everything in it reports
-through return values. The callers log.
+`proto` logs nothing except `pkg/webhooks`: the webhook dispatcher reports
+delivery failures and drops (URL, status, attempt — never payload contents or
+headers) to its configured `Logger`, nil meaning `slog.Default()`. Everything
+else in proto reports through return values. The callers log.
 
 Configuration
 --------------------

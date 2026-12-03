@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
 )
 
 // coalesceRegistry declares one task kind with an AsMessage class coalesced in

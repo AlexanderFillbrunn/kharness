@@ -17,10 +17,14 @@
 //	KHARNESS_STORE  "mem" selects the in-memory store instead of Postgres
 //	KHARNESS_MIGRATE  "false" skips the catalog schema migration at startup
 //	                  (default true)
+//	KHARNESS_HOOKS    optional JSON map of catalog webhook event name to URL,
+//	                  e.g. {"authorize":"https://hooks.example.com/auth"} —
+//	                  the API is then customized purely by webhooks
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"os"
@@ -32,6 +36,7 @@ import (
 	"fillbrunn.ai/kube-agent/pginfra/pkg/pginfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/webhooks"
 	"fillbrunn.ai/kube-agent/redisinfra/pkg/redisinfra"
 )
 
@@ -44,6 +49,7 @@ type Config struct {
 	APIToken    string `env:"API_TOKEN"`
 	Store       string `env:"KHARNESS_STORE"`
 	Migrate     bool   `env:"KHARNESS_MIGRATE" default:"true"`
+	Hooks       string `env:"KHARNESS_HOOKS"`
 }
 
 func main() {
@@ -120,11 +126,31 @@ func main() {
 	// wakes on commit instead of polling the log.
 	persistor = common.PublishEvents(persistor, common.HintSink(hints))
 
+	var hooks catalog.Hooks
+	if cfg.Hooks != "" {
+		var urls map[string]string
+		if err := json.Unmarshal([]byte(cfg.Hooks), &urls); err != nil {
+			logger.Error("parse KHARNESS_HOOKS", "error", err)
+			os.Exit(1)
+		}
+		ev := map[webhooks.Event]string{}
+		for k, v := range urls {
+			ev[webhooks.Event(k)] = v
+		}
+		wh, err := catalog.NewWebhooks(ev, nil, false)
+		if err != nil {
+			logger.Error("catalog webhooks", "error", err)
+			os.Exit(1)
+		}
+		defer func() { _ = wh.Close(context.Background()) }()
+		hooks = wh.Hooks()
+	}
+
 	srv := &api.Server{
 		Persistor: persistor, Source: source, Enqueuer: enqueuer,
 		Cancels: cancels, Broker: broker, Hints: hints,
 		Agents: agents, Sessions: sessions,
-		Token: cfg.APIToken, Logger: logger,
+		Token: cfg.APIToken, Hooks: hooks, Logger: logger,
 	}
 	logger.Info("api listening", "addr", cfg.Addr)
 	if err := http.ListenAndServe(cfg.Addr, srv.Handler()); err != nil {

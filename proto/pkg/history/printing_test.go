@@ -18,7 +18,7 @@ func TestPrintHistoryIncludesAllHistoryRecords(t *testing.T) {
 
 	history := &History{
 		LastSeq: 9,
-		Arcs:    []*Arc{{
+		Arcs: []*Arc{{
 			ID: "arc-1", Seq: 1, Timestamp: now, Content: "Hello\nthere", Actor: actor,
 			Responses: []*AssistantMessage{{
 				ID: "message-1", Seq: 2, CorrelationID: "arc-1", Timestamp: now,
