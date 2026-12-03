@@ -179,6 +179,27 @@ const (
 	TreatmentKeep
 )
 
+// MarshalText writes the treatment as its name, so modes go over the wire as
+// {"foreign_arc":"elide",...}.
+func (t Treatment) MarshalText() ([]byte, error) { return []byte(t.String()), nil }
+
+// UnmarshalText reads a treatment name; an unknown name is an error.
+func (t *Treatment) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case "elide":
+		*t = TreatmentElide
+	case "note":
+		*t = TreatmentNote
+	case "stand_in":
+		*t = TreatmentStandIn
+	case "keep":
+		*t = TreatmentKeep
+	default:
+		return fmt.Errorf("unknown treatment %q", text)
+	}
+	return nil
+}
+
 // String names the treatment as PROJECTION.md writes it.
 func (t Treatment) String() string {
 	switch t {
@@ -202,20 +223,20 @@ type Modes struct {
 	// log does not show as closed: still open, dead of a fatal error, or
 	// withdrawn before anything was attempted. An arc that closed normally is
 	// kept as ordinary conversation history.
-	ForeignArc Treatment // keep | note | elide
+	ForeignArc Treatment `json:"foreign_arc"` // keep | note | elide
 
 	// Pending governs tool calls with no result at the cutoff.
-	Pending Treatment // stand_in | note | elide
+	Pending Treatment `json:"pending"` // stand_in | note | elide
 
 	// ToolEvents governs progress notifications emitted by a running call.
-	ToolEvents Treatment // note | elide
+	ToolEvents Treatment `json:"tool_events"` // note | elide
 
 	// Error governs a non-fatal error the arc survived.
-	Error Treatment // note | elide
+	Error Treatment `json:"error"` // note | elide
 
 	// Interrupt governs an approval that was granted. A refusal is a fixed
 	// rule and ignores this.
-	Interrupt Treatment // note | elide
+	Interrupt Treatment `json:"interrupt"` // note | elide
 
 	// QuoteLimit is how much of a request a note may quote, in characters.
 	// A note names the request it is about so the model can tell which one is
@@ -223,7 +244,7 @@ type Modes struct {
 	//
 	// It is not a treatment: the modes above decide whether a record is
 	// disclosed, and this decides how much of one a note spells out.
-	QuoteLimit int
+	QuoteLimit int `json:"quote_limit"`
 }
 
 // DefaultQuoteLimit is how much of a request a note quotes unless a session

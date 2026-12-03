@@ -187,7 +187,7 @@ func TestBeforeHookSetReplacesRecordButKeepsActor(t *testing.T) {
 			// A mutated record comes back in Set — including a forged actor,
 			// which must not stick.
 			return catalog.Change{Set: map[string]any{
-				"id": s.ID, "agent": "helper", "modes": map[string]any{"ForeignArc": 1},
+				"id": s.ID, "agent": "helper", "modes": map[string]any{"foreign_arc": "note"},
 				"actor": map[string]any{"user_id": "mallory", "tenant_id": "evil"},
 			}}, nil
 		},
