@@ -64,20 +64,9 @@ func openSession(ctx context.Context, agents catalog.AgentStore, sessions catalo
 	}
 	if hooks.BeforeSessionCreate != nil {
 		ch, err := hooks.BeforeSessionCreate(ctx, &sess)
-		if err != nil {
+		if err := beforeChange(&sess, actor, ch, err); err != nil {
 			return nil, err
 		}
-		if err := ch.Validate(); err != nil {
-			return nil, err
-		}
-		if ch.Block {
-			return nil, fmt.Errorf("%w: %s", catalog.ErrForbidden, ch.Reason)
-		}
-		merged, err := catalog.MergeData(sess.Data, ch.Data)
-		if err != nil {
-			return nil, err
-		}
-		sess.Data = merged
 	}
 	if err := sessions.CreateSession(ctx, sess); err != nil {
 		return nil, err

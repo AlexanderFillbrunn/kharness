@@ -195,10 +195,12 @@ func (s *Server) authorize(ctx context.Context, actor users.Actor, op catalog.Op
 	return nil
 }
 
-// beforeChange runs a Before* hook: a block is ErrForbidden with the reason,
-// a hook error fails closed, and Data is merged into the record (a double-set
-// key is an error).
-func beforeChange(ch catalog.Change, err error, data *map[string]any) error {
+// beforeChange applies a Before* hook result to the record (a *catalog.Session
+// or *catalog.AgentDef): a block is ErrForbidden with the reason, a hook error
+// fails closed, Set replaces the record's fields (a session's Actor is always
+// restored from origActor — the actor is not hook-mutable), and Data is merged
+// (a double-set key is an error).
+func beforeChange(record any, origActor users.Actor, ch catalog.Change, err error) error {
 	if err != nil {
 		return err
 	}
@@ -207,6 +209,25 @@ func beforeChange(ch catalog.Change, err error, data *map[string]any) error {
 	}
 	if ch.Block {
 		return fmt.Errorf("%w: %s", catalog.ErrForbidden, ch.Reason)
+	}
+	if ch.Set != nil {
+		blob, merr := json.Marshal(ch.Set)
+		if merr != nil {
+			return merr
+		}
+		if uerr := json.Unmarshal(blob, record); uerr != nil {
+			return fmt.Errorf("catalog: hook Set does not decode into the record: %w", uerr)
+		}
+		if sess, ok := record.(*catalog.Session); ok {
+			sess.Actor = origActor
+		}
+	}
+	var data *map[string]any
+	switch r := record.(type) {
+	case *catalog.Session:
+		data = &r.Data
+	case *catalog.AgentDef:
+		data = &r.Data
 	}
 	merged, err := catalog.MergeData(*data, ch.Data)
 	if err != nil {

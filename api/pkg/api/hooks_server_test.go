@@ -13,6 +13,7 @@ import (
 	apiproto "fillbrunn.ai/kube-agent/proto/pkg/api"
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -178,4 +179,32 @@ func newRequest(t *testing.T, srv *Server, method, path string, body any, user, 
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	return rec
+}
+
+func TestBeforeHookSetReplacesRecordButKeepsActor(t *testing.T) {
+	srv, _ := hooksServer(t, catalog.Hooks{
+		BeforeSessionUpdate: func(_ context.Context, s *catalog.Session) (catalog.Change, error) {
+			// A mutated record comes back in Set — including a forged actor,
+			// which must not stick.
+			return catalog.Change{Set: map[string]any{
+				"id": s.ID, "agent": "helper", "modes": map[string]any{"ForeignArc": 1},
+				"actor": map[string]any{"user_id": "mallory", "tenant_id": "evil"},
+			}}, nil
+		},
+	})
+	_, sid := createAgentAndSession(t, srv)
+	rec := do(t, srv, "PATCH", "/api/v1/sessions/"+sid, apiproto.UpdateSessionRequest{Data: map[string]any{"x": "1"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH: %d %s", rec.Code, rec.Body)
+	}
+	var sess apiproto.SessionDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &sess); err != nil {
+		t.Fatal(err)
+	}
+	if sess.Actor != (users.Actor{UserID: "alice", TenantID: "acme"}) {
+		t.Errorf("actor = %+v, want the original — hooks must not change it", sess.Actor)
+	}
+	if sess.Modes.ForeignArc != history.TreatmentNote {
+		t.Errorf("modes = %+v, want the hook's mutated modes used", sess.Modes)
+	}
 }

@@ -12,6 +12,7 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
+	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
 func sessionDTO(s catalog.Session) apiproto.SessionDTO {
@@ -67,7 +68,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 	def := catalog.AgentDef{Name: req.Name, Description: req.Description, SystemPrompt: req.SystemPrompt, Config: req.Config, Data: req.Data}
 	if s.Hooks.BeforeAgentCreate != nil {
 		ch, err := s.Hooks.BeforeAgentCreate(r.Context(), &def)
-		if err := beforeChange(ch, err, &def.Data); err != nil {
+		if err := beforeChange(&def, users.Actor{}, ch, err); err != nil {
 			writeHookErr(w, err)
 			return
 		}
@@ -143,7 +144,7 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 	def := catalog.AgentDef{Name: req.Name, Description: req.Description, SystemPrompt: req.SystemPrompt, Config: req.Config, Data: req.Data}
 	if s.Hooks.BeforeAgentUpdate != nil {
 		ch, err := s.Hooks.BeforeAgentUpdate(r.Context(), &def)
-		if err := beforeChange(ch, err, &def.Data); err != nil {
+		if err := beforeChange(&def, users.Actor{}, ch, err); err != nil {
 			writeHookErr(w, err)
 			return
 		}
@@ -320,7 +321,7 @@ func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Hooks.BeforeSessionUpdate != nil {
 		ch, err := s.Hooks.BeforeSessionUpdate(r.Context(), &upd)
-		if err := beforeChange(ch, err, &upd.Data); err != nil {
+		if err := beforeChange(&upd, sess.Actor, ch, err); err != nil {
 			writeHookErr(w, err)
 			return
 		}
@@ -355,7 +356,7 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Hooks.BeforeSessionDelete != nil {
 		ch, err := s.Hooks.BeforeSessionDelete(r.Context(), sess)
-		if err := beforeChange(ch, err, &sess.Data); err != nil {
+		if err := beforeChange(sess, sess.Actor, ch, err); err != nil {
 			writeHookErr(w, err)
 			return
 		}
@@ -395,7 +396,7 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Hooks.BeforeMessage != nil {
 		ch, err := s.Hooks.BeforeMessage(r.Context(), sess, req.Content)
-		if err := beforeChange(ch, err, &sess.Data); err != nil {
+		if err := beforeChange(sess, sess.Actor, ch, err); err != nil {
 			writeHookErr(w, err)
 			return
 		}
