@@ -23,6 +23,7 @@ type CatalogResolver struct {
 	taskSources  map[string]TaskSource
 	modelSources map[string]ModelFactory
 	options      []AgentOption
+	cache        bool
 
 	mu         sync.Mutex
 	builtAt    map[string]time.Time
@@ -33,6 +34,7 @@ type CatalogResolver struct {
 // from the tool, skill, task and model sources the process holds.
 func NewCatalogResolver(agents catalog.AgentStore, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, modelSources map[string]ModelFactory, options ...AgentOption) *CatalogResolver {
 	return &CatalogResolver{
+		cache:        true,
 		agents:       agents,
 		toolSources:  toolSources,
 		skillSources: skillSources,
@@ -42,6 +44,15 @@ func NewCatalogResolver(agents catalog.AgentStore, toolSources map[string]ToolPr
 		builtAt:      map[string]time.Time{},
 		agentsByID:   map[string]*Agent{},
 	}
+}
+
+// WithoutAgentCache disables the built-agent cache and returns the resolver:
+// every ResolveAgent then reads the definition and rebuilds, so a changed
+// definition is picked up immediately at the cost of a build per arc. The
+// default caches per definition and rebuilds only when UpdatedAt moves.
+func (c *CatalogResolver) WithoutAgentCache() *CatalogResolver {
+	c.cache = false
+	return c
 }
 
 // ResolveAgent returns the agent the catalog holds under id, rebuilding it
@@ -54,8 +65,10 @@ func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*Ag
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if ag, ok := c.agentsByID[agentID]; ok && !def.UpdatedAt.After(c.builtAt[agentID]) {
-		return ag, nil
+	if c.cache {
+		if ag, ok := c.agentsByID[agentID]; ok && !def.UpdatedAt.After(c.builtAt[agentID]) {
+			return ag, nil
+		}
 	}
 	settings, err := settingsOf(def)
 	if err != nil {
