@@ -150,8 +150,9 @@ func (r *rowScanner) text(name string) string {
 // by column NAME, so SELECT * order is irrelevant. Known columns fill the
 // fields. The actor comes from an actor jsonb column, or from the user_id
 // alias (required then) plus tenant_id (optional — an app without tenants
-// omits the column and the tenant is empty); having both actor and user_id
-// is an error, not a precedence. The configured overflow
+// omits the column and the tenant is empty); when an actor column is present
+// too, user_id/tenant_id are not aliases and land in Data like any other
+// column. The configured overflow
 // column and every other unknown column land in Data. A missing required
 // column (id, agent, and the actor as actor or user_id) is a hard error.
 func ScanSession(cols []Column, scan func(...any) error, opts ...ScanOption) (Session, error) {
@@ -171,8 +172,8 @@ func ScanSession(cols []Column, scan func(...any) error, opts ...ScanOption) (Se
 	if s.Agent, err = requiredText(row, "agent"); err != nil {
 		return Session{}, err
 	}
-	if row.has("actor") && row.has("user_id") {
-		return Session{}, fmt.Errorf("catalog: session row has both %q and %q columns; name the actor one way, not both", "actor", "user_id")
+	known := map[string]bool{
+		"id": true, "agent": true, "actor": true, "modes": true, "opened_at": true,
 	}
 	switch {
 	case row.has("actor"):
@@ -186,6 +187,10 @@ func ScanSession(cols []Column, scan func(...any) error, opts ...ScanOption) (Se
 		}
 	case row.has("user_id"):
 		s.Actor = users.Actor{UserID: row.text("user_id"), TenantID: row.text("tenant_id")}
+		// Consumed as the alias; with an actor column present they fall
+		// through to Data like any other column instead.
+		known["user_id"] = true
+		known["tenant_id"] = true
 	default:
 		return Session{}, fmt.Errorf("catalog: session row has neither %q nor %q column", "actor", "user_id")
 	}
@@ -209,10 +214,6 @@ func ScanSession(cols []Column, scan func(...any) error, opts ...ScanOption) (Se
 		}
 	}
 	s.Data = map[string]any{}
-	known := map[string]bool{
-		"id": true, "agent": true, "actor": true, "user_id": true, "tenant_id": true,
-		"modes": true, "opened_at": true,
-	}
 	for _, c := range cols {
 		if known[c.Name] {
 			continue

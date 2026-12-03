@@ -115,11 +115,17 @@ func TestScanSessionActorJSONB(t *testing.T) {
 	}
 }
 
-func TestScanSessionActorAndUserIDAreAmbiguous(t *testing.T) {
+func TestScanSessionActorColumnWinsUserIDGoesToData(t *testing.T) {
 	cols := []catalog.Column{col("id", "TEXT"), col("agent", "TEXT"), col("actor", "JSONB"), col("user_id", "TEXT")}
-	_, err := catalog.ScanSession(cols, fakeScan("s1", "a", []byte(`{"user_id":"bob"}`), "alice"))
-	if err == nil || !strings.Contains(err.Error(), "both") {
-		t.Errorf("err = %v, want an ambiguity error", err)
+	s, err := catalog.ScanSession(cols, fakeScan("s1", "a", []byte(`{"user_id":"bob","tenant_id":"t"}`), "alice"))
+	if err != nil {
+		t.Fatalf("ScanSession: %v", err)
+	}
+	if s.Actor.UserID != "bob" {
+		t.Errorf("actor = %+v, want the actor column to win", s.Actor)
+	}
+	if s.Data["user_id"] != "alice" {
+		t.Errorf("user_id = %v, want it in Data as metadata", s.Data["user_id"])
 	}
 }
 
