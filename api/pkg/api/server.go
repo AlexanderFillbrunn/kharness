@@ -72,6 +72,11 @@ type Server struct {
 	// Nil means apiproto.HeaderIdentity with the default header names.
 	Identity apiproto.IdentityExtractor
 
+	// Hooks are the catalog lifecycle/authorization hooks. Nil means allow
+	// (documented on catalog.Hooks); hook errors fail closed and denials write
+	// nothing.
+	Hooks catalog.Hooks
+
 	Logger *slog.Logger
 }
 
