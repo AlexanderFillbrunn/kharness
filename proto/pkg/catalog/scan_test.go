@@ -1,6 +1,7 @@
 package catalog_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -8,6 +9,9 @@ import (
 
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 )
+
+// col builds a declared column.
+func col(name, dbType string) catalog.Column { return catalog.Column{Name: name, Type: dbType} }
 
 // fakeScan returns a scan func that assigns vals (in cols order), the way
 // rows.Scan does.
@@ -22,7 +26,10 @@ func fakeScan(vals ...any) func(...any) error {
 
 func TestScanSessionByColumnName(t *testing.T) {
 	// SELECT * order is irrelevant: dispatch is by name.
-	cols := []string{"plan", "id", "user_id", "tenant_id", "agent", "modes", "opened_at", "region"}
+	cols := []catalog.Column{
+		col("plan", "TEXT"), col("id", "TEXT"), col("user_id", "TEXT"), col("tenant_id", "TEXT"),
+		col("agent", "TEXT"), col("modes", "JSONB"), col("opened_at", "TIMESTAMPTZ"), col("region", "TEXT"),
+	}
 	opened := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	s, err := catalog.ScanSession(cols, fakeScan(
 		"pro", "s1", "alice", "acme", "helper", []byte(`{"elide_open_arcs":true}`), opened, "eu",
@@ -47,8 +54,45 @@ func TestScanSessionByColumnName(t *testing.T) {
 	}
 }
 
+func TestScanSessionNormalizesByDeclaredType(t *testing.T) {
+	cols := []catalog.Column{
+		col("id", "TEXT"), col("agent", "TEXT"), col("user_id", "TEXT"),
+		col("count", "TEXT"), // text that looks like JSON: must stay a string
+		col("blob", "BYTEA"), // binary: must stay []byte
+		col("tags", "JSONB"), // real jsonb array
+		col("meta", "JSONB"), // real jsonb object
+	}
+	s, err := catalog.ScanSession(cols, fakeScan(
+		"s1", "a", "alice",
+		[]byte("123"), []byte{0x00, 0xff}, []byte(`["x","y"]`), []byte(`{"tier":"gold"}`),
+	))
+	if err != nil {
+		t.Fatalf("ScanSession: %v", err)
+	}
+	if s.Data["count"] != "123" {
+		t.Errorf("TEXT column decoded as JSON: count = %#v", s.Data["count"])
+	}
+	if b, ok := s.Data["blob"].([]byte); !ok || !bytes.Equal(b, []byte{0x00, 0xff}) {
+		t.Errorf("BYTEA column = %#v, want raw bytes", s.Data["blob"])
+	}
+	if tags, ok := s.Data["tags"].([]any); !ok || len(tags) != 2 {
+		t.Errorf("JSONB array = %#v", s.Data["tags"])
+	}
+	if m, ok := s.Data["meta"].(map[string]any); !ok || m["tier"] != "gold" {
+		t.Errorf("JSONB object = %#v", s.Data["meta"])
+	}
+}
+
+func TestScanSessionCorruptJSONBIsAnError(t *testing.T) {
+	cols := []catalog.Column{col("id", "TEXT"), col("agent", "TEXT"), col("user_id", "TEXT"), col("meta", "JSONB")}
+	_, err := catalog.ScanSession(cols, fakeScan("s1", "a", "alice", []byte(`{not json`)))
+	if err == nil || !strings.Contains(err.Error(), "meta") {
+		t.Errorf("err = %v, want a corrupt-jsonb error naming the column", err)
+	}
+}
+
 func TestScanSessionActorJSONB(t *testing.T) {
-	cols := []string{"actor", "id", "agent"}
+	cols := []catalog.Column{col("actor", "JSONB"), col("id", "TEXT"), col("agent", "TEXT")}
 	s, err := catalog.ScanSession(cols, fakeScan([]byte(`{"user_id":"bob","tenant_id":"t"}`), "s9", "a"))
 	if err != nil {
 		t.Fatalf("ScanSession: %v", err)
@@ -59,18 +103,21 @@ func TestScanSessionActorJSONB(t *testing.T) {
 }
 
 func TestScanSessionMissingRequiredColumn(t *testing.T) {
-	_, err := catalog.ScanSession([]string{"id", "agent"}, fakeScan("s1", "a"))
+	_, err := catalog.ScanSession([]catalog.Column{col("id", "TEXT"), col("agent", "TEXT")}, fakeScan("s1", "a"))
 	if err == nil || !strings.Contains(err.Error(), "actor") {
 		t.Errorf("err = %v, want a missing-actor error", err)
 	}
-	_, err = catalog.ScanSession([]string{"agent", "actor"}, fakeScan("a", []byte(`{"user_id":"x"}`)))
+	_, err = catalog.ScanSession([]catalog.Column{col("agent", "TEXT"), col("actor", "JSONB")}, fakeScan("a", []byte(`{"user_id":"x"}`)))
 	if err == nil || !strings.Contains(err.Error(), `"id"`) {
 		t.Errorf("err = %v, want a missing-id error", err)
 	}
 }
 
 func TestScanSessionOverflowColumn(t *testing.T) {
-	cols := []string{"id", "agent", "user_id", "metadata", "plan"}
+	cols := []catalog.Column{
+		col("id", "TEXT"), col("agent", "TEXT"), col("user_id", "TEXT"),
+		col("metadata", "JSONB"), col("plan", "TEXT"),
+	}
 	s, err := catalog.ScanSession(cols, fakeScan(
 		"s1", "a", "alice",
 		[]byte(`{"tier":"gold","plan":"from-blob"}`),
@@ -92,7 +139,11 @@ func TestScanSessionOverflowColumn(t *testing.T) {
 }
 
 func TestScanAgent(t *testing.T) {
-	cols := []string{"name", "config", "tier", "created_at", "updated_at", "system_prompt", "description"}
+	cols := []catalog.Column{
+		col("name", "TEXT"), col("config", "JSONB"), col("tier", "TEXT"),
+		col("created_at", "TIMESTAMPTZ"), col("updated_at", "TIMESTAMPTZ"),
+		col("system_prompt", "TEXT"), col("description", "TEXT"),
+	}
 	now := time.Now()
 	a, err := catalog.ScanAgent(cols, fakeScan(
 		"helper", []byte(`{"model":"gpt-5"}`), "gold", now, now, "be helpful", "d",
@@ -109,14 +160,21 @@ func TestScanAgent(t *testing.T) {
 	if a.Data["tier"] != "gold" {
 		t.Errorf("Data = %v", a.Data)
 	}
-	if _, err := catalog.ScanAgent([]string{"description"}, fakeScan("d")); err == nil {
+	if _, err := catalog.ScanAgent([]catalog.Column{col("description", "TEXT")}, fakeScan("d")); err == nil {
 		t.Error("missing name was not an error")
 	}
 }
 
+func TestColumnsFromTypes(t *testing.T) {
+	cols := catalog.ColumnsFromTypes([]string{"id", "meta"}, []string{"text", "jsonb"})
+	if cols[0] != (catalog.Column{Name: "id", Type: "TEXT"}) || cols[1] != (catalog.Column{Name: "meta", Type: "JSONB"}) {
+		t.Errorf("cols = %+v", cols)
+	}
+}
+
 func TestSplitData(t *testing.T) {
-	has := func(col string) bool {
-		return map[string]bool{"id": true, "agent": true, "plan": true, "metadata": true}[col]
+	has := func(c string) bool {
+		return map[string]bool{"id": true, "agent": true, "plan": true, "metadata": true}[c]
 	}
 	cols, vals, err := catalog.SplitData(map[string]any{"plan": "pro", "tier": "gold"}, has, "metadata")
 	if err != nil {

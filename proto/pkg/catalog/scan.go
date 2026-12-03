@@ -3,10 +3,33 @@ package catalog
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
+
+// Column is one result column with its declared database type, the way
+// rows.ColumnTypes reports it: Name is the column name, Type the upper-cased
+// DatabaseTypeName ("JSONB", "TEXT", "TIMESTAMPTZ", "BYTEA", ...).
+type Column struct {
+	Name string
+	Type string
+}
+
+// ColumnsFromTypes pairs column names with the type names rows.ColumnTypes
+// reports.
+func ColumnsFromTypes(names []string, dbTypes []string) []Column {
+	out := make([]Column, len(names))
+	for i, n := range names {
+		t := ""
+		if i < len(dbTypes) {
+			t = strings.ToUpper(dbTypes[i])
+		}
+		out[i] = Column{Name: n, Type: t}
+	}
+	return out
+}
 
 // ScanOption customizes how a row maps onto a record.
 type ScanOption func(*scanConfig)
@@ -24,36 +47,55 @@ func WithOverflowColumn(name string) ScanOption {
 	return func(c *scanConfig) { c.overflowColumn = name }
 }
 
-// normalize turns a scanned driver value into a plain Go value: jsonb arrives
-// as []byte and is decoded, scalars pass through, NULL becomes nil.
-func normalize(v any) any {
-	switch t := v.(type) {
-	case nil:
-		return nil
-	case []byte:
-		var decoded any
-		if err := json.Unmarshal(t, &decoded); err == nil {
-			return decoded
+// normalize turns a scanned driver value into a plain Go value, by the
+// column's DECLARED type — never by guessing from the Go type: a jsonb column
+// is decoded (corrupt jsonb is a hard error, it is jsonb after all), a bytea
+// blob passes through as []byte, text becomes a string, NULL becomes nil,
+// everything else keeps its driver type.
+func normalize(v any, dbType string) (any, error) {
+	if v == nil {
+		return nil, nil
+	}
+	switch dbType {
+	case "JSONB", "JSON":
+		var raw []byte
+		switch t := v.(type) {
+		case []byte:
+			raw = t
+		case string:
+			raw = []byte(t)
+		default:
+			return nil, fmt.Errorf("catalog: jsonb column scanned as %T, want bytes", v)
 		}
-		return string(t)
+		var decoded any
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			return nil, fmt.Errorf("catalog: jsonb column does not decode: %w", err)
+		}
+		return decoded, nil
+	case "BYTEA":
+		if b, ok := v.([]byte); ok {
+			return b, nil
+		}
+		return v, nil
 	default:
-		return t
+		if b, ok := v.([]byte); ok {
+			return string(b), nil
+		}
+		return v, nil
 	}
 }
 
-// scanTargets maps column names to scan destinations for one row.
+// rowScanner holds one row's columns and their scanned values.
 type rowScanner struct {
-	cols   []string
+	cols   []Column
 	target map[string]*any
 }
 
-// newRowScanner builds the destination slice in cols order; unknown columns
-// get a catch-all *any.
-func newRowScanner(cols []string) *rowScanner {
+func newRowScanner(cols []Column) *rowScanner {
 	r := &rowScanner{cols: cols, target: map[string]*any{}}
 	for _, c := range cols {
 		var v any
-		r.target[c] = &v
+		r.target[c.Name] = &v
 	}
 	return r
 }
@@ -63,40 +105,53 @@ func newRowScanner(cols []string) *rowScanner {
 func (r *rowScanner) dest() []any {
 	out := make([]any, len(r.cols))
 	for i, c := range r.cols {
-		out[i] = r.target[c]
+		out[i] = r.target[c.Name]
 	}
 	return out
 }
 
-// has reports whether the row has the named column.
-func (r *rowScanner) has(col string) bool {
-	_, ok := r.target[col]
+func (r *rowScanner) column(name string) (Column, bool) {
+	for _, c := range r.cols {
+		if c.Name == name {
+			return c, true
+		}
+	}
+	return Column{}, false
+}
+
+func (r *rowScanner) has(name string) bool {
+	_, ok := r.column(name)
 	return ok
 }
 
-// val returns the raw scanned value of a column, or nil when absent.
-func (r *rowScanner) val(col string) any {
-	if p, ok := r.target[col]; ok && p != nil {
-		return normalize(*p)
+// val returns the normalized value of a column, or nil when absent.
+func (r *rowScanner) val(name string) (any, error) {
+	c, ok := r.column(name)
+	if !ok {
+		return nil, nil
 	}
-	return nil
+	return normalize(*r.target[name], c.Type)
 }
 
 // text returns a column as a string.
-func (r *rowScanner) text(col string) string {
-	if s, ok := r.val(col).(string); ok {
+func (r *rowScanner) text(name string) string {
+	v, err := r.val(name)
+	if err != nil {
+		return ""
+	}
+	if s, ok := v.(string); ok {
 		return s
 	}
 	return ""
 }
 
-// ScanSession maps one row — given its column names in cols and a scan
-// function as database/sql's rows.Scan provides — onto a Session. Dispatch is
+// ScanSession maps one row onto a Session. cols carries each column's name and
+// declared database type (see ColumnsFromTypes); scan is rows.Scan. Dispatch is
 // by column NAME, so SELECT * order is irrelevant. Known columns fill the
 // fields (user_id/tenant_id are aliases for Actor), the configured overflow
 // column and every other unknown column land in Data. A missing required
 // column (id, agent, and the actor as actor or user_id) is a hard error.
-func ScanSession(cols []string, scan func(...any) error, opts ...ScanOption) (Session, error) {
+func ScanSession(cols []Column, scan func(...any) error, opts ...ScanOption) (Session, error) {
 	var cfg scanConfig
 	for _, o := range opts {
 		o(&cfg)
@@ -115,11 +170,13 @@ func ScanSession(cols []string, scan func(...any) error, opts ...ScanOption) (Se
 	}
 	switch {
 	case row.has("actor"):
-		if raw, ok := row.val("actor").(map[string]any); ok {
-			blob, _ := json.Marshal(raw)
-			if err := json.Unmarshal(blob, &s.Actor); err != nil {
-				return Session{}, fmt.Errorf("catalog: actor column: %w", err)
-			}
+		raw, err := row.val("actor")
+		if err != nil {
+			return Session{}, err
+		}
+		blob, _ := json.Marshal(raw)
+		if err := json.Unmarshal(blob, &s.Actor); err != nil {
+			return Session{}, fmt.Errorf("catalog: actor column: %w", err)
 		}
 	case row.has("user_id"):
 		s.Actor = users.Actor{UserID: row.text("user_id"), TenantID: row.text("tenant_id")}
@@ -127,7 +184,11 @@ func ScanSession(cols []string, scan func(...any) error, opts ...ScanOption) (Se
 		return Session{}, fmt.Errorf("catalog: session row has neither %q nor %q column", "actor", "user_id")
 	}
 	if row.has("modes") {
-		if raw := row.val("modes"); raw != nil {
+		raw, err := row.val("modes")
+		if err != nil {
+			return Session{}, err
+		}
+		if raw != nil {
 			blob, _ := json.Marshal(raw)
 			if err := json.Unmarshal(blob, &s.Modes); err != nil {
 				return Session{}, fmt.Errorf("catalog: modes column: %w", err)
@@ -135,9 +196,10 @@ func ScanSession(cols []string, scan func(...any) error, opts ...ScanOption) (Se
 		}
 	}
 	if row.has("opened_at") {
-		switch t := row.val("opened_at").(type) {
-		case time.Time:
-			s.OpenedAt = t
+		if v, err := row.val("opened_at"); err == nil {
+			if t, ok := v.(time.Time); ok {
+				s.OpenedAt = t
+			}
 		}
 	}
 	s.Data = map[string]any{}
@@ -146,20 +208,24 @@ func ScanSession(cols []string, scan func(...any) error, opts ...ScanOption) (Se
 		"modes": true, "opened_at": true,
 	}
 	for _, c := range cols {
-		if known[c] {
+		if known[c.Name] {
 			continue
 		}
-		if c == cfg.overflowColumn {
-			if m, ok := row.val(c).(map[string]any); ok {
-				for k, v := range m {
-					if _, isColumn := known[k]; !isColumn {
-						s.Data[k] = v
+		v, err := row.val(c.Name)
+		if err != nil {
+			return Session{}, fmt.Errorf("catalog: column %q: %w", c.Name, err)
+		}
+		if c.Name == cfg.overflowColumn {
+			if m, ok := v.(map[string]any); ok {
+				for k, val := range m {
+					if !known[k] {
+						s.Data[k] = val
 					}
 				}
 			}
 			continue
 		}
-		s.Data[c] = row.val(c)
+		s.Data[c.Name] = v
 	}
 	if len(s.Data) == 0 {
 		s.Data = nil
@@ -171,7 +237,7 @@ func ScanSession(cols []string, scan func(...any) error, opts ...ScanOption) (Se
 // name is required; description, system_prompt, config, created_at and
 // updated_at fill their fields, the overflow column and every other unknown
 // column land in Data.
-func ScanAgent(cols []string, scan func(...any) error, opts ...ScanOption) (AgentDef, error) {
+func ScanAgent(cols []Column, scan func(...any) error, opts ...ScanOption) (AgentDef, error) {
 	var cfg scanConfig
 	for _, o := range opts {
 		o(&cfg)
@@ -188,18 +254,24 @@ func ScanAgent(cols []string, scan func(...any) error, opts ...ScanOption) (Agen
 	a.Description = row.text("description")
 	a.SystemPrompt = row.text("system_prompt")
 	if row.has("config") {
-		if raw := row.val("config"); raw != nil {
+		raw, err := row.val("config")
+		if err != nil {
+			return AgentDef{}, err
+		}
+		if raw != nil {
 			blob, _ := json.Marshal(raw)
 			a.Config = json.RawMessage(blob)
 		}
 	}
-	switch t := row.val("created_at").(type) {
-	case time.Time:
-		a.CreatedAt = t
+	if v, err := row.val("created_at"); err == nil {
+		if t, ok := v.(time.Time); ok {
+			a.CreatedAt = t
+		}
 	}
-	switch t := row.val("updated_at").(type) {
-	case time.Time:
-		a.UpdatedAt = t
+	if v, err := row.val("updated_at"); err == nil {
+		if t, ok := v.(time.Time); ok {
+			a.UpdatedAt = t
+		}
 	}
 	a.Data = map[string]any{}
 	known := map[string]bool{
@@ -207,18 +279,22 @@ func ScanAgent(cols []string, scan func(...any) error, opts ...ScanOption) (Agen
 		"config": true, "created_at": true, "updated_at": true,
 	}
 	for _, c := range cols {
-		if known[c] {
+		if known[c.Name] {
 			continue
 		}
-		if c == cfg.overflowColumn {
-			if m, ok := row.val(c).(map[string]any); ok {
-				for k, v := range m {
-					a.Data[k] = v
+		v, err := row.val(c.Name)
+		if err != nil {
+			return AgentDef{}, fmt.Errorf("catalog: column %q: %w", c.Name, err)
+		}
+		if c.Name == cfg.overflowColumn {
+			if m, ok := v.(map[string]any); ok {
+				for k, val := range m {
+					a.Data[k] = val
 				}
 			}
 			continue
 		}
-		a.Data[c] = row.val(c)
+		a.Data[c.Name] = v
 	}
 	if len(a.Data) == 0 {
 		a.Data = nil
@@ -230,7 +306,10 @@ func requiredText(row *rowScanner, col string) (string, error) {
 	if !row.has(col) {
 		return "", fmt.Errorf("catalog: row has no %q column", col)
 	}
-	v := row.val(col)
+	v, err := row.val(col)
+	if err != nil {
+		return "", fmt.Errorf("catalog: %q column: %w", col, err)
+	}
 	s, ok := v.(string)
 	if !ok {
 		return "", fmt.Errorf("catalog: %q column is not text: %v", col, v)
