@@ -502,7 +502,7 @@ func TestAgentAccessModes(t *testing.T) {
 
 	srv2, _, _, _, _ := newTestServer(t)
 	srv2.AgentAccess = AgentReadOnly
-	if err := srv2.Agents.CreateAgent(context.Background(), catalog.AgentDef{Name: "a1"}); err != nil {
+	if err := srv2.Agents.CreateAgent(context.Background(), catalog.AgentDefinition{Name: "a1"}); err != nil {
 		t.Fatal(err)
 	}
 	if rec := do(t, srv2, "GET", "/api/v1/agents/a1", nil); rec.Code != http.StatusOK {

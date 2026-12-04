@@ -167,13 +167,13 @@ func TestScanSessionOverflowColumn(t *testing.T) {
 
 func TestScanAgent(t *testing.T) {
 	cols := []catalog.Column{
-		col("name", "TEXT"), col("config", "JSONB"), col("tier", "TEXT"),
+		col("name", "TEXT"), col("model", "TEXT"), col("tools", "JSONB"), col("tier", "TEXT"),
 		col("created_at", "TIMESTAMPTZ"), col("updated_at", "TIMESTAMPTZ"),
 		col("system_prompt", "TEXT"), col("description", "TEXT"),
 	}
 	now := time.Now()
 	a, err := catalog.ScanAgent(cols, fakeScan(
-		"helper", []byte(`{"model":"gpt-5"}`), "gold", now, now, "be helpful", "d",
+		"helper", "openai/gpt-5", []byte(`[{"source":"local","name":"list_pods"}]`), "gold", now, now, "be helpful", "d",
 	))
 	if err != nil {
 		t.Fatalf("ScanAgent: %v", err)
@@ -181,8 +181,11 @@ func TestScanAgent(t *testing.T) {
 	if a.Name != "helper" || a.SystemPrompt != "be helpful" || a.Description != "d" {
 		t.Errorf("agent = %+v", a)
 	}
-	if !json.Valid(a.Config) || !strings.Contains(string(a.Config), "gpt-5") {
-		t.Errorf("Config = %s", a.Config)
+	if a.Model != "openai/gpt-5" {
+		t.Errorf("Model = %q", a.Model)
+	}
+	if len(a.Tools) != 1 || a.Tools[0].Name != "list_pods" || a.Tools[0].Source != "local" {
+		t.Errorf("Tools = %+v", a.Tools)
 	}
 	if a.Data["tier"] != "gold" {
 		t.Errorf("Data = %v", a.Data)

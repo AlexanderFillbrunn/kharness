@@ -104,7 +104,7 @@ func TestWithA2AStartsRemoteTasks(t *testing.T) {
 	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{replies: []*LLMResponse{
 		toolCallReply("call_1", "research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}),
 		finalReply("started"),
-	}}, WithA2A(A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
+	}}, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -197,8 +197,8 @@ func TestWithA2AStartsRemoteTasks(t *testing.T) {
 // returned, not by ours.
 func TestWithA2ACancelAndInputUseVendorID(t *testing.T) {
 	fx := newA2AFixture(t)
-	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithA2A(A2AConfig{
-		Name: "remote", BaseURL: fx.server.URL, AuthToken: "secret", Headers: map[string]string{"X-Tenant": "acme"},
+	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
+		Name: "remote", BaseURL: fx.server.URL, AuthKey: "a2a_token", Headers: map[string]string{"X-Tenant": "acme"},
 	}))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
@@ -261,7 +261,7 @@ func TestWithA2ACancelAndInputUseVendorID(t *testing.T) {
 func TestWithA2AUnreachableFailsBuild(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
-	_, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithA2A(A2AConfig{
+	_, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
 		Name: "down", BaseURL: srv.URL,
 	}))
 	if err == nil || !strings.Contains(err.Error(), "fetch card") {
@@ -277,7 +277,7 @@ func TestWithA2ATaskNameCollisionFailsBuild(t *testing.T) {
 		t.Fatalf("RegisterTask: %v", err)
 	}
 	_, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{},
-		WithTasks(local), WithA2A(A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
+		WithTasks(local), WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
 	if err == nil || !strings.Contains(err.Error(), "research") {
 		t.Errorf("NewAgent error = %v, want the collision named", err)
 	}

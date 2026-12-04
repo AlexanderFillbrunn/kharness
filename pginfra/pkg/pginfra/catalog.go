@@ -6,6 +6,8 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
@@ -129,35 +131,45 @@ func NewAgentStore(db *sql.DB) *AgentStore {
 	return &AgentStore{db: db}
 }
 
-func (c *AgentStore) CreateAgent(ctx context.Context, def catalog.AgentDef) error {
+func (c *AgentStore) CreateAgent(ctx context.Context, def catalog.AgentDefinition) error {
 	now := time.Now()
 	if def.CreatedAt.IsZero() {
 		def.CreatedAt = now
 	}
 	def.UpdatedAt = now
+	cols := catalog.AgentColumns()
+	placeholders := make([]string, len(cols))
+	for i := range cols {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
+	}
 	_, err := c.db.ExecContext(ctx,
-		`INSERT INTO kharness_agents (name, description, system_prompt, config, data, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		def.Name, def.Description, def.SystemPrompt, def.Config, dataJSON(def.Data), def.CreatedAt, def.UpdatedAt)
+		`INSERT INTO kharness_agents (`+strings.Join(cols, ", ")+`)
+		 VALUES (`+strings.Join(placeholders, ", ")+`)`,
+		catalog.AgentValues(def)...)
 	return err
 }
 
-func (c *AgentStore) ListAgents(ctx context.Context) ([]catalog.AgentDef, error) {
-	rows, err := c.db.QueryContext(ctx,
-		`SELECT name, description, system_prompt, config, data, created_at, updated_at FROM kharness_agents ORDER BY name`)
+func (c *AgentStore) scanAgents(ctx context.Context, query string, args ...any) ([]catalog.AgentDefinition, error) {
+	rows, err := c.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []catalog.AgentDef
+	cts, err := rows.ColumnTypes()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(cts))
+	types := make([]string, len(cts))
+	for i, ct := range cts {
+		names[i] = ct.Name()
+		types[i] = ct.DatabaseTypeName()
+	}
+	colTypes := catalog.ColumnsFromTypes(names, types)
+	var out []catalog.AgentDefinition
 	for rows.Next() {
-		var a catalog.AgentDef
-		var config, data []byte
-		if err := rows.Scan(&a.Name, &a.Description, &a.SystemPrompt, &config, &data, &a.CreatedAt, &a.UpdatedAt); err != nil {
-			return nil, err
-		}
-		a.Config = json.RawMessage(config)
-		if err := scanData(data, &a.Data); err != nil {
+		a, err := catalog.ScanAgent(colTypes, rows.Scan, catalog.WithOverflowColumn("data"))
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -165,29 +177,35 @@ func (c *AgentStore) ListAgents(ctx context.Context) ([]catalog.AgentDef, error)
 	return out, rows.Err()
 }
 
-func (c *AgentStore) GetAgent(ctx context.Context, name string) (*catalog.AgentDef, error) {
-	var a catalog.AgentDef
-	var config, data []byte
-	err := c.db.QueryRowContext(ctx,
-		`SELECT name, description, system_prompt, config, data, created_at, updated_at FROM kharness_agents WHERE name = $1`, name).
-		Scan(&a.Name, &a.Description, &a.SystemPrompt, &config, &data, &a.CreatedAt, &a.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, catalog.ErrNotFound
-	}
-	a.Config = json.RawMessage(config)
+func (c *AgentStore) ListAgents(ctx context.Context) ([]catalog.AgentDefinition, error) {
+	return c.scanAgents(ctx, `SELECT * FROM kharness_agents ORDER BY name`)
+}
+
+func (c *AgentStore) GetAgent(ctx context.Context, name string) (*catalog.AgentDefinition, error) {
+	all, err := c.scanAgents(ctx, `SELECT * FROM kharness_agents WHERE name = $1`, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := scanData(data, &a.Data); err != nil {
-		return nil, err
+	if len(all) == 0 {
+		return nil, catalog.ErrNotFound
 	}
-	return &a, nil
+	return &all[0], nil
 }
 
-func (c *AgentStore) UpdateAgent(ctx context.Context, def catalog.AgentDef) error {
+func (c *AgentStore) UpdateAgent(ctx context.Context, def catalog.AgentDefinition) error {
+	cols := catalog.AgentColumns()
+	sets := make([]string, 0, len(cols))
+	vals := catalog.AgentValues(def)
+	for i, col := range cols {
+		if col == "name" || col == "created_at" {
+			continue
+		}
+		sets = append(sets, col+` = $`+fmt.Sprintf("%d", i+1))
+	}
+	vals = append(vals, def.Name)
 	res, err := c.db.ExecContext(ctx,
-		`UPDATE kharness_agents SET description = $2, system_prompt = $3, config = $4, data = $5, updated_at = $6 WHERE name = $1`,
-		def.Name, def.Description, def.SystemPrompt, def.Config, dataJSON(def.Data), time.Now())
+		`UPDATE kharness_agents SET `+strings.Join(sets, ", ")+` WHERE name = $`+fmt.Sprintf("%d", len(cols)+1),
+		vals...)
 	if err != nil {
 		return err
 	}

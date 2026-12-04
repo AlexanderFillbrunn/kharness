@@ -50,12 +50,14 @@ type A2AConfig struct {
 	BaseURL string
 
 	// HTTPClient is the client for the card fetch and every RPC. When nil,
-	// one is built from AuthToken and Headers; pass one to control TLS,
+	// one is built from the resolved AuthKey and Headers; pass one to control TLS,
 	// proxies, timeouts.
 	HTTPClient *http.Client
 
-	// AuthToken is sent as a bearer token on every request.
-	AuthToken string
+	// AuthKey names the secret the bearer token is resolved from, per actor
+	// in the context, via the SecretStore given to WithA2A. The token itself
+	// never appears in the config.
+	AuthKey string
 
 	// Headers are sent on every request, after AuthToken.
 	Headers map[string]string
@@ -75,12 +77,12 @@ const DefaultA2ATimeout = 10 * time.Second
 // WithA2A gives an agent the skills of one remote A2A agent as task kinds. The
 // card is resolved while the agent is built, so an unreachable agent or a name
 // collision with a local tool or task fails NewAgent rather than a run.
-func WithA2A(cfg A2AConfig) AgentOption {
+func WithA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) AgentOption {
 	return func(a *Agent) error {
 		if cfg.Logger == nil {
 			cfg.Logger = a.logger
 		}
-		src, err := connectA2A(cfg)
+		src, err := connectA2A(ctx, secrets, cfg)
 		if err != nil {
 			return err
 		}
@@ -91,7 +93,11 @@ func WithA2A(cfg A2AConfig) AgentOption {
 
 // connectA2A resolves the card and builds the task source over an a2a-go
 // client speaking JSON-RPC.
-func connectA2A(cfg A2AConfig) (TaskSource, error) {
+func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) (TaskSource, error) {
+	token, err := resolveAuth(ctx, secrets, cfg.AuthKey)
+	if err != nil {
+		return nil, err
+	}
 	if cfg.Name == "" {
 		return nil, errors.New("an A2A agent needs a name")
 	}
@@ -101,9 +107,9 @@ func connectA2A(cfg A2AConfig) (TaskSource, error) {
 	logger := resolveLogger(cfg.Logger).With("component", "a2a", "agent", cfg.Name)
 
 	httpClient := cfg.HTTPClient
-	if httpClient == nil && (cfg.AuthToken != "" || len(cfg.Headers) > 0) {
+	if httpClient == nil && (token != "" || len(cfg.Headers) > 0) {
 		httpClient = &http.Client{Transport: &headerTransport{
-			base: http.DefaultTransport, token: cfg.AuthToken, headers: cfg.Headers,
+			base: http.DefaultTransport, token: token, headers: cfg.Headers,
 		}}
 	}
 	if httpClient == nil {
@@ -114,7 +120,7 @@ func connectA2A(cfg A2AConfig) (TaskSource, error) {
 		timeout = DefaultA2ATimeout
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	baseURL := strings.TrimRight(cfg.BaseURL, "/")
 	resolver := agentcard.NewResolver(httpClient)

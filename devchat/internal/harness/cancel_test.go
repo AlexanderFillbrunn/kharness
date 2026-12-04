@@ -2,13 +2,13 @@ package harness
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"path/filepath"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
-	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
@@ -44,7 +44,7 @@ func runningModel(t *testing.T, arc string) (model, context.Context, *common.Fil
 		t.Fatalf("Persist: %v", err)
 	}
 
-	settings := agent.AgentSettings{Model: agent.ModelRef{Source: "openai", Name: "gpt-5"}}
+	settings := catalog.AgentDefinition{Model: "openai/gpt-5"}
 	m := newModel(s, &sender{}, settings, "", newTranscript()).resize(80, 24)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -165,12 +165,12 @@ func TestCancelCanBeSentWhileTheAgentIsWorking(t *testing.T) {
 func TestOtherCommandsStillWaitForTheTurnToEnd(t *testing.T) {
 	m, _, _ := runningModel(t, "arc-1")
 	m.input.SetValue("/model gpt-4")
-	was := m.settings.Model.Name
+	was := m.settings.Model
 
 	m, _ = pressEnter(m)
 
-	if m.settings.Model.Name != was {
-		t.Errorf("the model switched to %s mid-run, want it left at %s", m.settings.Model.Name, was)
+	if m.settings.Model != was {
+		t.Errorf("the model switched to %s mid-run, want it left at %s", m.settings.Model, was)
 	}
 	if got := m.input.Value(); got != "/model gpt-4" {
 		t.Errorf("the input holds %q, want the command kept for later", got)

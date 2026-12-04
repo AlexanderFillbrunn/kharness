@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -747,7 +748,7 @@ func TestBeforeInterruptBlock(t *testing.T) {
 		finalReply("skipped asking"),
 	}}
 	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), llm,
-		WithInterrupts([]InterruptSpec{askUserSpec}),
+		WithInterrupts([]catalog.InterruptSpec{askUserSpec}),
 		WithHooks(Hooks{
 			BeforeInterrupt: func(_ context.Context, req InterruptRequest) (InterruptChanges, error) {
 				if req.ToolName != "ask_user" || req.CallID != "" || req.ArcID != testArcID {
@@ -785,7 +786,7 @@ func TestBeforeInterruptRewritesAndAfterInterruptObserves(t *testing.T) {
 	var seen []InterruptView
 	newReason := "policy-approved phrasing"
 	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), llm,
-		WithInterrupts([]InterruptSpec{askUserSpec}),
+		WithInterrupts([]catalog.InterruptSpec{askUserSpec}),
 		WithHooks(Hooks{
 			BeforeInterrupt: func(_ context.Context, req InterruptRequest) (InterruptChanges, error) {
 				return InterruptChanges{Reason: &newReason}, nil
@@ -911,7 +912,7 @@ func TestBeforeInterruptAutoRejectArcWideIsIgnored(t *testing.T) {
 		finalReply("ok"),
 	}}
 	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), llm,
-		WithInterrupts([]InterruptSpec{askUserSpec}),
+		WithInterrupts([]catalog.InterruptSpec{askUserSpec}),
 		WithHooks(Hooks{
 			BeforeInterrupt: func(context.Context, InterruptRequest) (InterruptChanges, error) {
 				return InterruptChanges{AutoAnswer: &InterruptAnswer{IsRejected: true}}, nil

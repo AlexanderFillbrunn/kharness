@@ -43,12 +43,14 @@ func (f *fakeArcEnqueuer) Enqueue(_ context.Context, ref common.ArcRef, _ string
 // can cross them with short text.
 func compactionConfig() *AgentConfig {
 	return &AgentConfig{
-		Compaction:         true,
-		LowerBudget:        100,
-		HigherBudget:       150,
-		MaxToolResultChars: 1000,
-		ArcThresholdTokens: 10000,
-		ContextWindow:      32000,
+		Model: Model{ContextWindow: 32000},
+		Compaction: CompactionConfig{
+			Enabled:            true,
+			LowerBudget:        100,
+			HigherBudget:       150,
+			MaxToolResultChars: 1000,
+			ArcThresholdTokens: 10000,
+		},
 	}
 }
 

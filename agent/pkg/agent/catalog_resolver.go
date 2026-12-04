@@ -2,26 +2,25 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
-// CatalogResolver builds agents from the catalog's agent definitions: the
-// definition's Config is the opaque AgentSettings blob the worker reads, and
-// the system prompt rides on the definition itself. A definition is rebuilt
-// when its UpdatedAt moves — one arc sees one consistent agent, and a changed
-// definition takes effect on the next arc.
+// CatalogResolver builds agents from the catalog's agent definitions. A
+// definition is rebuilt when its UpdatedAt moves — one arc sees one
+// consistent agent, and a changed definition takes effect on the next arc.
 type CatalogResolver struct {
 	agents       catalog.AgentStore
 	toolSources  map[string]ToolProvider
 	skillSources map[string]SkillSource
 	taskSources  map[string]TaskSource
-	modelSources map[string]ModelFactory
+	models       ModelResolver
+	modelCatalog ModelCatalog
+	secrets      common.SecretStore
 	options      []AgentOption
 	cache        bool
 
@@ -32,14 +31,16 @@ type CatalogResolver struct {
 
 // NewCatalogResolver reads agent definitions from the store, building agents
 // from the tool, skill, task and model sources the process holds.
-func NewCatalogResolver(agents catalog.AgentStore, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, modelSources map[string]ModelFactory, options ...AgentOption) *CatalogResolver {
+func NewCatalogResolver(agents catalog.AgentStore, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...AgentOption) *CatalogResolver {
 	return &CatalogResolver{
 		cache:        true,
 		agents:       agents,
 		toolSources:  toolSources,
 		skillSources: skillSources,
 		taskSources:  taskSources,
-		modelSources: modelSources,
+		models:       models,
+		modelCatalog: modelCatalog,
+		secrets:      secrets,
 		options:      options,
 		builtAt:      map[string]time.Time{},
 		agentsByID:   map[string]*Agent{},
@@ -70,11 +71,10 @@ func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*Ag
 			return ag, nil
 		}
 	}
-	settings, err := settingsOf(def)
-	if err != nil {
-		return nil, err
+	if def.Model == "" {
+		return nil, fmt.Errorf("the definition of agent %q names no model to ask", agentID)
 	}
-	ag, err := buildAgent(settings, c.toolSources, c.skillSources, c.taskSources, c.modelSources, c.options...)
+	ag, err := buildAgent(ctx, *def, c.toolSources, c.skillSources, c.taskSources, c.models, c.modelCatalog, c.secrets, c.options...)
 	if err != nil {
 		return nil, fmt.Errorf("the agent %q does not build: %w", agentID, err)
 	}
@@ -83,20 +83,15 @@ func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*Ag
 	return ag, nil
 }
 
-// settingsOf turns a definition into AgentSettings: the system prompt rides on
-// the definition, the rest is the opaque config blob.
-func settingsOf(def *catalog.AgentDef) (AgentSettings, error) {
-	var settings AgentSettings
-	if len(def.Config) > 0 {
-		if err := json.Unmarshal(def.Config, &settings); err != nil {
-			return AgentSettings{}, fmt.Errorf("the config of agent %q does not parse: %w", def.Name, err)
-		}
+// ResolveCompaction equips a compaction under any agent this resolver
+// describes: the compactor the definition's method names and the limits from
+// the same enriched CompactionConfig the agent runs on. It never builds the
+// agent, so a process that only compacts pays for neither its tools nor its
+// prompt.
+func (c *CatalogResolver) ResolveCompaction(ctx context.Context, agentID string) (*CompactionPlan, error) {
+	def, err := c.agents.GetAgent(ctx, agentID)
+	if err != nil {
+		return nil, err
 	}
-	if settings.SystemPrompt == "" {
-		settings.SystemPrompt = def.SystemPrompt
-	}
-	if settings.Model.Name == "" || settings.Model.Source == "" {
-		return AgentSettings{}, errors.New("the definition names no model to ask")
-	}
-	return settings, nil
+	return compactionPlan(ctx, *def, c.models, c.modelCatalog, c.secrets)
 }

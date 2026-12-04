@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -95,132 +96,11 @@ func (f *FixedCompactionResolver) ResolveCompaction(_ context.Context, _ string)
 	return f.plan, nil
 }
 
-// ModelRef names the model an agent asks: which source serves it, and what
-// the model is called there. A source groups the models one endpoint serves,
-// so a local OpenAI-compatible API is a source of its own — "local", say —
-// configured with its base URL by the process that can reach it. A definition
-// says no more than source and name, since everything else about reaching a
-// source belongs to the process doing the asking.
-type ModelRef struct {
-	Source string `json:"source"`
-	Name   string `json:"name"`
-}
-
-// ToolRef names one tool a definition wants: the source that runs it, and the
-// tool's name there. A source is a provider the process already holds, so a
-// definition can pick its tools but never invent them.
-type ToolRef struct {
-	Source string `json:"source"`
-	Name   string `json:"name"`
-}
-
-// SkillRef names one skill a definition wants: the source that holds it, and
-// the skill's name there. Like a tool ref, it names what the process holds —
-// where the skill's files live is the source's business, not the definition's.
-type SkillRef struct {
-	Source string `json:"source"`
-	Name   string `json:"name"`
-}
-
-// TaskRef names one kind of task a definition wants: the source that runs it,
-// and the task's name there. Like a tool ref, it names what the process holds —
-// the source holds both the kind's metadata and the controller that starts it.
-type TaskRef struct {
-	Source string `json:"source"`
-	Name   string `json:"name"`
-}
-
-// AgentSettings is what a definition says an agent is: what the model is
-// told, which model to ask, and which tools to offer. It holds only what a
-// definition can say, which is why the tools are names and the model is a
-// name: turning those into the code behind them is the resolver's half.
-type AgentSettings struct {
-	SystemPrompt string    `json:"system_prompt"`
-	Model        ModelRef  `json:"model"`
-	Tools        []ToolRef `json:"tools"`
-
-	// Skills is the list of skills the agent offers: each named by source and
-	// name, resolved like the tools. The agent derives the available_skills
-	// catalog in the system prompt and the load_skill tool from them.
-	Skills []SkillRef `json:"skills,omitempty"`
-
-	// Tasks is the list of task kinds the agent may start: each named by
-	// source and name, resolved like the tools. The agent derives one tool
-	// per kind plus the two that address a running task, and starts each
-	// kind through the source's controller.
-	Tasks []TaskRef `json:"tasks,omitempty"`
-
-	// TaskRole names the provider role the opening message of a task-opened
-	// arc is carried as — "developer" where the model has an operator role,
-	// so a background task's question does not arrive looking like the user
-	// speaking. Empty means "user", the default. The model source must be
-	// able to carry it; one that cannot is a settings error, not a fallback.
-	TaskRole string `json:"task_role,omitempty"`
-
-	// Interrupts is the list of interrupts the agent may raise: each becomes
-	// a tool the model can call to hold the arc until a human answers. The
-	// request schema is the tool's input schema, and the call's arguments
-	// land in the interrupt's context. Empty means no such tools.
-	Interrupts []InterruptSpec `json:"interrupts,omitempty"`
-
-	// Compaction is the session-past-its-own-history block: which compactor
-	// runs and the budgets and limits the loop checks. Empty disables
-	// compaction.
-	Compaction CompactionSettings `json:"compaction,omitempty"`
-
-	// Defaults holds the cross-cutting defaults: the context window the
-	// higher budget sits close to, globally and per model.
-	Defaults DefaultsSettings `json:"defaults,omitempty"`
-}
-
-// CompactionSettings is what a definition says about compaction.
-type CompactionSettings struct {
-	// Method names the compactor: "llm", "prune" or "provider".
-	Method string `json:"method,omitempty"`
-
-	// Model is the model the "llm" method summarises with. Nil means the
-	// agent's own model.
-	Model *ModelRef `json:"model,omitempty"`
-
-	// LowerBudget triggers a compaction request, in input tokens. Defaults
-	// to three quarters of the context window.
-	LowerBudget int `json:"lower_budget,omitempty"`
-
-	// HigherBudget suspends runs, in estimated tokens. Defaults to the
-	// context window.
-	HigherBudget int `json:"higher_budget,omitempty"`
-
-	// KeepRecentTokens is the tail the cut always leaves above it.
-	KeepRecentTokens int `json:"keep_recent_tokens,omitempty"`
-
-	// MaxToolResultChars caps one tool result's contribution to a transcript.
-	MaxToolResultChars int `json:"max_tool_result_chars,omitempty"`
-
-	// ArcThresholdTokens is the arc size that moves the cut to the arc's
-	// live boundary.
-	ArcThresholdTokens int `json:"arc_threshold_tokens,omitempty"`
-}
-
-// DefaultsSettings holds the cross-cutting defaults a definition can set.
-type DefaultsSettings struct {
-	// ContextWindow overrides DefaultContextWindow for every model.
-	ContextWindow int `json:"context_window,omitempty"`
-
-	// ContextWindows overrides the context window per model, keyed by
-	// "source/name" or by the bare model name.
-	ContextWindows map[string]int `json:"context_windows,omitempty"`
-}
-
 // TaskRoleSetter is implemented by an LLM client whose encoder can carry a
 // task-opened arc under a chosen provider role.
 type TaskRoleSetter interface {
 	SetTaskRole(role string) error
 }
-
-// ModelFactory builds the client that asks one source's models. A process
-// supplies one per source with the credentials and endpoints it holds; a
-// definition supplies the ref.
-type ModelFactory func(ref ModelRef) (LLM, error)
 
 // FileResolver builds an agent from a settings file. It ignores the agent id:
 // every id names the one agent the file describes, which is what local
@@ -235,7 +115,9 @@ type FileResolver struct {
 	toolSources  map[string]ToolProvider
 	skillSources map[string]SkillSource
 	taskSources  map[string]TaskSource
-	modelSources map[string]ModelFactory
+	models       ModelResolver
+	catalog      ModelCatalog
+	secrets      common.SecretStore
 	options      []AgentOption
 
 	mu      sync.Mutex
@@ -243,33 +125,34 @@ type FileResolver struct {
 	agent   *Agent
 }
 
-// NewFileResolver reads agent settings from the file at path, building its
-// agent from the tool sources, the skill sources, the task sources, the model
-// sources and the options given, which are the parts a file cannot supply.
-func NewFileResolver(path string, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, modelSources map[string]ModelFactory, options ...AgentOption) *FileResolver {
-	return &FileResolver{path: path, toolSources: toolSources, skillSources: skillSources, taskSources: taskSources, modelSources: modelSources, options: options}
+// NewFileResolver reads an agent definition from the file at path, building
+// its agent from the tool sources, the skill sources, the task sources, the
+// model resolver, the model catalog, the secret store and the options given,
+// which are the parts a file cannot supply.
+func NewFileResolver(path string, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...AgentOption) *FileResolver {
+	return &FileResolver{path: path, toolSources: toolSources, skillSources: skillSources, taskSources: taskSources, models: models, catalog: modelCatalog, secrets: secrets, options: options}
 }
 
 // ResolveAgent returns the agent the settings file describes, reading it
 // again only if it changed since the last read.
-func (f *FileResolver) ResolveAgent(_ context.Context, _ string) (*Agent, error) {
+func (f *FileResolver) ResolveAgent(ctx context.Context, _ string) (*Agent, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	info, err := os.Stat(f.path)
 	if err != nil {
-		return nil, fmt.Errorf("read agent settings %s: %w", f.path, err)
+		return nil, fmt.Errorf("read agent definition %s: %w", f.path, err)
 	}
 	if f.agent != nil && !info.ModTime().After(f.modTime) {
 		return f.agent, nil
 	}
 
-	settings, err := f.loadSettings()
+	def, err := f.loadDefinition()
 	if err != nil {
 		return nil, err
 	}
 
-	agent, err := f.build(settings)
+	agent, err := buildAgent(ctx, def, f.toolSources, f.skillSources, f.taskSources, f.models, f.catalog, f.secrets, f.options...)
 	if err != nil {
 		return nil, fmt.Errorf("the agent in %s does not build: %w", f.path, err)
 	}
@@ -278,149 +161,141 @@ func (f *FileResolver) ResolveAgent(_ context.Context, _ string) (*Agent, error)
 	return agent, nil
 }
 
-// loadSettings reads and parses the settings file. The caller holds f.mu.
-func (f *FileResolver) loadSettings() (AgentSettings, error) {
+// loadDefinition reads and parses the settings file. The caller holds f.mu.
+func (f *FileResolver) loadDefinition() (catalog.AgentDefinition, error) {
 	raw, err := os.ReadFile(f.path)
 	if err != nil {
-		return AgentSettings{}, fmt.Errorf("read agent settings %s: %w", f.path, err)
+		return catalog.AgentDefinition{}, fmt.Errorf("read agent definition %s: %w", f.path, err)
 	}
-	var settings AgentSettings
-	if err := json.Unmarshal(raw, &settings); err != nil {
-		return AgentSettings{}, fmt.Errorf("parse agent settings %s: %w", f.path, err)
+	var def catalog.AgentDefinition
+	if err := json.Unmarshal(raw, &def); err != nil {
+		return catalog.AgentDefinition{}, fmt.Errorf("parse agent definition %s: %w", f.path, err)
 	}
-	return settings, nil
+	return def, nil
 }
 
 // ResolveCompaction equips a compaction under any agent this resolver
-// describes: the compactor the settings' method names and the limits the cut
-// and the projection are drawn under. It reads the same file as ResolveAgent
+// describes: the compactor the definition's method names and the limits the
+// cut and the projection are drawn under, taken from the same enriched
+// CompactionConfig the agent runs on. It reads the same file as ResolveAgent
 // and never builds the agent, so a process that only compacts pays for
-// neither its tools nor its prompt.
-func (f *FileResolver) ResolveCompaction(_ context.Context, _ string) (*CompactionPlan, error) {
+// neither its tools nor its prompt — only a compactor's model client, when
+// the method is "llm".
+func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string) (*CompactionPlan, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	settings, err := f.loadSettings()
+	def, err := f.loadDefinition()
 	if err != nil {
 		return nil, err
 	}
-	compaction := settings.Compaction
-	if compaction.Method == "" {
-		return nil, fmt.Errorf("the settings in %s name no compaction method", f.path)
+	return compactionPlan(ctx, def, f.models, f.catalog, f.secrets)
+}
+
+// compactionPlan resolves a definition's compaction block into the worker's
+// plan: the compactor the method names and the limits from the enriched
+// config, which is built without instantiating any agent.
+func compactionPlan(ctx context.Context, def catalog.AgentDefinition, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore) (*CompactionPlan, error) {
+	if def.Compaction.Method == "" {
+		return nil, errors.New("the definition names no compaction method")
 	}
-	if settings.Model.Name == "" || settings.Model.Source == "" {
-		return nil, errors.New("the settings name no model to ask")
+	if def.Model == "" {
+		return nil, errors.New("the definition names no model to ask")
 	}
-	factory, ok := f.modelSources[settings.Model.Source]
-	if !ok {
-		return nil, fmt.Errorf("no model source %s is held by this process", settings.Model.Source)
-	}
-	llm, err := factory(settings.Model)
+	provider, err := models.ResolveModel(ctx, def.Model, secrets)
 	if err != nil {
 		return nil, err
 	}
-	compactor, err := buildCompactor(compaction.Method, compaction.Model, llm, f.modelSources)
+	compactor, err := buildCompactor(ctx, def.Compaction, provider.LLM, models, secrets)
 	if err != nil {
 		return nil, err
 	}
+	cfg := enrichConfig(def, LookupModel(modelCatalog, def.Model))
 	return &CompactionPlan{
 		Compactor: compactor,
 		Limits: CompactionLimits{
-			KeepRecentTokens:   orDefault(compaction.KeepRecentTokens, DefaultKeepRecentTokens),
-			MaxToolResultChars: orDefault(compaction.MaxToolResultChars, DefaultMaxToolResultChars),
-			ArcThresholdTokens: orDefault(compaction.ArcThresholdTokens, DefaultArcThresholdTokens),
+			KeepRecentTokens:   cfg.Compaction.KeepRecentTokens,
+			MaxToolResultChars: cfg.Compaction.MaxToolResultChars,
+			ArcThresholdTokens: cfg.Compaction.ArcThresholdTokens,
 		},
 	}, nil
 }
 
-// build turns what the file says into the agent that runs it.
-func (f *FileResolver) build(settings AgentSettings) (*Agent, error) {
-	return buildAgent(settings, f.toolSources, f.skillSources, f.taskSources, f.modelSources, f.options...)
-}
-
-// buildAgent turns a definition's settings into the agent that runs it, using
-// the sources the process holds. Shared by FileResolver and CatalogResolver.
-func buildAgent(settings AgentSettings, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, modelSources map[string]ModelFactory, options ...AgentOption) (*Agent, error) {
-	if settings.Model.Name == "" || settings.Model.Source == "" {
-		return nil, errors.New("the settings name no model to ask")
+// buildAgent turns a definition into the agent that runs it, using the
+// sources the process holds. Shared by FileResolver and CatalogResolver.
+func buildAgent(ctx context.Context, def catalog.AgentDefinition, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...AgentOption) (*Agent, error) {
+	if def.Model == "" {
+		return nil, errors.New("the definition names no model to ask")
 	}
-	tools, err := SelectTools(settings.Tools, toolSources)
+	tools, err := SelectTools(def.Tools, toolSources)
 	if err != nil {
 		return nil, err
 	}
 	opts := options
-	if len(settings.Skills) > 0 {
-		skills, err := SelectSkills(settings.Skills, skillSources)
+	if len(def.Skills) > 0 {
+		skills, err := SelectSkills(def.Skills, skillSources)
 		if err != nil {
 			return nil, err
 		}
 		opts = append(slices.Clone(opts), WithSkills(skills))
 	}
-	if len(settings.Tasks) > 0 {
-		tasks, err := SelectTasks(settings.Tasks, taskSources)
+	if len(def.Tasks) > 0 {
+		tasks, err := SelectTasks(def.Tasks, taskSources)
 		if err != nil {
 			return nil, err
 		}
 		opts = append(slices.Clone(opts), WithTasks(tasks))
 	}
-	if len(settings.Interrupts) > 0 {
-		opts = append(slices.Clone(opts), WithInterrupts(settings.Interrupts))
+	if len(def.Interrupts) > 0 {
+		opts = append(slices.Clone(opts), WithInterrupts(def.Interrupts))
 	}
-	factory, ok := modelSources[settings.Model.Source]
-	if !ok {
-		return nil, fmt.Errorf("no model source %s is held by this process", settings.Model.Source)
-	}
-	llm, err := factory(settings.Model)
+	provider, err := models.ResolveModel(ctx, def.Model, secrets)
 	if err != nil {
 		return nil, err
 	}
-	if settings.TaskRole != "" {
-		setter, ok := llm.(TaskRoleSetter)
+	model := LookupModel(modelCatalog, def.Model)
+	if model.DefaultTaskRole != "" && model.DefaultTaskRole != "user" {
+		setter, ok := provider.LLM.(TaskRoleSetter)
 		if !ok {
-			return nil, fmt.Errorf("model source %s cannot carry task messages under a %q role", settings.Model.Source, settings.TaskRole)
+			return nil, fmt.Errorf("model %s cannot carry task messages under a %q role", def.Model, model.DefaultTaskRole)
 		}
-		if err := setter.SetTaskRole(settings.TaskRole); err != nil {
-			return nil, fmt.Errorf("task_role %q: %w", settings.TaskRole, err)
+		if err := setter.SetTaskRole(model.DefaultTaskRole); err != nil {
+			return nil, fmt.Errorf("task role %q: %w", model.DefaultTaskRole, err)
 		}
 	}
 
-	config := &AgentConfig{SystemPrompt: settings.SystemPrompt}
-	config.ContextWindow = contextWindowFor(settings.Model, settings.Defaults)
-	compaction := settings.Compaction
-	if compaction.Method != "" {
-		// The method names which compactor the worker resolves, not the
-		// agent: the agent's config only records that compaction is on.
-		config.Compaction = true
-		config.LowerBudget = orDefault(compaction.LowerBudget, config.ContextWindow*3/4)
-		// The higher budget sits just below the context window, leaving a
-		// reserve for one more tool result.
-		config.HigherBudget = orDefault(compaction.HigherBudget, config.ContextWindow-ContextWindowReserve)
-		config.MaxToolResultChars = orDefault(compaction.MaxToolResultChars, DefaultMaxToolResultChars)
-		config.ArcThresholdTokens = orDefault(compaction.ArcThresholdTokens, DefaultArcThresholdTokens)
-	}
+	config := enrichConfig(def, model)
+	opts = append(slices.Clone(opts), WithProjector(provider.Project))
 
 	// The compactor the method names is not built here: the agent only checks
 	// budgets and writes records, and ResolveCompaction equips the worker.
-	return NewAgent(config, tools, llm, opts...)
+	return NewAgent(config, tools, provider.LLM, opts...)
 }
 
-// contextWindowFor resolves the context window of a model: the settings'
-// per-model override, then its global default, then the built-in catalog.
-func contextWindowFor(ref ModelRef, defaults DefaultsSettings) int {
-	window := ContextWindow(ref)
-	if defaults.ContextWindow > 0 {
-		window = defaults.ContextWindow
+// enrichConfig resolves a definition into the enriched AgentConfig handed to
+// NewAgent: the model's catalog facts and the compaction budgets defaulted
+// from its context window. It builds no clients and no agent.
+func enrichConfig(def catalog.AgentDefinition, model Model) *AgentConfig {
+	config := &AgentConfig{SystemPrompt: def.SystemPrompt, Model: model}
+	compaction := def.Compaction
+	if compaction.Method != "" {
+		// The method names which compactor the worker resolves, not the
+		// agent: the agent's config only records that compaction is on.
+		config.Compaction = CompactionConfig{
+			Enabled:            true,
+			LowerBudget:        orDefault(compaction.LowerBudget, model.ContextWindow*3/4),
+			KeepRecentTokens:   orDefault(compaction.KeepRecentTokens, DefaultKeepRecentTokens),
+			MaxToolResultChars: orDefault(compaction.MaxToolResultChars, DefaultMaxToolResultChars),
+			ArcThresholdTokens: orDefault(compaction.ArcThresholdTokens, DefaultArcThresholdTokens),
+		}
+		// The higher budget sits just below the context window, leaving a
+		// reserve for one more tool result.
+		config.Compaction.HigherBudget = orDefault(compaction.HigherBudget, model.ContextWindow-ContextWindowReserve)
 	}
-	key := ref.Source + "/" + ref.Name
-	if v, ok := defaults.ContextWindows[key]; ok {
-		window = v
-	} else if v, ok := defaults.ContextWindows[ref.Name]; ok {
-		window = v
-	}
-	return window
+	return config
 }
 
-// orDefault returns value where the settings set one, and fallback where they
+// orDefault returns value where the definition set one, and fallback where it
 // left it at zero. A negative value is not "unset": -1 is the explicit marker
 // for a disabled limit, and it travels through as it is.
 func orDefault(value, fallback int) int {
@@ -431,24 +306,20 @@ func orDefault(value, fallback int) int {
 }
 
 // buildCompactor builds the compactor a method names. The LLM method may name
-// its own model, defaulting to the agent's; the provider method uses the
-// agent's client and needs an endpoint on it.
-func buildCompactor(method string, modelRef *ModelRef, agentLLM LLM, sources map[string]ModelFactory) (Compactor, error) {
-	switch method {
+// its own model as "<source>/<name>", defaulting to the agent's; the provider
+// method uses the agent's client and needs an endpoint on it.
+func buildCompactor(ctx context.Context, compaction catalog.CompactionDefinition, agentLLM LLM, models ModelResolver, secrets common.SecretStore) (Compactor, error) {
+	switch compaction.Method {
 	case CompactionMethodPrune:
 		return PruneCompactor{}, nil
 	case CompactionMethodLLM:
 		llm := agentLLM
-		if modelRef != nil {
-			factory, ok := sources[modelRef.Source]
-			if !ok {
-				return nil, fmt.Errorf("no model source %s is held by this process", modelRef.Source)
-			}
-			built, err := factory(*modelRef)
+		if compaction.Model != "" {
+			provider, err := models.ResolveModel(ctx, compaction.Model, secrets)
 			if err != nil {
 				return nil, err
 			}
-			llm = built
+			llm = provider.LLM
 		}
 		transcriptLLM, ok := llm.(TranscriptLLM)
 		if !ok {
@@ -458,7 +329,7 @@ func buildCompactor(method string, modelRef *ModelRef, agentLLM LLM, sources map
 	case CompactionMethodProvider:
 		return &ProviderCompactor{LLM: agentLLM}, nil
 	default:
-		return nil, fmt.Errorf("unknown compaction method %q", method)
+		return nil, fmt.Errorf("unknown compaction method %q", compaction.Method)
 	}
 }
 
@@ -466,14 +337,14 @@ func buildCompactor(method string, modelRef *ModelRef, agentLLM LLM, sources map
 // offers exactly those, in the order they are named, each run by the source
 // that holds it.
 //
-// A ref naming a source the process does not hold, or a tool its source does
-// not, is refused rather than skipped: a definition that silently offered
+// A binding naming a source the process does not hold, or a tool its source
+// does not, is refused rather than skipped: a definition that silently offered
 // fewer tools than it asked for would have the model plan around tools that
 // do not exist. The same goes for a tool named twice, since the model picks
 // by name and the agent routes by name, so one name must mean one tool.
-func SelectTools(refs []ToolRef, sources map[string]ToolProvider) (ToolProvider, error) {
+func SelectTools(bindings []catalog.ToolBinding, sources map[string]ToolProvider) (ToolProvider, error) {
 	selected := selectedTools{order: []string{}, byName: map[string]ToolProvider{}}
-	for _, ref := range refs {
+	for _, ref := range bindings {
 		source, ok := sources[ref.Source]
 		if !ok {
 			return nil, fmt.Errorf("no tool source %s is held by this process", ref.Source)
@@ -533,9 +404,9 @@ func (s selectedTools) Invoke(ctx context.Context, name string, args any) (ToolO
 // SelectTools does: a definition that silently offered fewer skills than it
 // asked for would have the model plan around skills that do not exist, and one
 // name must mean one skill.
-func SelectSkills(refs []SkillRef, sources map[string]SkillSource) (SkillSet, error) {
+func SelectSkills(bindings []catalog.SkillBinding, sources map[string]SkillSource) (SkillSet, error) {
 	selected := selectedSkills{order: []string{}, byName: map[string]SkillSource{}}
-	for _, ref := range refs {
+	for _, ref := range bindings {
 		source, ok := sources[ref.Source]
 		if !ok {
 			return nil, fmt.Errorf("no skill source %s is held by this process", ref.Source)
@@ -580,13 +451,13 @@ func (s selectedSkills) Get(name string) (Skill, bool) {
 // SelectTasks turns the tasks a definition names into the source that offers
 // exactly those, in the order they are named, each started and reached by the
 // source that holds it. It refuses what it cannot resolve, for the same
-// reasons SelectTools does: a definition that silently offered fewer tasks
-// than it asked for would have the model plan around tasks that do not exist,
-// one name must mean one task, and a kind the source does not hold has no way
-// to be started.
-func SelectTasks(refs []TaskRef, sources map[string]TaskSource) (TaskSource, error) {
+// reasons SelectTools does: a definition that silently offered fewer tasks than
+// it asked for would have the model plan around tasks that do not exist, one
+// name must mean one task, and a kind the source does not hold has no way to
+// be started.
+func SelectTasks(bindings []catalog.TaskBinding, sources map[string]TaskSource) (TaskSource, error) {
 	selected := &selectedTasks{order: []string{}, byName: map[string]TaskSource{}}
-	for _, ref := range refs {
+	for _, ref := range bindings {
 		source, ok := sources[ref.Source]
 		if !ok {
 			return nil, fmt.Errorf("no task source %s is held by this process", ref.Source)

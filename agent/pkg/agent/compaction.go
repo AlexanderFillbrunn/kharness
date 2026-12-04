@@ -57,7 +57,7 @@ var errSuspended = errors.New("arc suspended for compaction")
 // compactionEnabled reports whether the agent runs the compaction checks at
 // all: compaction on and a lower budget to check against.
 func (c *AgentConfig) compactionEnabled() bool {
-	return c.Compaction && c.LowerBudget > 0
+	return c.Compaction.Enabled && c.Compaction.LowerBudget > 0
 }
 
 // CompactionLimits are the worker-side compaction knobs: what the cut and the
@@ -92,37 +92,9 @@ func (l CompactionLimits) projectionOptions() history.ProjectionOptions {
 // projection of the arc it is working.
 func (c *AgentConfig) projectionOptions() history.ProjectionOptions {
 	return history.ProjectionOptions{
-		MaxToolResultChars: c.MaxToolResultChars,
-		ArcThresholdTokens: c.ArcThresholdTokens,
+		MaxToolResultChars: c.Compaction.MaxToolResultChars,
+		ArcThresholdTokens: c.Compaction.ArcThresholdTokens,
 	}
-}
-
-// ContextWindow is the size of the context a model accepts, looked up by the
-// model ref the definition names. The catalog holds per-model overrides; a
-// model not in it gets DefaultContextWindow, and the settings file can
-// override both.
-const DefaultContextWindow = 32000
-
-var contextWindowCatalog = map[string]int{
-	"gpt-5":           400000,
-	"gpt-5-mini":      400000,
-	"gpt-4o":          128000,
-	"gpt-4o-mini":     128000,
-	"claude-sonnet-4": 200000,
-	"claude-opus-4":   200000,
-}
-
-// ContextWindow returns the context window of the model the ref names.
-func ContextWindow(ref ModelRef) int {
-	if ref.Source != "" {
-		if v, ok := contextWindowCatalog[ref.Source+"/"+ref.Name]; ok {
-			return v
-		}
-	}
-	if v, ok := contextWindowCatalog[ref.Name]; ok {
-		return v
-	}
-	return DefaultContextWindow
 }
 
 // checkCompaction runs the two budget checks after every round. The lower
@@ -137,15 +109,15 @@ func (a Agent) checkCompaction(ctx context.Context, state *agentState, done bool
 	if !cfg.compactionEnabled() {
 		return nil
 	}
-	if state.history.CompactionDue(cfg.LowerBudget) {
+	if state.history.CompactionDue(cfg.Compaction.LowerBudget) {
 		if _, err := a.ensureCompactionRequest(ctx, state); err != nil {
 			return err
 		}
 	}
-	if done || cfg.HigherBudget <= 0 {
+	if done || cfg.Compaction.HigherBudget <= 0 {
 		return nil
 	}
-	if state.history.EstimateAbove(state.history.Watermark()) > cfg.HigherBudget {
+	if state.history.EstimateAbove(state.history.Watermark()) > cfg.Compaction.HigherBudget {
 		// The lower budget is the smaller number and was checked first on
 		// this same round, so the request stands; one compaction per episode.
 		requestID, err := a.ensureCompactionRequest(ctx, state)

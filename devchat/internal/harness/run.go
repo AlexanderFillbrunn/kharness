@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
@@ -38,10 +39,6 @@ When you need a decision or information from the user, call ask_user with one or
 // what the command opened for the log file, handed to every library component
 // so their records land in one place.
 func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
-	apiKey := os.Getenv("OPENAI_API_KEY")
-	if apiKey == "" {
-		return fmt.Errorf("OPENAI_API_KEY is not set")
-	}
 
 	store, err := common.OpenFile(storePath)
 	if err != nil {
@@ -63,14 +60,22 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// exist and how to reach them. "openai" is the vendor's own, and "local"
 	// is any OpenAI-compatible endpoint this process is pointed at, so a
 	// definition asks a source and never says where the source lives.
-	openai := func(ref agent.ModelRef) (agent.LLM, error) {
-		return agent.NewOpenAI(apiKey, ref.Name), nil
-	}
-	modelSources := map[string]agent.ModelFactory{"openai": openai}
-	if baseURL := os.Getenv("OPENAI_BASE_URL"); baseURL != "" {
-		modelSources["local"] = func(ref agent.ModelRef) (agent.LLM, error) {
-			return agent.NewOpenAI(apiKey, ref.Name, agent.WithBaseURL(baseURL)), nil
+	// Credentials are resolved per actor from the environment at resolve
+	// time: <USER>_OPENAI_API_KEY wins over the shared OPENAI_API_KEY.
+	secrets := common.EnvSecretStore{}
+	provider := func(key, name string, opts ...agent.OpenAIOption) agent.ModelFactory {
+		return func(ctx context.Context, store common.SecretStore, model string) (agent.ModelProvider, error) {
+			k, err := store.Get(ctx, userID, key)
+			if err != nil {
+				return agent.ModelProvider{}, err
+			}
+			all := append([]agent.OpenAIOption(nil), opts...)
+			return agent.ModelProvider{LLM: agent.NewOpenAI(k, model, all...), Project: agent.HistoryProjector{}}, nil
 		}
+	}
+	models := agent.MapModelResolvers{"openai": provider("openai_api_key", "")}
+	if baseURL := os.Getenv("OPENAI_BASE_URL"); baseURL != "" {
+		models["local"] = provider("local_api_key", "", agent.WithBaseURL(baseURL))
 	}
 
 	// The settings file is what the resolver reads, so the prompt, the model
@@ -100,7 +105,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// "local" is the one task source this harness holds: the canned tasks
 	// compiled into it. Like the tools, a settings file may name no other.
 	taskSources := map[string]agent.TaskSource{"local": runner}
-	resolver := agent.NewFileResolver(settingsPath, sources, skillSources, taskSources, modelSources, agent.WithLogging(logger))
+	resolver := agent.NewFileResolver(settingsPath, sources, skillSources, taskSources, models, agent.DefaultModelCatalog, secrets, agent.WithLogging(logger))
 
 	// The sinks report into the interface, and the interface cannot exist
 	// until the model is built, so they go through a sender that is pointed at
@@ -242,18 +247,17 @@ func writeDefaultSettings(path string) error {
 	if err := writeDefaultSkill(skillsRoot); err != nil {
 		return err
 	}
-	settings := agent.AgentSettings{
+	settings := catalog.AgentDefinition{
 		SystemPrompt: defaultSystemPrompt,
-		Model:        agent.ModelRef{Source: "openai", Name: "gpt-5"},
-		TaskRole:     "developer",
-		Tools: []agent.ToolRef{
+		Model:        "openai/gpt-5",
+		Tools: []catalog.ToolBinding{
 			{Source: "local", Name: "list_pods"},
 			{Source: "local", Name: "wait"},
 			{Source: "local", Name: "restart_deployment"},
 		},
-		Skills: []agent.SkillRef{{Source: "local", Name: defaultSkillName}},
-		Tasks:  []agent.TaskRef{{Source: "local", Name: auditTaskName}},
-		Interrupts: []agent.InterruptSpec{{
+		Skills: []catalog.SkillBinding{{Source: "local", Name: defaultSkillName}},
+		Tasks:  []catalog.TaskBinding{{Source: "local", Name: auditTaskName}},
+		Interrupts: []catalog.InterruptSpec{{
 			Name:        "ask_user",
 			Description: "Ask the user one or more questions. The conversation is held until they answer.",
 			RequestSchema: map[string]any{
@@ -343,14 +347,14 @@ func writeDefaultSkill(root string) error {
 // readSettings parses the settings file, for the interface as much as the
 // resolver: the header shows the model the definition names, not one the
 // process holds a pointer to.
-func readSettings(path string) (agent.AgentSettings, error) {
+func readSettings(path string) (catalog.AgentDefinition, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return agent.AgentSettings{}, err
+		return catalog.AgentDefinition{}, err
 	}
-	var settings agent.AgentSettings
+	var settings catalog.AgentDefinition
 	if err := json.Unmarshal(raw, &settings); err != nil {
-		return agent.AgentSettings{}, fmt.Errorf("parse agent settings %s: %w", path, err)
+		return catalog.AgentDefinition{}, fmt.Errorf("parse agent definition %s: %w", path, err)
 	}
 	return settings, nil
 }
@@ -358,7 +362,7 @@ func readSettings(path string) (agent.AgentSettings, error) {
 // writeSettings puts the settings back, which is how /model changes the model:
 // the file is the definition, the resolver rereads it on the next arc, and one
 // run never changes the model another arc is already asking.
-func writeSettings(path string, settings agent.AgentSettings) error {
+func writeSettings(path string, settings catalog.AgentDefinition) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}

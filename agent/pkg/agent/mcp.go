@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
 // This file bridges one MCP server into an agent's tool surface: WithMCP
@@ -40,11 +43,13 @@ type MCPServerConfig struct {
 	Prefix string
 
 	// HTTPClient is the client for HTTP transports. When nil, one is built
-	// from AuthToken and Headers; pass one to control TLS, proxies, timeouts.
+	// from the resolved AuthKey and Headers; pass one to control TLS, proxies, timeouts.
 	HTTPClient *http.Client
 
-	// AuthToken is sent as a bearer token on every request.
-	AuthToken string
+	// AuthKey names the secret the bearer token is resolved from, per actor
+	// in the context, via the SecretStore given to WithMCP. The token itself
+	// never appears in the config.
+	AuthKey string
 
 	// Headers are sent on every request, after AuthToken.
 	Headers map[string]string
@@ -66,9 +71,9 @@ const DefaultMCPConnectTimeout = 10 * time.Second
 // while the agent is built, so an unreachable server or a name collision with
 // a local tool fails NewAgent rather than a run. The session lives as long as
 // the agent.
-func WithMCP(cfg MCPServerConfig) AgentOption {
+func WithMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) AgentOption {
 	return func(a *Agent) error {
-		provider, err := connectMCP(cfg)
+		provider, err := connectMCP(ctx, secrets, cfg)
 		if err != nil {
 			return err
 		}
@@ -96,16 +101,20 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // connectMCP dials the server and lists its tools once.
-func connectMCP(cfg MCPServerConfig) (*mcpToolProvider, error) {
+func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) (*mcpToolProvider, error) {
+	token, err := resolveAuth(ctx, secrets, cfg.AuthKey)
+	if err != nil {
+		return nil, err
+	}
 	if cfg.Name == "" {
 		return nil, fmt.Errorf("an MCP server needs a name")
 	}
 	logger := resolveLogger(cfg.Logger).With("component", "mcp", "server", cfg.Name)
 
 	httpClient := cfg.HTTPClient
-	if httpClient == nil && (cfg.AuthToken != "" || len(cfg.Headers) > 0) {
+	if httpClient == nil && (token != "" || len(cfg.Headers) > 0) {
 		httpClient = &http.Client{Transport: &headerTransport{
-			base: http.DefaultTransport, token: cfg.AuthToken, headers: cfg.Headers,
+			base: http.DefaultTransport, token: token, headers: cfg.Headers,
 		}}
 	}
 	transport := cfg.Transport
@@ -127,7 +136,7 @@ func connectMCP(cfg MCPServerConfig) (*mcpToolProvider, error) {
 	if timeout <= 0 {
 		timeout = DefaultMCPConnectTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "kube-agent", Version: "dev"}, nil)
@@ -212,4 +221,17 @@ func (p *mcpToolProvider) Invoke(ctx context.Context, name string, args any) (To
 		return ToolOutcome{}, fmt.Errorf("tool %s returned no result", name)
 	}
 	return ToolOutcome{Result: resultValue(result), IsError: result.IsError}, nil
+}
+
+// resolveAuth resolves the bearer token from the auth key for the actor in
+// ctx. An empty key means no auth. The token never leaves this function's
+// caller's transport.
+func resolveAuth(ctx context.Context, secrets common.SecretStore, key string) (string, error) {
+	if key == "" {
+		return "", nil
+	}
+	if secrets == nil {
+		return "", fmt.Errorf("auth key %q named but no secret store given", key)
+	}
+	return secrets.Get(ctx, users.ActorFrom(ctx).String(), key)
 }

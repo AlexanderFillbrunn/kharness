@@ -15,7 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"fillbrunn.ai/kube-agent/agent/pkg/agent"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )
 
@@ -112,7 +112,7 @@ type model struct {
 	// settings is the definition the resolver reads, held so the header shows
 	// the model it names and /model can rewrite it. It is only ever changed
 	// between turns, and the resolver rereads the file on the next arc.
-	settings     agent.AgentSettings
+	settings     catalog.AgentDefinition
 	settingsPath string
 
 	// cancel stops the run in progress, and is nil when nothing is running.
@@ -314,7 +314,7 @@ func emptyAnswer(answer any) bool {
 	return false
 }
 
-func newModel(s *session, sender *sender, settings agent.AgentSettings, settingsPath string, existing *transcript) model {
+func newModel(s *session, sender *sender, settings catalog.AgentDefinition, settingsPath string, existing *transcript) model {
 	input := textarea.New()
 	input.Placeholder = "Ask about the cluster…"
 	input.ShowLineNumbers = false
@@ -572,5 +572,5 @@ func (m model) headerView(width int) string {
 	if m.transcript != nil {
 		running = m.transcript.runningTasks()
 	}
-	return renderHeader(m.settings.Model.Name, running, width)
+	return renderHeader(m.settings.Model, running, width)
 }
