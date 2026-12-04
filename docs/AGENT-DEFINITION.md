@@ -107,8 +107,6 @@ type Model struct { // resolved model facts, from the model catalog
 	API             API
 	ContextWindow   int
 	Reasoning       bool
-	CostInputPerM   float64
-	CostOutputPerM  float64
 	DefaultTaskRole string
 }
 
