@@ -41,8 +41,11 @@ and MCP/A2A configs. Secrets are referenced by key, never carried as values,
 and never appear in the definition, the config, the DB, or the log.
 
 *REQ-5* Provider-shaped projection lives with the inference resolver: a model
-source resolves to a `ModelProvider{LLM, Projector}`, and the agent calls the
-projector instead of `history.Project` directly.
+ref resolves to a `ModelProvider{LLM, Projector}`, and the agent calls the
+projector instead of `history.Project` directly. Projection modes
+(`history.Modes`: foreign-arc / pending / tool-event treatments) are
+session-level — stored on `kharness_api_sessions.modes`, fixed at session
+creation — not agent-level; the agent passes the session's modes through.
 
 Types
 --------------------
@@ -159,7 +162,7 @@ type ModelProvider struct {
 }
 
 type Projector interface {
-	Project(h *history.History, arcID common.EventID, modes []string, opts history.ProjectionOptions) (*history.ModelTranscript, error)
+	Project(h *history.History, arcID common.EventID, modes history.Modes, opts history.ProjectionOptions) (*history.ModelTranscript, error)
 }
 ```
 
