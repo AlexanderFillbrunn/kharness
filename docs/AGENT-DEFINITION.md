@@ -126,12 +126,12 @@ type SecretStore interface {
 	Get(ctx context.Context, actor, key string) (string, error)
 }
 
-// ModelSource describes how to reach one API kind. It holds no credentials:
-// the store travels with the resolve call.
+// ModelSource describes one API kind the process can serve. It holds no
+// credentials and no connection details: the store travels with the resolve
+// call, and BaseURL & co. are captured in the New closure.
 type ModelSource struct {
-	API     API
-	BaseURL string
-	New     ModelFactory
+	API API
+	New ModelFactory
 }
 
 type ModelSourceResolver interface {
@@ -189,10 +189,10 @@ Flow
 AgentDefinition (kharness_agents row, or settings file)
    │  ResolveAgent(ctx with actor, agentID) — inside the lease
    │  split Model on first "/" → (source, name)
-   │  ModelSourceResolver.ResolveSource(ctx, source, secrets) → ModelSource{API, BaseURL, New}
+   │  ModelSourceResolver.ResolveSource(ctx, source, secrets) → ModelSource{API, New}
    │  source.New(ctx, secrets, name)
    │    • creds = secrets.Get(ctx, ActorFrom(ctx), source+"_api_key")
-   │    • llm   = New<API>(creds, name, BaseURL) + that API's Projector
+   │    • llm   = New<API>(creds, name) with the source's base URL + that API's Projector
    │  model catalog Lookup("<source>/<name>") → Model facts
    │  fill CompactionConfig defaults from Model.ContextWindow
    ▼
