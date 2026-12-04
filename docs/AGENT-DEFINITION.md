@@ -32,7 +32,7 @@ Every field is concrete: no refs, no "unset" markers. It is produced outside
 the agent, by the resolver, and the agent never resolves anything itself.
 
 *REQ-3* The model is named as a string `"<source>/<name>"`: `source` selects the
-model source via a `ModelSourceResolver` interface, `name` is the model
+model source via a `ModelResolver` interface, `name` is the model
 identifier passed to that source's factory.
 
 *REQ-4* Credentials are resolved per actor at resolve time, inside the lease,
@@ -126,21 +126,32 @@ type SecretStore interface {
 	Get(ctx context.Context, actor, key string) (string, error)
 }
 
-// ModelSource describes one API kind the process can serve. It holds no
-// credentials and no connection details: the store travels with the resolve
-// call, and BaseURL & co. are captured in the New closure.
-type ModelSource struct {
-	API API
-	New ModelFactory
-}
-
-type ModelSourceResolver interface {
-	ResolveSource(ctx context.Context, source string, secrets SecretStore) (ModelSource, error)
-}
-
-type MapModelSources map[string]ModelSource // default static implementation
-
+// ModelFactory builds the provider for one model of a source: resolves the
+// credentials per actor via the store, constructs the client (base URL & co.
+// captured in the closure), and attaches the API's projector.
 type ModelFactory func(ctx context.Context, secrets SecretStore, name string) (ModelProvider, error)
+
+// ModelResolver resolves a model ref "<source>/<name>" to a ready provider.
+type ModelResolver interface {
+	ResolveModel(ctx context.Context, ref string, secrets SecretStore) (ModelProvider, error)
+}
+
+// MapModelResolvers is the default resolver: factories keyed by source; the
+// ref is split on the first "/" and the source's factory builds the provider.
+// A DB- or vault-backed lookup later is just another ModelResolver.
+type MapModelResolvers map[string]ModelFactory
+
+func (m MapModelResolvers) ResolveModel(ctx context.Context, ref string, secrets SecretStore) (ModelProvider, error) {
+	source, name, err := SplitRef(ref)
+	if err != nil {
+		return ModelProvider{}, err
+	}
+	factory, ok := m[source]
+	if !ok {
+		return ModelProvider{}, fmt.Errorf("no model source %q", source)
+	}
+	return factory(ctx, secrets, name)
+}
 
 type ModelProvider struct {
 	LLM     LLM
@@ -188,12 +199,10 @@ Flow
 ```
 AgentDefinition (kharness_agents row, or settings file)
    │  ResolveAgent(ctx with actor, agentID) — inside the lease
-   │  split Model on first "/" → (source, name)
-   │  ModelSourceResolver.ResolveSource(ctx, source, secrets) → ModelSource{API, New}
-   │  source.New(ctx, secrets, name)
-   │    • creds = secrets.Get(ctx, ActorFrom(ctx), source+"_api_key")
-   │    • llm   = New<API>(creds, name) with the source's base URL + that API's Projector
-   │  model catalog Lookup("<source>/<name>") → Model facts
+   │  ModelResolver.ResolveModel(ctx, def.Model, secrets)
+   │    • split "<source>/<name>", creds = secrets.Get(ctx, ActorFrom(ctx), source+"_api_key")
+   │    • ModelProvider{LLM: New<API>(creds, name), Project: that API's projector}
+   │  model catalog Lookup(def.Model) → Model facts (API, ContextWindow, ...)
    │  fill CompactionConfig defaults from Model.ContextWindow
    ▼
 AgentConfig → NewAgent(config, tools, llm, opts...)
@@ -215,7 +224,7 @@ Change list
    opaque `Config` blob.
 4. `agent/pkg/agent`: delete `AgentSettings`/`CompactionSettings`/
    `DefaultsSettings`/`ModelRef`; `FileResolver` and `CatalogResolver` take a
-   `ModelSourceResolver` and consume `catalog.AgentDefinition` directly
+   `ModelResolver` and consume `catalog.AgentDefinition` directly
    (`settingsOf` disappears); `buildAgent` becomes the enrich step producing
    `AgentConfig` with nested `CompactionConfig` and `Model`.
 5. `agent/pkg/agent`: `AgentConfig` loses the flat compaction fields for
@@ -227,7 +236,7 @@ Change list
    `history.Project`); `ModelFactory` returns `ModelProvider`.
 7. `proto/pkg/common`: add the shared `SecretStore` interface; `MCPServerConfig`
    and `A2AConfig` switch from `AuthToken` to `AuthKey`, resolved at build.
-8. `devchat/internal/harness`: wire `MapModelSources` with an env-based
+8. `devchat/internal/harness`: wire `MapModelResolvers` with an env-based
    `SecretStore` (`<ACTOR>_<KEY>`, fallback `<KEY>`).
 
 Open points
