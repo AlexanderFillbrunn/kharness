@@ -148,7 +148,7 @@ func NewAgent(config *AgentConfig, tools ToolProvider, provider ModelProvider, o
 		tools = NewToolRegistry()
 	}
 
-	agent := &Agent{config: config, tools: tools, llm: provider.LLM, systemPrompt: config.SystemPrompt, projector: provider.Project}
+	agent := &Agent{config: config, tools: tools, provider: provider, systemPrompt: config.SystemPrompt}
 	for _, option := range options {
 		if err := option(agent); err != nil {
 			return nil, err

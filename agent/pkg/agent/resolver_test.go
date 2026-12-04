@@ -133,10 +133,10 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 	if fresh == first || fresh.config.SystemPrompt != "second" {
 		t.Errorf("a changed file resolved to %+v, want a fresh agent on the new prompt", fresh.config)
 	}
-	if fresh.llm == first.llm {
+	if fresh.provider.LLM == first.provider.LLM {
 		t.Error("the model did not change with the file")
 	}
-	if name := fresh.llm.(*namedLLM).name; name != "gpt-5-mini" {
+	if name := fresh.provider.LLM.(*namedLLM).name; name != "gpt-5-mini" {
 		t.Errorf("the factory built %q, want the model the file names", name)
 	}
 }
@@ -294,7 +294,7 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if role := agent.llm.(*roleLLM).role; role != "developer" {
+	if role := agent.provider.LLM.(*roleLLM).role; role != "developer" {
 		t.Errorf("task role = %q, want developer", role)
 	}
 
@@ -304,7 +304,7 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	if agent, err = resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if role := agent.llm.(*roleLLM).role; role != "" {
+	if role := agent.provider.LLM.(*roleLLM).role; role != "" {
 		t.Errorf("task role = %q, want unset when the catalog names none", role)
 	}
 
