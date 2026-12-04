@@ -55,9 +55,9 @@ type AgentDefinition struct {
 	Description  string               `json:"description,omitempty"`
 	SystemPrompt string               `json:"system_prompt,omitempty"`
 	Model        string               `json:"model"` // "<source>/<name>"
-	Tools        []ToolRef            `json:"tools"`
-	Skills       []SkillRef           `json:"skills,omitempty"`
-	Tasks        []TaskRef            `json:"tasks,omitempty"`
+	Tools        []ToolBinding            `json:"tools"`
+	Skills       []SkillBinding           `json:"skills,omitempty"`
+	Tasks        []TaskBinding            `json:"tasks,omitempty"`
 	Interrupts   []InterruptSpec      `json:"interrupts,omitempty"`
 	Compaction   CompactionDefinition `json:"compaction,omitempty"`
 	Data         map[string]any       `json:"data,omitempty"` // hook overflow
@@ -65,9 +65,9 @@ type AgentDefinition struct {
 	UpdatedAt    time.Time            `json:"updated_at,omitempty"`
 }
 
-type ToolRef  struct{ Source, Name string }
-type SkillRef struct{ Source, Name string }
-type TaskRef  struct{ Source, Name string }
+type ToolBinding  struct{ Source, Name string }
+type SkillBinding struct{ Source, Name string }
+type TaskBinding  struct{ Source, Name string }
 
 type CompactionDefinition struct {
 	Method             string    `json:"method,omitempty"` // "llm" | "prune" | "provider"; "" = off
@@ -208,7 +208,7 @@ agent build. Static non-secret headers stay as plain values.
 
 Change list
 --------------------
-1. `proto/pkg/catalog`: add `AgentDefinition`, `ToolRef`/`SkillRef`/`TaskRef`,
+1. `proto/pkg/catalog`: add `AgentDefinition`, `ToolBinding`/`SkillBinding`/`TaskBinding`,
    `InterruptSpec`, `CompactionDefinition`; delete `AgentDef`; retype
    `AgentStore`, `MemAgentStore`, scan/webhooks/hooks to `*AgentDefinition`.
 2. `pginfra`: new `kharness_agents` schema above; `AgentStore` reads/writes
