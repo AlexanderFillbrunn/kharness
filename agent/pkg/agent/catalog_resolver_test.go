@@ -30,7 +30,7 @@ func testModelResolver() MapModelResolvers {
 func TestCatalogResolverBuildsFromDefinition(t *testing.T) {
 	ctx := context.Background()
 	store := catalog.NewMemAgentStore()
-	if err := store.CreateAgent(ctx, catalog.AgentDefinition{Name: "helper", SystemPrompt: "be helpful", Model: "test/m1"}); err != nil {
+	if err := store.CreateAgent(ctx, common.AgentDefinition{Name: "helper", SystemPrompt: "be helpful", Model: "test/m1"}); err != nil {
 		t.Fatal(err)
 	}
 	r := NewCatalogResolver(store, nil, nil, nil, testModelResolver(), nil, nil)
@@ -49,7 +49,7 @@ func TestCatalogResolverBuildsFromDefinition(t *testing.T) {
 func TestChainResolversFirstHitWins(t *testing.T) {
 	ctx := context.Background()
 	store := catalog.NewMemAgentStore()
-	if err := store.CreateAgent(ctx, catalog.AgentDefinition{Name: "from-catalog", Model: "test/m1"}); err != nil {
+	if err := store.CreateAgent(ctx, common.AgentDefinition{Name: "from-catalog", Model: "test/m1"}); err != nil {
 		t.Fatal(err)
 	}
 	fixed := NewFixedResolver(nil) // errors: no agent given

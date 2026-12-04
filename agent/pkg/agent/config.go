@@ -10,7 +10,7 @@ import (
 )
 
 // AgentConfig is what an agent is built with, and holds nothing that differs
-// from one run to the next. It is the enriched form of a catalog.AgentDefinition:
+// from one run to the next. It is the enriched form of a common.AgentDefinition:
 // produced by the resolver, every field concrete — no refs, no unset values.
 // Following a run is not here: notification hangs off the persistor, so an
 // agent has no idea whether anybody is watching. See common.EventSink and

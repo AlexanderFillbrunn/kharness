@@ -44,7 +44,7 @@ func (s *Server) sessionOr404(w http.ResponseWriter, r *http.Request, sid string
 
 // --- agents ---
 
-func agentDTO(a catalog.AgentDefinition) apiproto.AgentDTO {
+func agentDTO(a common.AgentDefinition) apiproto.AgentDTO {
 	return apiproto.AgentDTO(a)
 }
 
@@ -62,7 +62,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeHookErr(w, err)
 		return
 	}
-	def := catalog.AgentDefinition(req)
+	def := common.AgentDefinition(req)
 	if s.Hooks.BeforeAgentCreate != nil {
 		ch, err := s.Hooks.BeforeAgentCreate(r.Context(), &def)
 		if err := beforeChange(&def, users.Actor{}, ch, err); err != nil {
@@ -138,7 +138,7 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 		writeHookErr(w, err)
 		return
 	}
-	def := catalog.AgentDefinition(req)
+	def := common.AgentDefinition(req)
 	if s.Hooks.BeforeAgentUpdate != nil {
 		ch, err := s.Hooks.BeforeAgentUpdate(r.Context(), &def)
 		if err := beforeChange(&def, users.Actor{}, ch, err); err != nil {

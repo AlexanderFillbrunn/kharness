@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
@@ -53,7 +52,7 @@ func (m MapModelCatalog) Lookup(ref string) (Model, bool) {
 	if v, ok := m[ref]; ok {
 		return v, true
 	}
-	_, name, err := catalog.SplitRef(ref)
+	_, name, err := common.SplitRef(ref)
 	if err != nil {
 		return Model{}, false
 	}
@@ -132,7 +131,7 @@ type MapModelResolvers map[string]ModelFactory
 
 // ResolveModel resolves the ref through the source's factory.
 func (m MapModelResolvers) ResolveModel(ctx context.Context, ref string, secrets common.SecretStore) (ModelProvider, error) {
-	source, name, err := catalog.SplitRef(ref)
+	source, name, err := common.SplitRef(ref)
 	if err != nil {
 		return ModelProvider{}, err
 	}

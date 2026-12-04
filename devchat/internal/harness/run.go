@@ -15,7 +15,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
@@ -247,17 +246,17 @@ func writeDefaultSettings(path string) error {
 	if err := writeDefaultSkill(skillsRoot); err != nil {
 		return err
 	}
-	settings := catalog.AgentDefinition{
+	settings := common.AgentDefinition{
 		SystemPrompt: defaultSystemPrompt,
 		Model:        "openai/gpt-5",
-		Tools: []catalog.ToolBinding{
+		Tools: []common.ToolBinding{
 			{Source: "local", Name: "list_pods"},
 			{Source: "local", Name: "wait"},
 			{Source: "local", Name: "restart_deployment"},
 		},
-		Skills: []catalog.SkillBinding{{Source: "local", Name: defaultSkillName}},
-		Tasks:  []catalog.TaskBinding{{Source: "local", Name: auditTaskName}},
-		Interrupts: []catalog.InterruptSpec{{
+		Skills: []common.SkillBinding{{Source: "local", Name: defaultSkillName}},
+		Tasks:  []common.TaskBinding{{Source: "local", Name: auditTaskName}},
+		Interrupts: []common.InterruptSpec{{
 			Name:        "ask_user",
 			Description: "Ask the user one or more questions. The conversation is held until they answer.",
 			RequestSchema: map[string]any{
@@ -347,14 +346,14 @@ func writeDefaultSkill(root string) error {
 // readSettings parses the settings file, for the interface as much as the
 // resolver: the header shows the model the definition names, not one the
 // process holds a pointer to.
-func readSettings(path string) (catalog.AgentDefinition, error) {
+func readSettings(path string) (common.AgentDefinition, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return catalog.AgentDefinition{}, err
+		return common.AgentDefinition{}, err
 	}
-	var settings catalog.AgentDefinition
+	var settings common.AgentDefinition
 	if err := json.Unmarshal(raw, &settings); err != nil {
-		return catalog.AgentDefinition{}, fmt.Errorf("parse agent definition %s: %w", path, err)
+		return common.AgentDefinition{}, fmt.Errorf("parse agent definition %s: %w", path, err)
 	}
 	return settings, nil
 }
@@ -362,7 +361,7 @@ func readSettings(path string) (catalog.AgentDefinition, error) {
 // writeSettings puts the settings back, which is how /model changes the model:
 // the file is the definition, the resolver rereads it on the next arc, and one
 // run never changes the model another arc is already asking.
-func writeSettings(path string, settings catalog.AgentDefinition) error {
+func writeSettings(path string, settings common.AgentDefinition) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}

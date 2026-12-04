@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -56,7 +55,7 @@ type Agent struct {
 	// interruptSpecs are the configured interrupts, in declaration order.
 	// Nil and empty for an agent with no interrupts configured, in which
 	// case no tool raises one.
-	interruptSpecs []catalog.InterruptSpec
+	interruptSpecs []common.InterruptSpec
 
 
 	// hooks are the agent's extension points, consulted at the points the

@@ -8,20 +8,20 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 // WithInterrupts gives an agent the interrupts its definition names. Each
 // becomes a tool that raises an arc-wide interrupt when called.
-func WithInterrupts(specs []catalog.InterruptSpec) AgentOption {
+func WithInterrupts(specs []common.InterruptSpec) AgentOption {
 	return func(a *Agent) error {
 		for i, spec := range specs {
 			if spec.Name == "" {
 				return errors.New("an interrupt needs a name")
 			}
-			if slices.ContainsFunc(specs[:i], func(prev catalog.InterruptSpec) bool { return prev.Name == spec.Name }) {
+			if slices.ContainsFunc(specs[:i], func(prev common.InterruptSpec) bool { return prev.Name == spec.Name }) {
 				return fmt.Errorf("interrupt %s is declared twice", spec.Name)
 			}
 		}
@@ -33,7 +33,7 @@ func WithInterrupts(specs []catalog.InterruptSpec) AgentOption {
 // interruptToolSet offers one tool per configured interrupt. The tools are
 // synthesized, since they are the same whatever the interrupt asks about.
 type interruptToolSet struct {
-	specs []catalog.InterruptSpec
+	specs []common.InterruptSpec
 }
 
 // All returns one tool per interrupt, in declaration order.
@@ -55,7 +55,7 @@ func (s interruptToolSet) All() []*mcp.Tool {
 // operation says what a call by this name is: a configured interrupt, a task
 // operation, or an ordinary tool.
 func (a Agent) operation(name string) taskOperation {
-	if slices.ContainsFunc(a.interruptSpecs, func(spec catalog.InterruptSpec) bool { return spec.Name == name }) {
+	if slices.ContainsFunc(a.interruptSpecs, func(spec common.InterruptSpec) bool { return spec.Name == name }) {
 		return opInterrupt
 	}
 	return classify(a.tasks, name)
@@ -108,11 +108,11 @@ func (a Agent) raiseInterrupt(ctx context.Context, call *history.ToolCall, state
 }
 
 // interruptSpec returns the spec a call's name was configured with.
-func (a Agent) interruptSpec(name string) catalog.InterruptSpec {
+func (a Agent) interruptSpec(name string) common.InterruptSpec {
 	for _, spec := range a.interruptSpecs {
 		if spec.Name == name {
 			return spec
 		}
 	}
-	return catalog.InterruptSpec{}
+	return common.InterruptSpec{}
 }

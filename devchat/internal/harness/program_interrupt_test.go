@@ -11,7 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -75,7 +74,7 @@ func TestProgramAnswerFormSubmitSticks(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.ModelProvider{LLM: agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)), Project: agent.HistoryProjector{}},
-		agent.WithInterrupts([]catalog.InterruptSpec{{
+		agent.WithInterrupts([]common.InterruptSpec{{
 			Name:          "ask_user",
 			Description:   "Ask the user",
 			RequestSchema: map[string]any{"type": "object"},
@@ -96,7 +95,7 @@ func TestProgramAnswerFormSubmitSticks(t *testing.T) {
 		actor: users.Actor{UserID: "dev", TenantID: "dev"},
 	}
 
-	p := &probe{m: newModel(s, relay, catalog.AgentDefinition{}, "", newTranscript()).resize(80, 24)}
+	p := &probe{m: newModel(s, relay, common.AgentDefinition{}, "", newTranscript()).resize(80, 24)}
 	inputR, inputW := io.Pipe()
 	t.Cleanup(func() { inputW.Close() })
 	program := tea.NewProgram(p, tea.WithInput(inputR), tea.WithOutput(io.Discard))

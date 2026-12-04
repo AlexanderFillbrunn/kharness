@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"path/filepath"
 	"testing"
@@ -44,7 +43,7 @@ func runningModel(t *testing.T, arc string) (model, context.Context, *common.Fil
 		t.Fatalf("Persist: %v", err)
 	}
 
-	settings := catalog.AgentDefinition{Model: "openai/gpt-5"}
+	settings := common.AgentDefinition{Model: "openai/gpt-5"}
 	m := newModel(s, &sender{}, settings, "", newTranscript()).resize(80, 24)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

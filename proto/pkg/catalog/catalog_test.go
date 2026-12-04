@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -14,7 +15,7 @@ func TestMemStoresRoundTrip(t *testing.T) {
 	agents := catalog.NewMemAgentStore()
 	sessions := catalog.NewMemSessionStore()
 
-	def := catalog.AgentDefinition{Name: "helper", Description: "d", Data: map[string]any{"tier": "gold"}}
+	def := common.AgentDefinition{Name: "helper", Description: "d", Data: map[string]any{"tier": "gold"}}
 	if err := agents.CreateAgent(ctx, def); err != nil {
 		t.Fatalf("CreateAgent: %v", err)
 	}

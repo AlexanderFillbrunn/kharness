@@ -196,7 +196,7 @@ func (s *Server) authorize(ctx context.Context, actor users.Actor, op catalog.Op
 }
 
 // beforeChange applies a Before* hook result to the record (a *catalog.Session
-// or *catalog.AgentDefinition): a block is ErrForbidden with the reason, a hook error
+// or *common.AgentDefinition): a block is ErrForbidden with the reason, a hook error
 // fails closed, and Set replaces the record's fields (a session's Actor is
 // always restored from origActor — the actor is not hook-mutable).
 func beforeChange(record any, origActor users.Actor, ch catalog.Change, err error) error {

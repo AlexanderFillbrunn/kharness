@@ -8,7 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
@@ -198,7 +198,7 @@ func switchModel(m model, name string) (model, tea.Cmd) {
 		m.transcript.note("using " + m.settings.Model)
 		return m.refresh(), nil
 	}
-	source, _, err := catalog.SplitRef(m.settings.Model)
+	source, _, err := common.SplitRef(m.settings.Model)
 	if err != nil {
 		source = "openai"
 	}
