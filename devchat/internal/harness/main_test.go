@@ -247,8 +247,10 @@ func (c captureEvents) Consume(_ context.Context, evs ...*events.Event) {
 // captureTokens collects a reply as it streams.
 type captureTokens struct{ text *strings.Builder }
 
-func (c captureTokens) Token(_ context.Context, tok common.StreamToken) {
-	c.text.WriteString(tok.Content)
+func (c captureTokens) Consume(_ context.Context, toks ...common.StreamToken) {
+	for _, tok := range toks {
+		c.text.WriteString(tok.Content)
+	}
 }
 
 func typesOf(stored []*events.Event) string {

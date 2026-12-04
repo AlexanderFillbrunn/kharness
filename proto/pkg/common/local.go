@@ -274,3 +274,60 @@ func (q *MemWorkQueue) settle(item WorkItem, err error) {
 
 // Len reports how many items are waiting, for tests.
 func (q *MemWorkQueue) Len() int { return len(q.ch) }
+
+// memBroker is the shared in-memory fan-out behind MemTokenBroker and
+// MemEventHints: one subscriber map per session, non-blocking sends so a slow
+// listener drops messages, and a once-only cancel that also fires when the
+// subscriber's context ends.
+type memBroker[T any] struct {
+	mu   sync.Mutex
+	subs map[string]map[chan T]struct{}
+}
+
+func newMemBroker[T any]() memBroker[T] {
+	return memBroker[T]{subs: map[string]map[chan T]struct{}{}}
+}
+
+// publish fans one message out to the session's subscribers. A slow listener
+// drops it; messages are ephemeral by design.
+func (b *memBroker[T]) publish(sessionID string, msg T) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for ch := range b.subs[sessionID] {
+		select {
+		case ch <- msg:
+		default:
+		}
+	}
+}
+
+// subscribe registers a channel for the session's messages and returns it
+// with a cancel func that removes and closes it exactly once.
+func (b *memBroker[T]) subscribe(ctx context.Context, sessionID string) (<-chan T, func()) {
+	ch := make(chan T, 64)
+	b.mu.Lock()
+	if b.subs[sessionID] == nil {
+		b.subs[sessionID] = map[chan T]struct{}{}
+	}
+	b.subs[sessionID][ch] = struct{}{}
+	b.mu.Unlock()
+	var once sync.Once
+	cancel := func() {
+		once.Do(func() {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			if set := b.subs[sessionID]; set != nil {
+				delete(set, ch)
+				close(ch)
+				if len(set) == 0 {
+					delete(b.subs, sessionID)
+				}
+			}
+		})
+	}
+	go func() {
+		<-ctx.Done()
+		cancel()
+	}()
+	return ch, cancel
+}

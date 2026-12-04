@@ -1731,7 +1731,7 @@ func TestCancelLeavesARunningTaskUnsettled(t *testing.T) {
 	log.cancel("u1", "c1.1", nil)
 
 	task := log.history(t).Tasks["k1.1"]
-	if task.Status != AsyncTaskPending {
+	if task.Status != events.TaskStatusPending {
 		t.Errorf("task is %s, want it left running", task.Status)
 	}
 	if task.FinishedAt != nil || task.FinishedSeq != nil {
@@ -1751,7 +1751,7 @@ func TestATaskResultAfterACancelStillSettlesIt(t *testing.T) {
 	log.user("u2", "anything?")
 
 	task := log.history(t).Tasks["k1.1"]
-	if task.Status != AsyncTaskSuccess || task.Result != "14 findings" {
+	if task.Status != events.TaskStatusSuccess || task.Result != "14 findings" {
 		t.Fatalf("task = %#v, want it settled by its own result", task)
 	}
 
@@ -1799,8 +1799,8 @@ func TestARunnerReportingACancelSettlesTheTaskAsCancelled(t *testing.T) {
 	log.user("u2", "anything?")
 
 	task := log.history(t).Tasks["k1.1"]
-	if task.Status != AsyncTaskCancelled {
-		t.Fatalf("task is %s, want %s", task.Status, AsyncTaskCancelled)
+	if task.Status != events.TaskStatusCancelled {
+		t.Fatalf("task is %s, want %s", task.Status, events.TaskStatusCancelled)
 	}
 
 	noted := project(t, log, "u2", DefaultModes())
@@ -1824,7 +1824,7 @@ func TestALateResultDoesNotUndoACancelledTask(t *testing.T) {
 		events.AsyncTaskResultPayload{CausationID: "k1.1", Result: "14 findings", Outcome: events.AsyncTaskOutcomeSuccess, LLMVisibility: events.LLMVisibilityNone})
 
 	task := log.history(t).Tasks["k1.1"]
-	if task.Status != AsyncTaskCancelled || task.Result != "stopped on request" {
+	if task.Status != events.TaskStatusCancelled || task.Result != "stopped on request" {
 		t.Errorf("task = %#v, want the outcome it was already settled with", task)
 	}
 }

@@ -230,7 +230,7 @@ func TestAnswerCommandRefusesUnknownOrAnswered(t *testing.T) {
 		t.Errorf("the log grew from %d to %d, want the second answer refused", before, got)
 	}
 	last = m.transcript.blocks[len(m.transcript.blocks)-1]
-	if !strings.Contains(last.text, "already answered") {
+	if !strings.Contains(last.text, "already ANSWERED") {
 		t.Errorf("transcript ends with %+v, want an already-answered note", last)
 	}
 }
@@ -249,7 +249,7 @@ func TestListInterrupts(t *testing.T) {
 	}
 	m, _ = listInterrupts(m, "")
 	last := m.transcript.blocks[len(m.transcript.blocks)-1]
-	if last.kind != blockNote || !strings.Contains(last.text, intID) || !strings.Contains(last.text, "pending") {
+	if last.kind != blockNote || !strings.Contains(last.text, intID) || !strings.Contains(last.text, "PENDING") {
 		t.Errorf("transcript ends with %+v, want the pending interrupt listed", last)
 	}
 }

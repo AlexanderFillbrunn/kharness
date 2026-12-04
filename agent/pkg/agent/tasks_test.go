@@ -529,7 +529,7 @@ func TestAStartedTaskDoesNotHoldTheArcOpen(t *testing.T) {
 		t.Errorf("wrote %s, want the close (KX) recorded", got)
 	}
 	tasks2 := h.TasksInOrder()
-	if len(tasks2) != 1 || tasks2[0].Status != history.AsyncTaskPending {
+	if len(tasks2) != 1 || tasks2[0].Status != events.TaskStatusPending {
 		t.Errorf("tasks = %+v, want the one started task still pending", tasks2)
 	}
 }
@@ -549,7 +549,7 @@ func TestATaskThatCouldNotBeStartedIsSettledAsUnknown(t *testing.T) {
 		t.Errorf("persisted %d ASYNC_TASK_RESULT events, want none: a failed launch is settled by its launch-result event", len(results))
 	}
 	task := h.TasksInOrder()[0]
-	if task.Status != history.AsyncTaskFailed {
+	if task.Status != events.TaskStatusFailed {
 		t.Errorf("task is %s, want it settled as failed by the launch-result event", task.Status)
 	}
 	if text := projectedTaskResult(t, h, testArcID, task.ID).Content; !strings.Contains(text, "not known") {
@@ -594,7 +594,7 @@ func TestCancellingATaskWritesACancelAgainstTheTask(t *testing.T) {
 		t.Errorf("cancel actor = %v, want the arc's actor", cancel.Actor)
 	}
 	task := h.Tasks["task-1"]
-	if task == nil || task.Status != history.AsyncTaskCancelled {
+	if task == nil || task.Status != events.TaskStatusCancelled {
 		t.Fatalf("task = %+v, want it settled cancelled", task)
 	}
 	if task.CancelledBy == nil || task.CancelledBy.UserID != "alice" {
@@ -638,7 +638,7 @@ func TestInputIsGivenToTheTaskBeforeItIsRecorded(t *testing.T) {
 	if recorded.Actor.UserID != "alice" {
 		t.Errorf("record actor = %v, want the task's actor alice", recorded.Actor)
 	}
-	if status := h.Tasks["task-1"].Status; status != history.AsyncTaskPending {
+	if status := h.Tasks["task-1"].Status; status != events.TaskStatusPending {
 		t.Errorf("task is %s, want it running again", status)
 	}
 }
@@ -658,7 +658,7 @@ func TestInputThatNeverReachedTheTaskIsNotRecorded(t *testing.T) {
 	if got := typesOf(persistor.persisted); strings.Contains(got, "ASYNC_TASK_INPUT_PROVIDED") {
 		t.Fatalf("wrote %s, want no record of input the task never got", got)
 	}
-	if status := h.Tasks["task-1"].Status; status != history.AsyncTaskWaiting {
+	if status := h.Tasks["task-1"].Status; status != events.TaskStatusWaiting {
 		t.Errorf("task is %s, want it still waiting", status)
 	}
 	if text := resultText(t, lastCallIn(t, h, "arc-2")); !strings.Contains(text, "did not take the input") {
@@ -823,7 +823,7 @@ func TestAHandedOffLaunchIsNotRetried(t *testing.T) {
 	if meta.Launched || meta.CausationID != "task-1" || !strings.Contains(meta.Error, "not known") {
 		t.Errorf("launch result = %+v, want Launched=false saying the outcome is not known", meta)
 	}
-	if task := h.Tasks["task-1"]; task == nil || task.Status != history.AsyncTaskFailed {
+	if task := h.Tasks["task-1"]; task == nil || task.Status != events.TaskStatusFailed {
 		t.Errorf("task = %+v, want it settled failed by the launch-result event", task)
 	}
 }
@@ -852,7 +852,7 @@ func TestBlockedTaskInputNeverReachesTheTask(t *testing.T) {
 	if len(controller.inputs) != 0 {
 		t.Fatalf("inputs = %#v, want none: the task never got the answer", controller.inputs)
 	}
-	if status := h.Tasks["task-1"].Status; status != history.AsyncTaskWaiting {
+	if status := h.Tasks["task-1"].Status; status != events.TaskStatusWaiting {
 		t.Errorf("task is %s, want it still waiting", status)
 	}
 	if text := resultText(t, lastCallIn(t, h, "arc-2")); !strings.Contains(text, "policy: no answering tasks") {
@@ -882,7 +882,7 @@ func TestBlockedTaskCancelNeverReachesTheController(t *testing.T) {
 	if len(controller.cancelled) != 0 {
 		t.Fatalf("cancelled = %#v, want none", controller.cancelled)
 	}
-	if status := h.Tasks["task-1"].Status; status != history.AsyncTaskPending {
+	if status := h.Tasks["task-1"].Status; status != events.TaskStatusPending {
 		t.Errorf("task is %s, want it still running", status)
 	}
 }

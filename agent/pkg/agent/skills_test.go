@@ -176,7 +176,7 @@ type recordingLLM struct {
 	opts *LLMOptions
 }
 
-func (l *recordingLLM) StreamResponse(_ context.Context, _ *history.ModelTranscript, opts *LLMOptions, _ common.Sink[RawToken]) (*LLMResponse, error) {
+func (l *recordingLLM) StreamResponse(_ context.Context, _ *history.ModelTranscript, opts *LLMOptions, _ common.Sink[Token]) (*LLMResponse, error) {
 	l.opts = opts
 	return &LLMResponse{ModelID: "gpt-5", Content: "done"}, nil
 }

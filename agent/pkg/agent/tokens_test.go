@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"context"
-	"errors"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"testing"
 
@@ -19,17 +18,15 @@ type streamingLLM struct {
 	reply  *LLMResponse
 }
 
-func (l *streamingLLM) StreamResponse(_ context.Context, _ *history.ModelTranscript, _ *LLMOptions, tokens common.Sink[RawToken]) (*LLMResponse, error) {
+func (l *streamingLLM) StreamResponse(ctx context.Context, _ *history.ModelTranscript, _ *LLMOptions, tokens common.Sink[Token]) (*LLMResponse, error) {
 	for i, piece := range l.pieces {
-		if err := tokens.Consume(RawToken{Content: piece, Seq: i}); err != nil {
-			return nil, err
-		}
+		tokens.Consume(ctx, Token{Content: piece, Seq: i})
 	}
 	return l.reply, nil
 }
 
 func (l *streamingLLM) Response(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
-	return l.StreamResponse(ctx, t, opts, common.SinkFromFunc(func(RawToken) error { return nil }))
+	return l.StreamResponse(ctx, t, opts, common.SinkFromFunc(func(context.Context, ...Token) {}))
 }
 
 // A run nobody is watching streams into nothing and records the same log, so a
@@ -54,7 +51,7 @@ func TestARunWithNoTokenSinkRecordsTheSameLog(t *testing.T) {
 		return typesOf(store.persisted)
 	}
 
-	watched := log(common.SinkFromFunc(func(Token) error { return nil }))
+	watched := log(common.SinkFromFunc(func(context.Context, ...Token) {}))
 	if unwatched := log(nil); unwatched != watched {
 		t.Errorf("unwatched run wrote %s, watched run wrote %s", unwatched, watched)
 	}
@@ -78,9 +75,8 @@ func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 		Persistor: store,
 		History:   userArcHistory(t),
 		ArcID:     testArcID,
-		Tokens: common.SinkFromFunc(func(tok Token) error {
-			streamed = append(streamed, tok)
-			return nil
+		Tokens: common.SinkFromFunc(func(_ context.Context, toks ...Token) {
+			streamed = append(streamed, toks...)
 		}),
 	}); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -127,35 +123,11 @@ func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 	}
 }
 
-// A watcher that fails cannot end a run. A screen going away is not a reason
-// to stop working, and the reply is recorded whole either way.
-func TestAFailingTokenSinkDoesNotFailTheRun(t *testing.T) {
-	store := &fakePersistor{next: 1}
-	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &streamingLLM{
-		pieces: []string{"two ", "are ", "pending"},
-		reply:  &LLMResponse{ModelID: "gpt-5", Content: "two are pending"},
-	}, Project: HistoryProjector{}})
-	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
-	}
-
-	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{
-		Persistor: store, History: h, ArcID: testArcID,
-		Tokens: common.SinkFromFunc(func(Token) error { return errors.New("the watcher is gone") }),
-	}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if h.Arcs[0].Status() != history.ArcStatusDone {
-		t.Errorf("arc is %s, want it closed", h.Arcs[0].Status())
-	}
-}
-
 // collectedTokens is a common.TokenSink that keeps what it was handed.
 type collectedTokens struct{ tokens []common.StreamToken }
 
-func (c *collectedTokens) Token(_ context.Context, tok common.StreamToken) {
-	c.tokens = append(c.tokens, tok)
+func (c *collectedTokens) Consume(_ context.Context, toks ...common.StreamToken) {
+	c.tokens = append(c.tokens, toks...)
 }
 
 // The agent knows the message and the worker knows the arc, so what reaches a

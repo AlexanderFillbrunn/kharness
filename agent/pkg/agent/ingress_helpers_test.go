@@ -24,7 +24,7 @@ type fakeLLM struct {
 	calls   int
 }
 
-func (l *fakeLLM) StreamResponse(_ context.Context, _ *history.ModelTranscript, _ *agent.LLMOptions, _ common.Sink[agent.RawToken]) (*agent.LLMResponse, error) {
+func (l *fakeLLM) StreamResponse(_ context.Context, _ *history.ModelTranscript, _ *agent.LLMOptions, _ common.Sink[agent.Token]) (*agent.LLMResponse, error) {
 	if l.calls >= len(l.replies) {
 		return nil, fmt.Errorf("the model was asked %d times, with %d replies scripted", l.calls+1, len(l.replies))
 	}

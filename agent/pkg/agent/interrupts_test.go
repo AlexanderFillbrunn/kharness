@@ -51,7 +51,7 @@ type offeredLLM struct {
 	offered [][]string
 }
 
-func (l *offeredLLM) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, sink common.Sink[RawToken]) (*LLMResponse, error) {
+func (l *offeredLLM) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, sink common.Sink[Token]) (*LLMResponse, error) {
 	if opts != nil && opts.Tools != nil {
 		var names []string
 		for _, tool := range opts.Tools.All() {

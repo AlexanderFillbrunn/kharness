@@ -60,41 +60,44 @@ func (c *AgentConfig) compactionEnabled() bool {
 	return c.Compaction.Enabled && c.Compaction.LowerBudget > 0
 }
 
-// CompactionLimits are the worker-side compaction knobs: what the cut and the
-// summarised region's projection are drawn under. They are the compaction
-// worker's settings, held in its CompactionPlan and resolved from the agent
-// definition — not the agent's, whose config carries only the run-side knobs
-// (the budgets and the projection limits the run's own transcript is built
-// with). The budgets are not here either: they are the run's to check.
-type CompactionLimits struct {
+// TranscriptLimits are the projection limits the run and the compaction
+// worker draw their transcripts of the log under. The compaction cut also
+// leaves the KeepRecentTokens tail above it, which is why the field lives
+// here rather than in history.ProjectionOptions. CompactionConfig embeds
+// them for the run; CompactionLimits is them for the worker.
+type TranscriptLimits struct {
 	// KeepRecentTokens is the tail of the log the cut must leave above it.
 	KeepRecentTokens int
 
 	// MaxToolResultChars caps what one tool result may contribute to a
-	// transcript, in characters. The log keeps the whole result.
+	// transcript, in characters. The log keeps the whole result. Negative
+	// disables the cap.
 	MaxToolResultChars int
 
 	// ArcThresholdTokens is the size an arc's log may reach before the bound
-	// rule draws the line at its live boundary rather than its opening.
+	// rule draws the line at its live boundary rather than its opening, and
+	// before a spanning arc renders as a skeleton. Negative disables both.
 	ArcThresholdTokens int
 }
 
-// projectionOptions carries the limits to the worker's projection of the
-// region it summarises.
-func (l CompactionLimits) projectionOptions() history.ProjectionOptions {
+// projectionOptions carries the limits to a projection of the log.
+func (l TranscriptLimits) projectionOptions() history.ProjectionOptions {
 	return history.ProjectionOptions{
 		MaxToolResultChars: l.MaxToolResultChars,
 		ArcThresholdTokens: l.ArcThresholdTokens,
 	}
 }
 
+// CompactionLimits are the worker-side compaction knobs: what the cut and the
+// summarised region's projection are drawn under, held in the compaction
+// worker's CompactionPlan. The budgets are not here: they are the run's to
+// check.
+type CompactionLimits = TranscriptLimits
+
 // projectionOptions carries the config's projection limits to the run's
 // projection of the arc it is working.
 func (c *AgentConfig) projectionOptions() history.ProjectionOptions {
-	return history.ProjectionOptions{
-		MaxToolResultChars: c.Compaction.MaxToolResultChars,
-		ArcThresholdTokens: c.Compaction.ArcThresholdTokens,
-	}
+	return c.Compaction.TranscriptLimits.projectionOptions()
 }
 
 // checkCompaction runs the two budget checks after every round. The lower
@@ -527,7 +530,7 @@ func (w *CompactionWorker) Work(ctx context.Context, sessionID, requestID, agent
 			Summary:    result.Summary,
 			Method:     result.Method,
 			ModelID:    result.ModelID,
-			Usage:      wireUsage(result.Usage),
+			Usage:      result.Usage,
 		},
 	})
 	if err != nil {
@@ -587,13 +590,4 @@ func (w *CompactionWorker) fold(ctx context.Context, sessionID string) (*history
 		return nil, nil, err
 	}
 	return h, snap.Info(), nil
-}
-
-// wireUsage carries a compactor's reported cost into the record, dropping a
-// nil, since a zero in the log is a measured zero.
-func wireUsage(usage *TokenUsage) *events.TokenUsage {
-	if usage == nil {
-		return nil
-	}
-	return &events.TokenUsage{Input: usage.Input, CachedInput: usage.CachedInput, Output: usage.Output}
 }

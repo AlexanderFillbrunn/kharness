@@ -12,19 +12,26 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
+// Sink consumes values of one type as they are produced. It is the one sink
+// abstraction in the module: EventSink and TokenSink are aliases of it, so a
+// watcher of any kind is built the same way. Consume returns nothing, so a
+// watcher cannot fail the producer, and it must return promptly.
 type Sink[E any] interface {
-	Consume(ev E) error
+	Consume(ctx context.Context, evs ...E)
 }
 
+// FuncSink adapts a function to Sink.
 type FuncSink[E any] struct {
-	fn func(i E) error
+	fn func(ctx context.Context, evs ...E)
 }
 
-func (fs FuncSink[E]) Consume(i E) error {
-	return fs.fn(i)
+// Consume calls the function with the batch as it arrived.
+func (fs FuncSink[E]) Consume(ctx context.Context, evs ...E) {
+	fs.fn(ctx, evs...)
 }
 
-func SinkFromFunc[E any](f func(i E) error) Sink[E] {
+// SinkFromFunc adapts a function to Sink.
+func SinkFromFunc[E any](f func(ctx context.Context, evs ...E)) Sink[E] {
 	return FuncSink[E]{
 		fn: f,
 	}
@@ -222,24 +229,15 @@ func statusOfOutcome(outcome events.AsyncTaskOutcome) events.TaskStatus {
 }
 
 // EventSink is told about events once they have been written. It is the
-// notification half of a write and never part of it.
-//
-// Consume returns nothing, so a sink cannot fail a write. That is the point
-// rather than an oversight: a sink that could return an error would eventually
-// have a caller that checked it, and a screen that had gone away would be able
-// to end a run. An implementation that cares whether its publishes land says
-// so through its own logging.
-//
-// It must also return promptly. It is called between a write and the next step
-// of the agent loop, so an implementation that talks to something remote
-// buffers internally and drops rather than blocking.
-//
-// A subscriber is therefore owed nothing. Every event carries its session, its
-// arc and its sequence number, so a gap is the subscriber's cue to read the
-// log again rather than this sink's cue to retry.
-type EventSink interface {
-	Consume(ctx context.Context, evs ...*events.Event)
-}
+// notification half of a write and never part of it, and it is a
+// Sink[events.Event]: a sink returns nothing, so it cannot fail a write —
+// that is the point rather than an oversight, since a screen that had gone
+// away must not be able to end a run — and it must return promptly, so an
+// implementation that talks to something remote buffers internally and drops
+// rather than blocking. A subscriber is owed nothing: every event carries its
+// session, its arc and its sequence number, so a gap is the subscriber's cue
+// to read the log again rather than the sink's cue to retry.
+type EventSink = Sink[*events.Event]
 
 // PublishEvents hands every batch that was written to a sink.
 //

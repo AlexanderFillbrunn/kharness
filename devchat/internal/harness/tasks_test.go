@@ -22,7 +22,7 @@ type scriptLLM struct {
 	calls   int
 }
 
-func (l *scriptLLM) StreamResponse(_ context.Context, _ *history.ModelTranscript, _ *agent.LLMOptions, _ common.Sink[agent.RawToken]) (*agent.LLMResponse, error) {
+func (l *scriptLLM) StreamResponse(_ context.Context, _ *history.ModelTranscript, _ *agent.LLMOptions, _ common.Sink[agent.Token]) (*agent.LLMResponse, error) {
 	if l.calls >= len(l.replies) {
 		return &agent.LLMResponse{ModelID: "test", Content: "(nothing scripted)"}, nil
 	}
@@ -201,7 +201,7 @@ func TestATaskAsksTheUserAndFinishes(t *testing.T) {
 	// re-worked, and nothing is owed.
 	folded = h.waitFor(t, "the task to stop and ask", func(folded *history.History) bool {
 		task := firstTask(folded)
-		return task != nil && task.Status == history.AsyncTaskWaiting && task.WaitingArc != nil
+		return task != nil && task.Status == events.TaskStatusWaiting && task.WaitingArc != nil
 	})
 	task := firstTask(folded)
 	askArc := *task.WaitingArc
@@ -274,7 +274,7 @@ func TestATaskAsksTheUserAndFinishes(t *testing.T) {
 		return task != nil && task.FinishedSeq != nil
 	})
 	task = firstTask(folded)
-	if task.Status != history.AsyncTaskSuccess {
+	if task.Status != events.TaskStatusSuccess {
 		t.Fatalf("task is %s, want it finished", task.Status)
 	}
 	if result, _ := task.Result.(string); !strings.Contains(result, "kube-system") {
@@ -347,7 +347,7 @@ func TestCancellingAnArcStopsItsTask(t *testing.T) {
 
 	folded := h.waitFor(t, "the task to be settled cancelled", func(folded *history.History) bool {
 		task := firstTask(folded)
-		return task != nil && task.Status == history.AsyncTaskCancelled
+		return task != nil && task.Status == events.TaskStatusCancelled
 	})
 	task := firstTask(folded)
 	if task.CancelledBy == nil || task.CancelledBy.UserID != "dev" {
@@ -421,7 +421,7 @@ func TestReopeningALogSettlesAbandonedTasks(t *testing.T) {
 		t.Fatalf("read log: %v", err)
 	}
 	task := firstTask(folded)
-	if task.Status != history.AsyncTaskFailed {
+	if task.Status != events.TaskStatusFailed {
 		t.Errorf("task is %s, want it settled", task.Status)
 	}
 	if result, _ := task.Result.(string); !strings.Contains(result, "not known") {

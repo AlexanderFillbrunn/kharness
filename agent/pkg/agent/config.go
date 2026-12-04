@@ -51,18 +51,9 @@ type CompactionConfig struct {
 	// enrich: Model.ContextWindow - ContextWindowReserve.
 	HigherBudget int
 
-	// KeepRecentTokens is the tail the compaction cut always leaves above it.
-	KeepRecentTokens int
-
-	// MaxToolResultChars caps what one tool result may contribute to a
-	// transcript, in characters. The log keeps the whole result. Negative
-	// disables the cap.
-	MaxToolResultChars int
-
-	// ArcThresholdTokens is the size an arc's log may reach before the bound
-	// rule draws the line at its live boundary rather than its opening, and
-	// before a spanning arc renders as a skeleton. Negative disables both.
-	ArcThresholdTokens int
+	// TranscriptLimits are the limits the run's and the compaction worker's
+	// projections of the log are drawn under; shared with CompactionLimits.
+	TranscriptLimits
 }
 
 // DefaultMaxParallelToolCalls is how many read-only calls run at once when

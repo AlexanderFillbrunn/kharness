@@ -947,7 +947,7 @@ type capturingLLM struct {
 	transcripts []*history.ModelTranscript
 }
 
-func (l *capturingLLM) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, sink common.Sink[RawToken]) (*LLMResponse, error) {
+func (l *capturingLLM) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, sink common.Sink[Token]) (*LLMResponse, error) {
 	if opts != nil {
 		l.prompts = append(l.prompts, opts.SystemPrompt)
 		var names []string
@@ -1616,7 +1616,7 @@ func TestBeforeTaskStartResultRecordsTaskResult(t *testing.T) {
 		t.Errorf("task result = %+v, want the result verbatim as a success", pl)
 	}
 	task := h.TasksInOrder()[0]
-	if task.Status != history.AsyncTaskSuccess {
+	if task.Status != events.TaskStatusSuccess {
 		t.Errorf("task status = %s, want SUCCESS settled by the result event", task.Status)
 	}
 	// By default the model is told the start was intercepted, with the result.
@@ -1697,7 +1697,7 @@ func TestBeforeTaskStartLaunchResultIsError(t *testing.T) {
 	if results := persistedOfType(persistor, events.AsyncTaskResultEventType); len(results) != 0 {
 		t.Errorf("persisted %d ASYNC_TASK_RESULT events, want none: an error launch result writes no task result", len(results))
 	}
-	if task := h.TasksInOrder()[0]; task.Status != history.AsyncTaskFailed {
+	if task := h.TasksInOrder()[0]; task.Status != events.TaskStatusFailed {
 		t.Errorf("task status = %s, want FAILED settled by the launch error", task.Status)
 	}
 	result := projectedTaskResult(t, h, testArcID, h.TasksInOrder()[0].ID)
@@ -1738,7 +1738,7 @@ func TestBeforeTaskStartLaunchResultIsErrorSuppressesResult(t *testing.T) {
 	if results := persistedOfType(persistor, events.AsyncTaskResultEventType); len(results) != 0 {
 		t.Errorf("persisted %d ASYNC_TASK_RESULT events, want none", len(results))
 	}
-	if task := h.TasksInOrder()[0]; task.Status != history.AsyncTaskFailed {
+	if task := h.TasksInOrder()[0]; task.Status != events.TaskStatusFailed {
 		t.Errorf("task status = %s, want FAILED", task.Status)
 	}
 }
@@ -1779,7 +1779,7 @@ func TestBeforeTaskStartLaunchResultAloneLeavesEmptyResult(t *testing.T) {
 		t.Errorf("persisted %d ASYNC_TASK_RESULT events, want none: no result was faked", len(results))
 	}
 	task := h.TasksInOrder()[0]
-	if task.Status != history.AsyncTaskFailed || task.Result != "" {
+	if task.Status != events.TaskStatusFailed || task.Result != "" {
 		t.Errorf("task = status %s result %v, want FAILED with an empty result", task.Status, task.Result)
 	}
 	result := projectedTaskResult(t, h, testArcID, task.ID)
@@ -1821,7 +1821,7 @@ func TestBeforeTaskStartErrorNotShownToModel(t *testing.T) {
 	if results := persistedOfType(persistor, events.AsyncTaskResultEventType); len(results) != 0 {
 		t.Errorf("persisted %d ASYNC_TASK_RESULT events, want none", len(results))
 	}
-	if task := h.TasksInOrder()[0]; task.Status != history.AsyncTaskFailed {
+	if task := h.TasksInOrder()[0]; task.Status != events.TaskStatusFailed {
 		t.Errorf("task status = %s, want FAILED", task.Status)
 	}
 	result := projectedTaskResult(t, h, testArcID, h.TasksInOrder()[0].ID)

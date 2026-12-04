@@ -212,11 +212,7 @@ func compactionPlan(ctx context.Context, def common.AgentDefinition, models Mode
 	cfg := enrichConfig(def, LookupModel(modelCatalog, def.Model))
 	return &CompactionPlan{
 		Compactor: compactor,
-		Limits: CompactionLimits{
-			KeepRecentTokens:   cfg.Compaction.KeepRecentTokens,
-			MaxToolResultChars: cfg.Compaction.MaxToolResultChars,
-			ArcThresholdTokens: cfg.Compaction.ArcThresholdTokens,
-		},
+		Limits:    cfg.Compaction.TranscriptLimits,
 	}, nil
 }
 
@@ -280,11 +276,13 @@ func enrichConfig(def common.AgentDefinition, model Model) *AgentConfig {
 		// The method names which compactor the worker resolves, not the
 		// agent: the agent's config only records that compaction is on.
 		config.Compaction = CompactionConfig{
-			Enabled:            true,
-			LowerBudget:        orDefault(compaction.LowerBudget, model.ContextWindow*3/4),
-			KeepRecentTokens:   orDefault(compaction.KeepRecentTokens, DefaultKeepRecentTokens),
-			MaxToolResultChars: orDefault(compaction.MaxToolResultChars, DefaultMaxToolResultChars),
-			ArcThresholdTokens: orDefault(compaction.ArcThresholdTokens, DefaultArcThresholdTokens),
+			Enabled:     true,
+			LowerBudget: orDefault(compaction.LowerBudget, model.ContextWindow*3/4),
+			TranscriptLimits: TranscriptLimits{
+				KeepRecentTokens:   orDefault(compaction.KeepRecentTokens, DefaultKeepRecentTokens),
+				MaxToolResultChars: orDefault(compaction.MaxToolResultChars, DefaultMaxToolResultChars),
+				ArcThresholdTokens: orDefault(compaction.ArcThresholdTokens, DefaultArcThresholdTokens),
+			},
 		}
 		// The higher budget sits just below the context window, leaving a
 		// reserve for one more tool result.
@@ -340,7 +338,7 @@ func buildCompactor(ctx context.Context, compaction common.CompactionDefinition,
 // fewer tools than it asked for would have the model plan around tools that
 // do not exist. The same goes for a tool named twice, since the model picks
 // by name and the agent routes by name, so one name must mean one tool.
-func SelectTools(bindings []common.ToolBinding, sources map[string]ToolProvider) (ToolProvider, error) {
+func SelectTools(bindings []common.Binding, sources map[string]ToolProvider) (ToolProvider, error) {
 	selected := selectedTools{order: []string{}, byName: map[string]ToolProvider{}}
 	for _, ref := range bindings {
 		source, ok := sources[ref.Source]
@@ -402,7 +400,7 @@ func (s selectedTools) Invoke(ctx context.Context, name string, args any) (ToolO
 // SelectTools does: a definition that silently offered fewer skills than it
 // asked for would have the model plan around skills that do not exist, and one
 // name must mean one skill.
-func SelectSkills(bindings []common.SkillBinding, sources map[string]SkillSource) (SkillSet, error) {
+func SelectSkills(bindings []common.Binding, sources map[string]SkillSource) (SkillSet, error) {
 	selected := selectedSkills{order: []string{}, byName: map[string]SkillSource{}}
 	for _, ref := range bindings {
 		source, ok := sources[ref.Source]
@@ -453,7 +451,7 @@ func (s selectedSkills) Get(name string) (Skill, bool) {
 // it asked for would have the model plan around tasks that do not exist, one
 // name must mean one task, and a kind the source does not hold has no way to
 // be started.
-func SelectTasks(bindings []common.TaskBinding, sources map[string]TaskSource) (TaskSource, error) {
+func SelectTasks(bindings []common.Binding, sources map[string]TaskSource) (TaskSource, error) {
 	selected := &selectedTasks{order: []string{}, byName: map[string]TaskSource{}}
 	for _, ref := range bindings {
 		source, ok := sources[ref.Source]

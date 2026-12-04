@@ -12,7 +12,7 @@ import (
 
 type stubLLM struct{}
 
-func (stubLLM) StreamResponse(context.Context, *history.ModelTranscript, *LLMOptions, common.Sink[RawToken]) (*LLMResponse, error) {
+func (stubLLM) StreamResponse(context.Context, *history.ModelTranscript, *LLMOptions, common.Sink[Token]) (*LLMResponse, error) {
 	return &LLMResponse{}, nil
 }
 func (stubLLM) Response(ctx context.Context, t *history.ModelTranscript, o *LLMOptions) (*LLMResponse, error) {

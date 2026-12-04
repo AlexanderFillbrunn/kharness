@@ -145,14 +145,6 @@ func (c *ToolCall) Phase() ToolCallPhase {
 	}
 }
 
-const (
-	AsyncTaskPending   = events.TaskStatusPending
-	AsyncTaskSuccess   = events.TaskStatusSuccess
-	AsyncTaskFailed    = events.TaskStatusFailed
-	AsyncTaskWaiting   = events.TaskStatusWaiting
-	AsyncTaskCancelled = events.TaskStatusCancelled
-)
-
 // AsyncTaskEventType distinguishes task notifications from blocking input
 // interactions. Every one is retained in AsyncTask.Events.
 type AsyncTaskEventType string
@@ -213,7 +205,7 @@ type AsyncTask struct {
 	// seq. LaunchSeq nil means no launch was recorded yet: the task is starting
 	// or its launch record was lost with a stopped run.
 	Launched  bool `json:"launched,omitempty"`
-	LaunchSeq *int `json:"meta_seq,omitempty"`
+	LaunchSeq *int `json:"launch_seq,omitempty"`
 
 	// DispatchedSeq is set when a run handed the launch to the controller,
 	// before the launch-result event came back. An invoke with a dispatch but no launch result
@@ -426,13 +418,13 @@ type AssistantMessage struct {
 type InterruptStatus string
 
 const (
-	InterruptPending  InterruptStatus = "pending"
-	InterruptApproved InterruptStatus = "approved"
-	InterruptRejected InterruptStatus = "rejected"
+	InterruptPending  InterruptStatus = "PENDING"
+	InterruptApproved InterruptStatus = "APPROVED"
+	InterruptRejected InterruptStatus = "REJECTED"
 	// InterruptAnswered is an arc-wide interrupt a human answered with
 	// information rather than a verdict on a call.
-	InterruptAnswered  InterruptStatus = "answered"
-	InterruptCancelled InterruptStatus = "cancelled"
+	InterruptAnswered  InterruptStatus = "ANSWERED"
+	InterruptCancelled InterruptStatus = "CANCELLED"
 )
 
 // Interrupt is a record held up until a human answers it: the
@@ -1073,7 +1065,7 @@ func (h *History) applyAsyncTaskInvoke(ev *events.Event, state *FoldState) error
 		CorrelationID:       *ev.CorrelationID,
 		MessageID:           pl.MessageID,
 		TaskName:            pl.TaskName,
-		Status:              AsyncTaskPending,
+		Status:              events.TaskStatusPending,
 		Args:                pl.Args,
 		InResultTrail:       inResultTrail,
 		InResultTrailChars:  pl.InResultTrailChars,
@@ -1211,7 +1203,7 @@ func (h *History) applyAsyncTaskLaunchResult(ev *events.Event, state *FoldState)
 		task.Result = pl.Error
 		task.FinishedAt = &ev.Timestamp
 		task.FinishedSeq = &ev.Seq
-		task.Status = AsyncTaskFailed
+		task.Status = events.TaskStatusFailed
 	}
 	return nil
 }
@@ -1264,11 +1256,11 @@ func (h *History) applyAsyncTaskResult(ev *events.Event, state *FoldState) error
 func taskStatusOf(outcome events.AsyncTaskOutcome) events.TaskStatus {
 	switch outcome {
 	case events.AsyncTaskOutcomeFailed:
-		return AsyncTaskFailed
+		return events.TaskStatusFailed
 	case events.AsyncTaskOutcomeCancelled:
-		return AsyncTaskCancelled
+		return events.TaskStatusCancelled
 	default:
-		return AsyncTaskSuccess
+		return events.TaskStatusSuccess
 	}
 }
 
@@ -1326,7 +1318,7 @@ func (h *History) applyAsyncTaskInputRequested(ev *events.Event, state *FoldStat
 		return fmt.Errorf("async task input request %q carries %s visibility but correlates to arc %s", ev.ID, visibility, arc.ID)
 	}
 
-	task.Status = AsyncTaskWaiting
+	task.Status = events.TaskStatusWaiting
 	appendAsyncTaskEvent(task, ev, AsyncTaskEventInputRequested, pl.Message, "", visibility)
 	return nil
 }
@@ -1352,7 +1344,7 @@ func (h *History) applyAsyncTaskInputProvided(ev *events.Event, state *FoldState
 	if !ok {
 		return fmt.Errorf("no async task with ID=%s found for async task input", pl.CausationID)
 	}
-	task.Status = AsyncTaskPending
+	task.Status = events.TaskStatusPending
 	task.WaitingArc = nil
 	appendAsyncTaskEvent(task, ev, AsyncTaskEventInputProvided, pl.Message, "", "")
 	return nil
@@ -1438,7 +1430,7 @@ func (h *History) applyCancel(ev *events.Event, state *FoldState) error {
 			return fmt.Errorf("no async task with ID=%s found for cancel", *pl.TaskID)
 		}
 		if task.FinishedSeq == nil {
-			task.Status = AsyncTaskCancelled
+			task.Status = events.TaskStatusCancelled
 			task.FinishedAt = &ev.Timestamp
 			task.FinishedSeq = &ev.Seq
 			actor := ev.Actor
@@ -1492,7 +1484,7 @@ func (h *History) applyCancel(ev *events.Event, state *FoldState) error {
 	}
 
 	for _, task := range h.TasksOfArc(arc.ID) {
-		if task.Status != AsyncTaskPending && task.Status != AsyncTaskWaiting {
+		if task.Status != events.TaskStatusPending && task.Status != events.TaskStatusWaiting {
 			continue
 		}
 		// A task that was invoked runs somewhere the cancel cannot reach, so

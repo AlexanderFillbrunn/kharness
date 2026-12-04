@@ -144,7 +144,7 @@ type scriptedLLM struct {
 	calls   int
 }
 
-func (l *scriptedLLM) StreamResponse(ctx context.Context, _ *history.ModelTranscript, _ *LLMOptions, _ common.Sink[RawToken]) (*LLMResponse, error) {
+func (l *scriptedLLM) StreamResponse(ctx context.Context, _ *history.ModelTranscript, _ *LLMOptions, _ common.Sink[Token]) (*LLMResponse, error) {
 	if l.failure != nil {
 		l.calls++
 		return nil, l.failure
@@ -553,7 +553,7 @@ type cancellingLLM struct {
 	cancel context.CancelFunc
 }
 
-func (l *cancellingLLM) StreamResponse(_ context.Context, _ *history.ModelTranscript, _ *LLMOptions, _ common.Sink[RawToken]) (*LLMResponse, error) {
+func (l *cancellingLLM) StreamResponse(_ context.Context, _ *history.ModelTranscript, _ *LLMOptions, _ common.Sink[Token]) (*LLMResponse, error) {
 	l.cancel()
 	return l.reply, nil
 }

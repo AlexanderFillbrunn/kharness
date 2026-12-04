@@ -908,7 +908,7 @@ type fakeEndpointLLM struct {
 	err   error
 }
 
-func (f *fakeEndpointLLM) StreamResponse(context.Context, *history.ModelTranscript, *LLMOptions, common.Sink[RawToken]) (*LLMResponse, error) {
+func (f *fakeEndpointLLM) StreamResponse(context.Context, *history.ModelTranscript, *LLMOptions, common.Sink[Token]) (*LLMResponse, error) {
 	return f.reply, f.err
 }
 func (f *fakeEndpointLLM) Response(context.Context, *history.ModelTranscript, *LLMOptions) (*LLMResponse, error) {
