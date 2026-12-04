@@ -74,8 +74,7 @@ func TestProgramAnswerFormSubmitSticks(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry,
-		agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)),
+	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.ModelProvider{LLM: agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)), Project: agent.HistoryProjector{}},
 		agent.WithInterrupts([]catalog.InterruptSpec{{
 			Name:          "ask_user",
 			Description:   "Ask the user",

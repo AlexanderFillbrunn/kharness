@@ -265,11 +265,10 @@ func buildAgent(ctx context.Context, def catalog.AgentDefinition, toolSources ma
 	}
 
 	config := enrichConfig(def, model)
-	opts = append(slices.Clone(opts), WithProjector(provider.Project))
 
 	// The compactor the method names is not built here: the agent only checks
 	// budgets and writes records, and ResolveCompaction equips the worker.
-	return NewAgent(config, tools, provider.LLM, opts...)
+	return NewAgent(config, tools, provider, opts...)
 }
 
 // enrichConfig resolves a definition into the enriched AgentConfig handed to

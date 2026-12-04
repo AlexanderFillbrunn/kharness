@@ -36,7 +36,7 @@ func TestRunLogsItsLifecycle(t *testing.T) {
 	}}
 
 	var buf bytes.Buffer
-	agent, err := NewAgent(nil, registry, llm, WithLogging(bufferLogger(&buf)))
+	agent, err := NewAgent(nil, registry, ModelProvider{LLM: llm, Project: HistoryProjector{}}, WithLogging(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestRunLogsItsLifecycle(t *testing.T) {
 // recorded in the log.
 func TestAFailedRunLogsTheFailure(t *testing.T) {
 	var buf bytes.Buffer
-	agent, err := NewAgent(nil, nil, &scriptedLLM{failure: errors.New("boom")}, WithLogging(bufferLogger(&buf)))
+	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{failure: errors.New("boom")}, Project: HistoryProjector{}}, WithLogging(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestAToolCanLogThroughTheRunLogger(t *testing.T) {
 	}}
 
 	var buf bytes.Buffer
-	agent, err := NewAgent(nil, registry, llm, WithLogging(bufferLogger(&buf)))
+	agent, err := NewAgent(nil, registry, ModelProvider{LLM: llm, Project: HistoryProjector{}}, WithLogging(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestHooksReceiveTheRunLogger(t *testing.T) {
 	hooks := Hooks{AfterRun: func(ctx context.Context, sum RunSummary) {
 		fromHook = LoggerFrom(ctx)
 	}}
-	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}},
+	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}, Project: HistoryProjector{}},
 		WithLogging(bufferLogger(&buf)), WithHooks(hooks))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
@@ -205,7 +205,7 @@ func TestAnAgentInheritsTheWorkersLogger(t *testing.T) {
 	store := &logStore{}
 	seedWorkedArc(t, store)
 
-	ag, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{replies: []*LLMResponse{finalReply("done")}})
+	ag, err := NewAgent(nil, NewToolRegistry(), ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -234,7 +234,7 @@ func TestAnExplicitAgentLoggerWinsOverTheWorkers(t *testing.T) {
 	seedWorkedArc(t, store)
 
 	var agentBuf bytes.Buffer
-	ag, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{replies: []*LLMResponse{finalReply("done")}},
+	ag, err := NewAgent(nil, NewToolRegistry(), ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}, Project: HistoryProjector{}},
 		WithLogging(bufferLogger(&agentBuf)))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)

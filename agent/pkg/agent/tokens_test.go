@@ -39,10 +39,10 @@ func TestARunWithNoTokenSinkRecordsTheSameLog(t *testing.T) {
 	log := func(tokens common.Sink[Token]) string {
 		t.Helper()
 		store := &fakePersistor{next: 1}
-		agent, err := NewAgent(nil, nil, &streamingLLM{
+		agent, err := NewAgent(nil, nil, ModelProvider{LLM: &streamingLLM{
 			pieces: []string{"two ", "are ", "pending"},
 			reply:  &LLMResponse{ModelID: "gpt-5", Content: "two are pending"},
-		})
+		}, Project: HistoryProjector{}})
 		if err != nil {
 			t.Fatalf("NewAgent: %v", err)
 		}
@@ -65,10 +65,10 @@ func TestARunWithNoTokenSinkRecordsTheSameLog(t *testing.T) {
 // so that both can carry it.
 func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 	store := &fakePersistor{next: 1}
-	agent, err := NewAgent(nil, nil, &streamingLLM{
+	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &streamingLLM{
 		pieces: []string{"two ", "are ", "pending"},
 		reply:  &LLMResponse{ModelID: "gpt-5", Content: "two are pending"},
-	})
+	}, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -131,10 +131,10 @@ func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 // to stop working, and the reply is recorded whole either way.
 func TestAFailingTokenSinkDoesNotFailTheRun(t *testing.T) {
 	store := &fakePersistor{next: 1}
-	agent, err := NewAgent(nil, nil, &streamingLLM{
+	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &streamingLLM{
 		pieces: []string{"two ", "are ", "pending"},
 		reply:  &LLMResponse{ModelID: "gpt-5", Content: "two are pending"},
-	})
+	}, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -162,10 +162,10 @@ func (c *collectedTokens) Token(_ context.Context, tok common.StreamToken) {
 // subscriber is addressed well enough to route from another process.
 func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 	store := runningTaskStore(t)
-	agent, err := NewAgent(nil, nil, &streamingLLM{
+	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &streamingLLM{
 		pieces: []string{"the audit ", "found 3"},
 		reply:  &LLMResponse{ModelID: "gpt-5", Content: "the audit found 3"},
-	})
+	}, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

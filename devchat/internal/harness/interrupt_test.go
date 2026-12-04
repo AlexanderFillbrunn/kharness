@@ -385,8 +385,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 	}
 	chat, err := agent.NewAgent(
 		&agent.AgentConfig{SystemPrompt: "be terse"},
-		registry,
-		agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(model.URL)),
+		registry, agent.ModelProvider{LLM: agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(model.URL)), Project: agent.HistoryProjector{}},
 		agent.WithInterrupts([]catalog.InterruptSpec{{
 			Name:          "ask_user",
 			Description:   "Ask the user one or more questions",
@@ -561,8 +560,7 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	}
 	// A turn needs a worker; the stub model answers one reply.
 	server := stubModel(t, sse(`data: {"id":"c1","model":"gpt-5","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`))
-	chat, err := agent.NewAgent(&agent.AgentConfig{}, agent.NewToolRegistry(),
-		agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)))
+	chat, err := agent.NewAgent(&agent.AgentConfig{}, agent.NewToolRegistry(), agent.ModelProvider{LLM: agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)), Project: agent.HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -732,8 +730,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry,
-		agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)),
+	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.ModelProvider{LLM: agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)), Project: agent.HistoryProjector{}},
 		agent.WithInterrupts([]catalog.InterruptSpec{{
 			Name:          "ask_user",
 			Description:   "Ask the user",

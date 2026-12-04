@@ -22,7 +22,7 @@ import (
 // A work item that cannot say who works the arc is refused before anything is
 // taken or read: there is no default agent to fall back on.
 func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
-	agent, err := NewAgent(nil, nil, &scriptedLLM{})
+	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
 // whole of how the log learns who added what: the agent itself never knows.
 func TestARunStampsItsEventsWithTheWorkItemsAgent(t *testing.T) {
 	store := runningTaskStore(t)
-	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}})
+	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -664,7 +664,7 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 // across processes.
 func TestNewArcWorkerRefusesANilLease(t *testing.T) {
 	store := &logStore{}
-	ag, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}})
+	ag, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

@@ -65,7 +65,7 @@ func compactionAgent(t *testing.T, llm LLM, cfg *AgentConfig) *Agent {
 	if cfg == nil {
 		cfg = compactionConfig()
 	}
-	agent, err := NewAgent(cfg, nil, llm)
+	agent, err := NewAgent(cfg, nil, ModelProvider{LLM: llm, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -406,7 +406,7 @@ func TestRunSuspendsOntoItsOwnRequest(t *testing.T) {
 		{ModelID: "model-1", Content: "done", Usage: &TokenUsage{Input: 130}},
 	}}
 	cfg := compactionConfig()
-	agent, err := NewAgent(cfg, registry, llm)
+	agent, err := NewAgent(cfg, registry, ModelProvider{LLM: llm, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

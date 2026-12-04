@@ -101,19 +101,6 @@ func WithLogging(logger *slog.Logger) AgentOption {
 	}
 }
 
-// WithProjector gives an agent the projection its model's provider supplies:
-// the mapping from the log to the transcript shape that provider's wire format
-// speaks. The default is HistoryProjector, the generic history projection.
-func WithProjector(p Projector) AgentOption {
-	return func(a *Agent) error {
-		if p == nil {
-			return errors.New("a nil projector is not a projection")
-		}
-		a.projector = p
-		return nil
-	}
-}
-
 // WithTasks gives an agent the set of task kinds its definition names: the
 // tool surface is built from it. Starting and reaching tasks is not the
 // agent's business — the worker hands each run a controller via
@@ -144,10 +131,15 @@ func WithSkills(skills SkillSet) AgentOption {
 }
 
 // NewAgent builds an agent from the parts it runs on. A nil config or tool
-// provider means no system prompt and an empty registry. A model is required.
-func NewAgent(config *AgentConfig, tools ToolProvider, llm LLM, options ...AgentOption) (*Agent, error) {
-	if llm == nil {
+// provider means no system prompt and an empty registry. The model provider
+// is required: it carries both the client the agent asks and the projector
+// that shapes transcripts into that client's wire format.
+func NewAgent(config *AgentConfig, tools ToolProvider, provider ModelProvider, options ...AgentOption) (*Agent, error) {
+	if provider.LLM == nil {
 		return nil, errors.New("an agent needs a model")
+	}
+	if provider.Project == nil {
+		return nil, errors.New("an agent needs a projector")
 	}
 	if config == nil {
 		config = &AgentConfig{}
@@ -156,7 +148,7 @@ func NewAgent(config *AgentConfig, tools ToolProvider, llm LLM, options ...Agent
 		tools = NewToolRegistry()
 	}
 
-	agent := &Agent{config: config, tools: tools, llm: llm, systemPrompt: config.SystemPrompt, projector: HistoryProjector{}}
+	agent := &Agent{config: config, tools: tools, llm: provider.LLM, systemPrompt: config.SystemPrompt, projector: provider.Project}
 	for _, option := range options {
 		if err := option(agent); err != nil {
 			return nil, err
