@@ -101,6 +101,7 @@ type CompactionConfig struct {
 	Enabled            bool
 	LowerBudget        int // default: Model.ContextWindow * 3/4
 	HigherBudget       int // default: Model.ContextWindow - ContextWindowReserve
+	KeepRecentTokens   int
 	MaxToolResultChars int
 	ArcThresholdTokens int
 }
@@ -247,7 +248,9 @@ Open points
 - Whether compaction budget overrides stay in the definition (current plan:
   yes, optional, defaulted from `Model.ContextWindow`) or move fully to the
   process.
-- Whether the worker's `CompactionPlan` keeps reading the definition or
-  consumes the enriched `CompactionConfig` (current plan: keeps the
-  definition, preserving "a process that only compacts never builds the
-  agent").
+- Decided: the worker's `CompactionPlan` consumes the enriched
+  `CompactionConfig` (which now carries `KeepRecentTokens` too), built by the
+  same enrich step the agent uses. Enrichment never instantiates an agent;
+  the only client it builds is the compactor's, via `ModelResolver` when
+  `method: "llm"`. A process that only compacts therefore builds a config and
+  a compactor, never a `NewAgent`.
