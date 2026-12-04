@@ -1,6 +1,7 @@
 package common
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -95,5 +96,32 @@ func TestTaskStateOfReadsOneTaskOutOfALog(t *testing.T) {
 	}
 	if state := TaskStateOf(testSessionID, "task-x", log); state.Exists {
 		t.Error("a task of another session was found in this one")
+	}
+}
+
+// An ephemeral persistor files every event under one fixed session and
+// agent, so a one-shot run needs to name neither, and the log reads back
+// through the wrapped store under that session.
+func TestEphemeralPersistorStampsFixedIdentities(t *testing.T) {
+	store := NewMemStore()
+	stored, err := EphemeralPersistor(store).Persist(context.Background(), &events.Event{
+		Typ:     events.UserMessageEventType,
+		Payload: events.UserMessagePayload{Content: "hi"},
+	})
+	if err != nil {
+		t.Fatalf("Persist: %v", err)
+	}
+	if stored[0].SessionID != EphemeralSessionID {
+		t.Errorf("session = %q, want %q", stored[0].SessionID, EphemeralSessionID)
+	}
+	if stored[0].AgentID != EphemeralAgentID {
+		t.Errorf("agent = %q, want %q", stored[0].AgentID, EphemeralAgentID)
+	}
+	_, log, err := store.GetEventsForSession(context.Background(), EphemeralSessionID, ReadOptions{})
+	if err != nil {
+		t.Fatalf("GetEventsForSession: %v", err)
+	}
+	if len(log) != 1 || log[0].Typ != events.UserMessageEventType {
+		t.Fatalf("the store holds %v under the ephemeral session, want the one user message", log)
 	}
 }

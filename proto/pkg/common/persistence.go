@@ -406,6 +406,20 @@ func (a *agentPersistor) SaveSnapshot(ctx context.Context, sessionID string, fol
 	return a.persistor.SaveSnapshot(ctx, sessionID, fold)
 }
 
+// EphemeralSessionID and EphemeralAgentID are the fixed identities an
+// EphemeralPersistor stamps onto every event it writes.
+const EphemeralSessionID = "ephemeral"
+const EphemeralAgentID = "ephemeral"
+
+// EphemeralPersistor wraps a persistor so every event written through it is
+// filed under one fixed session and agent, for a throwaway single-process
+// run — a CLI or a test — that has no session or agent identity of its own
+// and so never has to name one. Read the log back through the wrapped store
+// under EphemeralSessionID.
+func EphemeralPersistor(persistor EventPersistor) EventPersistor {
+	return AsSession(EphemeralSessionID, AsAgent(EphemeralAgentID, persistor))
+}
+
 // NewEventID mints an identifier for an event.
 func NewEventID() string {
 	var buf [16]byte
