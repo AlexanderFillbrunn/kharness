@@ -31,7 +31,7 @@ values, never provider facts.
 Every field is concrete: no refs, no "unset" markers. It is produced outside
 the agent, by the resolver, and the agent never resolves anything itself.
 
-*REQ-3* The model is named as a string `"<type>/<name>"`: `type` selects the
+*REQ-3* The model is named as a string `"<source>/<name>"`: `source` selects the
 model source via a `ModelSourceResolver` interface, `name` is the model
 identifier passed to that source's factory.
 
@@ -54,7 +54,7 @@ type AgentDefinition struct {
 	Name         string               `json:"name"`
 	Description  string               `json:"description,omitempty"`
 	SystemPrompt string               `json:"system_prompt,omitempty"`
-	Model        string               `json:"model"` // "<type>/<name>"
+	Model        string               `json:"model"` // "<source>/<name>"
 	Tools        []ToolRef            `json:"tools"`
 	Skills       []SkillRef           `json:"skills,omitempty"`
 	Tasks        []TaskRef            `json:"tasks,omitempty"`
@@ -71,7 +71,7 @@ type TaskRef  struct{ Source, Name string }
 
 type CompactionDefinition struct {
 	Method             string    `json:"method,omitempty"` // "llm" | "prune" | "provider"; "" = off
-	Model              string    `json:"model,omitempty"`  // "<type>/<name>" for the "llm" method; "" = agent's model
+	Model              string    `json:"model,omitempty"`  // "<source>/<name>" for the "llm" method; "" = agent's model
 	LowerBudget        int       `json:"lower_budget,omitempty"`
 	HigherBudget       int       `json:"higher_budget,omitempty"`
 	KeepRecentTokens   int       `json:"keep_recent_tokens,omitempty"`
@@ -103,7 +103,7 @@ type CompactionConfig struct {
 }
 
 type Model struct { // resolved model facts, from the model catalog
-	Ref             string // "<type>/<name>"
+	Ref             string // "<source>/<name>"
 	API             API
 	ContextWindow   int
 	Reasoning       bool
@@ -137,7 +137,7 @@ type ModelSource struct {
 }
 
 type ModelSourceResolver interface {
-	ResolveSource(ctx context.Context, typ string, secrets SecretStore) (ModelSource, error)
+	ResolveSource(ctx context.Context, source string, secrets SecretStore) (ModelSource, error)
 }
 
 type MapModelSources map[string]ModelSource // default static implementation
@@ -154,7 +154,7 @@ type Projector interface {
 }
 ```
 
-`ModelCatalog` (Lookup by `"<type>/<name>"`) supplies the `Model` metadata;
+`ModelCatalog` (Lookup by `"<source>/<name>"`) supplies the `Model` metadata;
 today a process-held catalog replacing the hardcoded `contextWindowCatalog`
 (`compaction.go:107`), later optionally the `kharness_models` table.
 
@@ -168,7 +168,7 @@ CREATE TABLE IF NOT EXISTS kharness_agents (
     name          TEXT PRIMARY KEY,
     description   TEXT NOT NULL DEFAULT '',
     system_prompt TEXT NOT NULL DEFAULT '',
-    model         TEXT NOT NULL,               -- "<type>/<name>"
+    model         TEXT NOT NULL,               -- "<source>/<name>"
     tools         JSONB NOT NULL DEFAULT '[]',
     skills        JSONB NOT NULL DEFAULT '[]',
     tasks         JSONB NOT NULL DEFAULT '[]',
@@ -190,12 +190,12 @@ Flow
 ```
 AgentDefinition (kharness_agents row, or settings file)
    │  ResolveAgent(ctx with actor, agentID) — inside the lease
-   │  split Model on first "/" → (type, name)
-   │  ModelSourceResolver.ResolveSource(ctx, type, secrets) → ModelSource{API, BaseURL, New}
+   │  split Model on first "/" → (source, name)
+   │  ModelSourceResolver.ResolveSource(ctx, source, secrets) → ModelSource{API, BaseURL, New}
    │  source.New(ctx, secrets, name)
-   │    • creds = secrets.Get(ctx, ActorFrom(ctx), type+"_api_key")
+   │    • creds = secrets.Get(ctx, ActorFrom(ctx), source+"_api_key")
    │    • llm   = New<API>(creds, name, BaseURL) + that API's Projector
-   │  model catalog Lookup("<type>/<name>") → Model facts
+   │  model catalog Lookup("<source>/<name>") → Model facts
    │  fill CompactionConfig defaults from Model.ContextWindow
    ▼
 AgentConfig → NewAgent(config, tools, llm, opts...)
