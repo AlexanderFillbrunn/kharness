@@ -36,8 +36,9 @@ model source via a `ModelSourceResolver` interface, `name` is the model
 identifier passed to that source's factory.
 
 *REQ-4* Credentials are resolved per actor at resolve time, inside the lease,
-via a `SecretStore` interface (env vars or vault). They never appear in the
-definition, the config, the DB, or the log.
+via one `SecretStore` interface (env vars or vault) shared by model sources
+and MCP/A2A configs. Secrets are referenced by key, never carried as values,
+and never appear in the definition, the config, the DB, or the log.
 
 *REQ-5* Provider-shaped projection lives with the inference resolver: a model
 source resolves to a `ModelProvider{LLM, Projector}`, and the agent calls the
@@ -120,23 +121,28 @@ const (
 	APIGemini          API = "gemini"
 )
 
-type ModelSource struct {
-	API     API
-	BaseURL string
-	Secrets SecretStore
-}
-
+// SecretStore is the one credential contract for model sources and MCP/A2A
+// configs, living in proto/pkg/common. Env impl: <ACTOR>_<KEY> then <KEY>;
+// vault impl: lookup by actor+key.
 type SecretStore interface {
 	Get(ctx context.Context, actor, key string) (string, error)
 }
 
+// ModelSource describes how to reach one API kind. It holds no credentials:
+// the store travels with the resolve call.
+type ModelSource struct {
+	API     API
+	BaseURL string
+	New     ModelFactory
+}
+
 type ModelSourceResolver interface {
-	ResolveSource(ctx context.Context, typ string) (ModelSource, error)
+	ResolveSource(ctx context.Context, typ string, secrets SecretStore) (ModelSource, error)
 }
 
 type MapModelSources map[string]ModelSource // default static implementation
 
-type ModelFactory func(ctx context.Context, name string) (ModelProvider, error)
+type ModelFactory func(ctx context.Context, secrets SecretStore, name string) (ModelProvider, error)
 
 type ModelProvider struct {
 	LLM     LLM
@@ -185,14 +191,20 @@ Flow
 AgentDefinition (kharness_agents row, or settings file)
    │  ResolveAgent(ctx with actor, agentID) — inside the lease
    │  split Model on first "/" → (type, name)
-   │  ModelSourceResolver.ResolveSource(ctx, type) → ModelSource
-   │  source.Secrets.Get(ctx, actor, type+"_api_key") → credentials
-   │  New<source.API>(creds, name, source.BaseURL) + that API's Projector
+   │  ModelSourceResolver.ResolveSource(ctx, type, secrets) → ModelSource{API, BaseURL, New}
+   │  source.New(ctx, secrets, name)
+   │    • creds = secrets.Get(ctx, ActorFrom(ctx), type+"_api_key")
+   │    • llm   = New<API>(creds, name, BaseURL) + that API's Projector
    │  model catalog Lookup("<type>/<name>") → Model facts
    │  fill CompactionConfig defaults from Model.ContextWindow
    ▼
 AgentConfig → NewAgent(config, tools, llm, opts...)
 ```
+
+MCP/A2A use the same store: `MCPServerConfig`/`A2AConfig` carry an `AuthKey`
+(secret key, e.g. `"fs_mcp_token"`) instead of an `AuthToken` value, resolved
+per actor via `WithMCP(ctx, secrets, cfg)` / `WithA2A(ctx, secrets, cfg)` at
+agent build. Static non-secret headers stay as plain values.
 
 Change list
 --------------------
@@ -215,8 +227,10 @@ Change list
 6. LLM implementations: one file per `API` value (`openai.go` splits into
    chat/responses); each provides its `Projector` (default: delegate to
    `history.Project`); `ModelFactory` returns `ModelProvider`.
-7. `devchat/internal/harness`: wire `MapModelSources` with env-based
-   `SecretStore` (`<ACTOR>_<TYPE>_API_KEY`, fallback `<TYPE>_API_KEY`).
+7. `proto/pkg/common`: add the shared `SecretStore` interface; `MCPServerConfig`
+   and `A2AConfig` switch from `AuthToken` to `AuthKey`, resolved at build.
+8. `devchat/internal/harness`: wire `MapModelSources` with an env-based
+   `SecretStore` (`<ACTOR>_<KEY>`, fallback `<KEY>`).
 
 Open points
 --------------------
