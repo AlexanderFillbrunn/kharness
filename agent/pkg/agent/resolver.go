@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -162,14 +161,14 @@ func (f *FileResolver) ResolveAgent(ctx context.Context, _ string) (*Agent, erro
 }
 
 // loadDefinition reads and parses the settings file. The caller holds f.mu.
-func (f *FileResolver) loadDefinition() (catalog.AgentDefinition, error) {
+func (f *FileResolver) loadDefinition() (common.AgentDefinition, error) {
 	raw, err := os.ReadFile(f.path)
 	if err != nil {
-		return catalog.AgentDefinition{}, fmt.Errorf("read agent definition %s: %w", f.path, err)
+		return common.AgentDefinition{}, fmt.Errorf("read agent definition %s: %w", f.path, err)
 	}
-	var def catalog.AgentDefinition
+	var def common.AgentDefinition
 	if err := json.Unmarshal(raw, &def); err != nil {
-		return catalog.AgentDefinition{}, fmt.Errorf("parse agent definition %s: %w", f.path, err)
+		return common.AgentDefinition{}, fmt.Errorf("parse agent definition %s: %w", f.path, err)
 	}
 	return def, nil
 }
@@ -195,7 +194,7 @@ func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string) (*Compac
 // compactionPlan resolves a definition's compaction block into the worker's
 // plan: the compactor the method names and the limits from the enriched
 // config, which is built without instantiating any agent.
-func compactionPlan(ctx context.Context, def catalog.AgentDefinition, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore) (*CompactionPlan, error) {
+func compactionPlan(ctx context.Context, def common.AgentDefinition, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore) (*CompactionPlan, error) {
 	if def.Compaction.Method == "" {
 		return nil, errors.New("the definition names no compaction method")
 	}
@@ -223,7 +222,7 @@ func compactionPlan(ctx context.Context, def catalog.AgentDefinition, models Mod
 
 // buildAgent turns a definition into the agent that runs it, using the
 // sources the process holds. Shared by FileResolver and CatalogResolver.
-func buildAgent(ctx context.Context, def catalog.AgentDefinition, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...AgentOption) (*Agent, error) {
+func buildAgent(ctx context.Context, def common.AgentDefinition, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...AgentOption) (*Agent, error) {
 	if def.Model == "" {
 		return nil, errors.New("the definition names no model to ask")
 	}
@@ -274,7 +273,7 @@ func buildAgent(ctx context.Context, def catalog.AgentDefinition, toolSources ma
 // enrichConfig resolves a definition into the enriched AgentConfig handed to
 // NewAgent: the model's catalog facts and the compaction budgets defaulted
 // from its context window. It builds no clients and no agent.
-func enrichConfig(def catalog.AgentDefinition, model Model) *AgentConfig {
+func enrichConfig(def common.AgentDefinition, model Model) *AgentConfig {
 	config := &AgentConfig{SystemPrompt: def.SystemPrompt, Model: model}
 	compaction := def.Compaction
 	if compaction.Method != "" {
@@ -307,7 +306,7 @@ func orDefault(value, fallback int) int {
 // buildCompactor builds the compactor a method names. The LLM method may name
 // its own model as "<source>/<name>", defaulting to the agent's; the provider
 // method uses the agent's client and needs an endpoint on it.
-func buildCompactor(ctx context.Context, compaction catalog.CompactionDefinition, agentLLM LLM, models ModelResolver, secrets common.SecretStore) (Compactor, error) {
+func buildCompactor(ctx context.Context, compaction common.CompactionDefinition, agentLLM LLM, models ModelResolver, secrets common.SecretStore) (Compactor, error) {
 	switch compaction.Method {
 	case CompactionMethodPrune:
 		return PruneCompactor{}, nil
@@ -341,7 +340,7 @@ func buildCompactor(ctx context.Context, compaction catalog.CompactionDefinition
 // fewer tools than it asked for would have the model plan around tools that
 // do not exist. The same goes for a tool named twice, since the model picks
 // by name and the agent routes by name, so one name must mean one tool.
-func SelectTools(bindings []catalog.ToolBinding, sources map[string]ToolProvider) (ToolProvider, error) {
+func SelectTools(bindings []common.ToolBinding, sources map[string]ToolProvider) (ToolProvider, error) {
 	selected := selectedTools{order: []string{}, byName: map[string]ToolProvider{}}
 	for _, ref := range bindings {
 		source, ok := sources[ref.Source]
@@ -403,7 +402,7 @@ func (s selectedTools) Invoke(ctx context.Context, name string, args any) (ToolO
 // SelectTools does: a definition that silently offered fewer skills than it
 // asked for would have the model plan around skills that do not exist, and one
 // name must mean one skill.
-func SelectSkills(bindings []catalog.SkillBinding, sources map[string]SkillSource) (SkillSet, error) {
+func SelectSkills(bindings []common.SkillBinding, sources map[string]SkillSource) (SkillSet, error) {
 	selected := selectedSkills{order: []string{}, byName: map[string]SkillSource{}}
 	for _, ref := range bindings {
 		source, ok := sources[ref.Source]
@@ -454,7 +453,7 @@ func (s selectedSkills) Get(name string) (Skill, bool) {
 // it asked for would have the model plan around tasks that do not exist, one
 // name must mean one task, and a kind the source does not hold has no way to
 // be started.
-func SelectTasks(bindings []catalog.TaskBinding, sources map[string]TaskSource) (TaskSource, error) {
+func SelectTasks(bindings []common.TaskBinding, sources map[string]TaskSource) (TaskSource, error) {
 	selected := &selectedTasks{order: []string{}, byName: map[string]TaskSource{}}
 	for _, ref := range bindings {
 		source, ok := sources[ref.Source]

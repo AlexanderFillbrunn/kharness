@@ -4,7 +4,7 @@ Agent definition and config
 Status
 --------------------
 Implemented on branch vibe/agent-definition-73f135. AgentDefinition lives in
-proto/pkg/catalog/definition.go and is stored per-field in kharness_agents;
+proto/pkg/common/definition.go and is stored per-field in kharness_agents;
 AgentConfig (with nested CompactionConfig and resolved Model) is produced by
 the enrich step in agent/pkg/agent/resolver.go; ModelResolver/MapModelResolvers
 and common.SecretStore resolve models and credentials per actor; MCP/A2A

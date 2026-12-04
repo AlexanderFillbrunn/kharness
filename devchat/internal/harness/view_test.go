@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
 // A narrow terminal is the case that breaks a layout, because a style given a
@@ -22,7 +22,7 @@ func TestTheViewSurvivesEveryWidth(t *testing.T) {
 	for _, size := range []struct{ width, height int }{
 		{20, 8}, {40, 14}, {96, 30}, {200, 60},
 	} {
-		settings := catalog.AgentDefinition{Model: "openai/gpt-5"}
+		settings := common.AgentDefinition{Model: "openai/gpt-5"}
 		m := newModel(&session{}, &sender{}, settings, "", shown).resize(size.width, size.height)
 		if content := m.View().Content; content == "" {
 			t.Errorf("empty view at %dx%d", size.width, size.height)

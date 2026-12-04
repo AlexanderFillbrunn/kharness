@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -34,7 +33,10 @@ type Token struct {
 type Agent struct {
 	config *AgentConfig
 	tools  ToolProvider
-	llm    LLM
+
+	// provider is the resolved model: the client the agent asks and the
+	// projector that shapes transcripts into its wire format.
+	provider ModelProvider
 
 	// systemPrompt is the config's prompt with the skills catalog appended,
 	// built once at NewAgent rather than per run. See WithSkills.
@@ -53,11 +55,8 @@ type Agent struct {
 	// interruptSpecs are the configured interrupts, in declaration order.
 	// Nil and empty for an agent with no interrupts configured, in which
 	// case no tool raises one.
-	interruptSpecs []catalog.InterruptSpec
+	interruptSpecs []common.InterruptSpec
 
-	// projector maps the log to the transcript shape the run's model speaks.
-	// HistoryProjector where no provider supplied one.
-	projector Projector
 
 	// hooks are the agent's extension points, consulted at the points the
 	// Hooks struct names. The zero value has no hooks and changes nothing.

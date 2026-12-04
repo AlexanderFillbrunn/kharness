@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"os"
@@ -133,10 +132,10 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 	if fresh == first || fresh.config.SystemPrompt != "second" {
 		t.Errorf("a changed file resolved to %+v, want a fresh agent on the new prompt", fresh.config)
 	}
-	if fresh.llm == first.llm {
+	if fresh.provider.LLM == first.provider.LLM {
 		t.Error("the model did not change with the file")
 	}
-	if name := fresh.llm.(*namedLLM).name; name != "gpt-5-mini" {
+	if name := fresh.provider.LLM.(*namedLLM).name; name != "gpt-5-mini" {
 		t.Errorf("the factory built %q, want the model the file names", name)
 	}
 }
@@ -198,7 +197,7 @@ func TestSelectToolsOffersTheNamedToolsFromTheirSources(t *testing.T) {
 	}
 	sources := map[string]ToolProvider{"first": first, "second": second}
 
-	selected, err := SelectTools([]catalog.ToolBinding{
+	selected, err := SelectTools([]common.ToolBinding{
 		{Source: "second", Name: "restart_deployment"},
 		{Source: "first", Name: "list_pods"},
 	}, sources)
@@ -225,7 +224,7 @@ func TestSelectToolsRefusesWhatItCannotResolve(t *testing.T) {
 	}
 	sources := map[string]ToolProvider{"local": held}
 
-	for name, refs := range map[string][]catalog.ToolBinding{
+	for name, refs := range map[string][]common.ToolBinding{
 		"an unknown source":  {{Source: "nowhere", Name: "list_pods"}},
 		"an unknown tool":    {{Source: "local", Name: "wait"}},
 		"a tool named twice": {{Source: "local", Name: "list_pods"}, {Source: "local", Name: "list_pods"}},
@@ -294,7 +293,7 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if role := agent.llm.(*roleLLM).role; role != "developer" {
+	if role := agent.provider.LLM.(*roleLLM).role; role != "developer" {
 		t.Errorf("task role = %q, want developer", role)
 	}
 
@@ -304,7 +303,7 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	if agent, err = resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if role := agent.llm.(*roleLLM).role; role != "" {
+	if role := agent.provider.LLM.(*roleLLM).role; role != "" {
 		t.Errorf("task role = %q, want unset when the catalog names none", role)
 	}
 
@@ -418,7 +417,7 @@ func testSkillSource() fakeSkillSource {
 // mirror.
 func TestSelectSkillsOffersTheNamedSkillsFromTheirSources(t *testing.T) {
 	sources := map[string]SkillSource{"local": testSkillSource()}
-	selected, err := SelectSkills([]catalog.SkillBinding{
+	selected, err := SelectSkills([]common.SkillBinding{
 		{Source: "local", Name: "deploy"},
 		{Source: "local", Name: "git-workflow"},
 	}, sources)
@@ -439,7 +438,7 @@ func TestSelectSkillsOffersTheNamedSkillsFromTheirSources(t *testing.T) {
 
 func TestSelectSkillsRefusesWhatItCannotResolve(t *testing.T) {
 	sources := map[string]SkillSource{"local": testSkillSource()}
-	for name, refs := range map[string][]catalog.SkillBinding{
+	for name, refs := range map[string][]common.SkillBinding{
 		"an unknown source":   {{Source: "nowhere", Name: "deploy"}},
 		"an unknown skill":    {{Source: "local", Name: "other"}},
 		"a skill named twice": {{Source: "local", Name: "deploy"}, {Source: "local", Name: "deploy"}},
@@ -526,7 +525,7 @@ func testTaskSource() TaskSource {
 // mirror.
 func TestSelectTasksOffersTheNamedTasksFromTheirSources(t *testing.T) {
 	sources := map[string]TaskSource{"local": testTaskSource()}
-	selected, err := SelectTasks([]catalog.TaskBinding{
+	selected, err := SelectTasks([]common.TaskBinding{
 		{Source: "local", Name: "migrator"},
 		{Source: "local", Name: "auditor"},
 	}, sources)
@@ -550,7 +549,7 @@ func TestSelectTasksOffersTheNamedTasksFromTheirSources(t *testing.T) {
 // rule, at the point a definition picks its tasks.
 func TestSelectTasksRefusesWhatItCannotResolve(t *testing.T) {
 	sources := map[string]TaskSource{"local": testTaskSource()}
-	for name, refs := range map[string][]catalog.TaskBinding{
+	for name, refs := range map[string][]common.TaskBinding{
 		"an unknown source":  {{Source: "nowhere", Name: "auditor"}},
 		"an unknown task":    {{Source: "local", Name: "other"}},
 		"a task named twice": {{Source: "local", Name: "auditor"}, {Source: "local", Name: "auditor"}},
@@ -570,7 +569,7 @@ func TestSelectedTasksRouteCancelToTheStartingSource(t *testing.T) {
 		"a": &fakeTaskSource{kinds: map[string]common.TaskMetadata{"ta": {Name: "ta"}}, TaskController: a},
 		"b": &fakeTaskSource{kinds: map[string]common.TaskMetadata{"tb": {Name: "tb"}}, TaskController: b},
 	}
-	selected, err := SelectTasks([]catalog.TaskBinding{{Source: "a", Name: "ta"}, {Source: "b", Name: "tb"}}, sources)
+	selected, err := SelectTasks([]common.TaskBinding{{Source: "a", Name: "ta"}, {Source: "b", Name: "tb"}}, sources)
 	if err != nil {
 		t.Fatalf("SelectTasks: %v", err)
 	}

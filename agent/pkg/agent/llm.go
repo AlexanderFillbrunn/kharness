@@ -149,7 +149,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 	// The projection happens here rather than inside the model client: it is
 	// a pure function of the log, and the LLM only encodes what it is handed.
 	// The arc being worked is the projection's target.
-	transcript, err := a.projector.Project(state.history, state.arc.ID, state.modes, a.config.projectionOptions())
+	transcript, err := a.provider.Project.Project(state.history, state.arc.ID, state.modes, a.config.projectionOptions())
 	if err != nil {
 		return fmt.Errorf("project arc %s: %w", state.arc.ID, err)
 	}
@@ -175,7 +175,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 	state.logger.DebugContext(ctx, "calling model",
 		"message", messageID, "estimated_tokens", req.EstimatedTokens, "tools", len(tools))
 	sink, endMessage := state.tokenStream(messageID)
-	response, err := a.llm.StreamResponse(ctx, req.Transcript, &LLMOptions{
+	response, err := a.provider.LLM.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
 		Tools:        toolList(tools),
 	}, sink)

@@ -15,7 +15,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -47,7 +46,7 @@ func interruptibleModel(t *testing.T, arc string) (model, *common.FileStore) {
 		t.Fatalf("Persist: %v", err)
 	}
 
-	settings := catalog.AgentDefinition{Model: "openai/gpt-5"}
+	settings := common.AgentDefinition{Model: "openai/gpt-5"}
 	m := newModel(s, &sender{}, settings, "", newTranscript()).resize(80, 24)
 	return m, store
 }
@@ -386,7 +385,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 	chat, err := agent.NewAgent(
 		&agent.AgentConfig{SystemPrompt: "be terse"},
 		registry, agent.ModelProvider{LLM: agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(model.URL)), Project: agent.HistoryProjector{}},
-		agent.WithInterrupts([]catalog.InterruptSpec{{
+		agent.WithInterrupts([]common.InterruptSpec{{
 			Name:          "ask_user",
 			Description:   "Ask the user one or more questions",
 			RequestSchema: questionsContext()["questions"],
@@ -731,7 +730,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.ModelProvider{LLM: agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)), Project: agent.HistoryProjector{}},
-		agent.WithInterrupts([]catalog.InterruptSpec{{
+		agent.WithInterrupts([]common.InterruptSpec{{
 			Name:          "ask_user",
 			Description:   "Ask the user",
 			RequestSchema: map[string]any{"type": "object"},
@@ -751,7 +750,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 		actor: users.Actor{UserID: "dev", TenantID: "dev"},
 	}
 
-	m := newModel(s, &sender{}, catalog.AgentDefinition{}, "", newTranscript()).resize(80, 24)
+	m := newModel(s, &sender{}, common.AgentDefinition{}, "", newTranscript()).resize(80, 24)
 
 	ctx := context.Background()
 	arc := s.newArcID()

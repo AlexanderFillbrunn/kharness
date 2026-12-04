@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
@@ -17,7 +16,7 @@ import (
 func modelOver(t *testing.T, store *common.FileStore) model {
 	t.Helper()
 	s := &session{id: "session", store: store, actor: users.Actor{UserID: "dev"}}
-	settings := catalog.AgentDefinition{Model: "openai/gpt-5"}
+	settings := common.AgentDefinition{Model: "openai/gpt-5"}
 	return newModel(s, &sender{}, settings, filepath.Join(t.TempDir(), "agents.json"), newTranscript()).resize(80, 24)
 }
 
