@@ -11,7 +11,7 @@ and both take auth and transport options. See `agent/pkg/agent/mcp.go` and
     agent.NewAgent(cfg, tools, llm,
         agent.WithMCP(agent.MCPServerConfig{
             Name: "fs", Endpoint: "https://mcp.internal/fs/mcp",
-            AuthToken: os.Getenv("FS_MCP_TOKEN"),          // bearer
+            AuthKey:  "fs_mcp_token",                       // resolved per actor via the SecretStore
             Headers: map[string]string{"X-Tenant": "acme"}, // extra headers
             // HTTPClient: client,                          // or your own
             // Prefix: "fs_",                               // namespace remote names
@@ -20,7 +20,7 @@ and both take auth and transport options. See `agent/pkg/agent/mcp.go` and
         }),
         agent.WithA2A(agent.A2AConfig{
             Name: "researcher", BaseURL: "https://a2a.internal/researcher",
-            AuthToken: os.Getenv("A2A_TOKEN"),
+            AuthKey:  "a2a_token",
         }),
     )
 

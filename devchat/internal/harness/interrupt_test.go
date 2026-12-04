@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -46,7 +47,7 @@ func interruptibleModel(t *testing.T, arc string) (model, *common.FileStore) {
 		t.Fatalf("Persist: %v", err)
 	}
 
-	settings := agent.AgentSettings{Model: agent.ModelRef{Source: "openai", Name: "gpt-5"}}
+	settings := catalog.AgentDefinition{Model: "openai/gpt-5"}
 	m := newModel(s, &sender{}, settings, "", newTranscript()).resize(80, 24)
 	return m, store
 }
@@ -384,9 +385,8 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 	}
 	chat, err := agent.NewAgent(
 		&agent.AgentConfig{SystemPrompt: "be terse"},
-		registry,
-		agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(model.URL)),
-		agent.WithInterrupts([]agent.InterruptSpec{{
+		registry, agent.ModelProvider{LLM: agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(model.URL)), Project: agent.HistoryProjector{}},
+		agent.WithInterrupts([]catalog.InterruptSpec{{
 			Name:          "ask_user",
 			Description:   "Ask the user one or more questions",
 			RequestSchema: questionsContext()["questions"],
@@ -560,8 +560,7 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	}
 	// A turn needs a worker; the stub model answers one reply.
 	server := stubModel(t, sse(`data: {"id":"c1","model":"gpt-5","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`))
-	chat, err := agent.NewAgent(&agent.AgentConfig{}, agent.NewToolRegistry(),
-		agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)))
+	chat, err := agent.NewAgent(&agent.AgentConfig{}, agent.NewToolRegistry(), agent.ModelProvider{LLM: agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)), Project: agent.HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -626,7 +625,7 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 	settingsPath := filepath.Join(t.TempDir(), "agents.json")
 	settings := `{
 		"system_prompt": "be terse",
-		"model": {"source": "test", "name": "gpt-5"},
+		"model": "test/gpt-5",
 		"tools": [{"source": "local", "name": "list_pods"}],
 		"interrupts": [{
 			"name": "ask_user",
@@ -650,9 +649,10 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 	resolver := agent.NewFileResolver(settingsPath,
 		map[string]agent.ToolProvider{"local": registry},
 		nil, nil,
-		map[string]agent.ModelFactory{"test": func(ref agent.ModelRef) (agent.LLM, error) {
-			return agent.NewOpenAI("test-key", ref.Name, agent.WithBaseURL(recorder.URL)), nil
+		agent.MapModelResolvers{"test": func(ctx context.Context, secrets common.SecretStore, name string) (agent.ModelProvider, error) {
+			return agent.ModelProvider{LLM: agent.NewOpenAI("test-key", name, agent.WithBaseURL(recorder.URL)), Project: agent.HistoryProjector{}}, nil
 		}},
+		nil, nil,
 	)
 	persistor := common.MintIdentity(store)
 	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NoopLease{})
@@ -730,9 +730,8 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry,
-		agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)),
-		agent.WithInterrupts([]agent.InterruptSpec{{
+	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.ModelProvider{LLM: agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)), Project: agent.HistoryProjector{}},
+		agent.WithInterrupts([]catalog.InterruptSpec{{
 			Name:          "ask_user",
 			Description:   "Ask the user",
 			RequestSchema: map[string]any{"type": "object"},
@@ -752,7 +751,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 		actor: users.Actor{UserID: "dev", TenantID: "dev"},
 	}
 
-	m := newModel(s, &sender{}, agent.AgentSettings{}, "", newTranscript()).resize(80, 24)
+	m := newModel(s, &sender{}, catalog.AgentDefinition{}, "", newTranscript()).resize(80, 24)
 
 	ctx := context.Background()
 	arc := s.newArcID()

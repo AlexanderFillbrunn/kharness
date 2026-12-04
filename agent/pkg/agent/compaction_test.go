@@ -43,12 +43,14 @@ func (f *fakeArcEnqueuer) Enqueue(_ context.Context, ref common.ArcRef, _ string
 // can cross them with short text.
 func compactionConfig() *AgentConfig {
 	return &AgentConfig{
-		Compaction:         true,
-		LowerBudget:        100,
-		HigherBudget:       150,
-		MaxToolResultChars: 1000,
-		ArcThresholdTokens: 10000,
-		ContextWindow:      32000,
+		Model: Model{ContextWindow: 32000},
+		Compaction: CompactionConfig{
+			Enabled:            true,
+			LowerBudget:        100,
+			HigherBudget:       150,
+			MaxToolResultChars: 1000,
+			ArcThresholdTokens: 10000,
+		},
 	}
 }
 
@@ -63,7 +65,7 @@ func compactionAgent(t *testing.T, llm LLM, cfg *AgentConfig) *Agent {
 	if cfg == nil {
 		cfg = compactionConfig()
 	}
-	agent, err := NewAgent(cfg, nil, llm)
+	agent, err := NewAgent(cfg, nil, ModelProvider{LLM: llm, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -404,7 +406,7 @@ func TestRunSuspendsOntoItsOwnRequest(t *testing.T) {
 		{ModelID: "model-1", Content: "done", Usage: &TokenUsage{Input: 130}},
 	}}
 	cfg := compactionConfig()
-	agent, err := NewAgent(cfg, registry, llm)
+	agent, err := NewAgent(cfg, registry, ModelProvider{LLM: llm, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

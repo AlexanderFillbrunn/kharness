@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
@@ -194,22 +195,27 @@ func listTasks(m model, _ string) (model, tea.Cmd) {
 // every reply records the model that produced it.
 func switchModel(m model, name string) (model, tea.Cmd) {
 	if name == "" {
-		m.transcript.note("using " + m.settings.Model.Name)
+		m.transcript.note("using " + m.settings.Model)
 		return m.refresh(), nil
 	}
-	if name == m.settings.Model.Name {
+	source, _, err := catalog.SplitRef(m.settings.Model)
+	if err != nil {
+		source = "openai"
+	}
+	target := source + "/" + name
+	if target == m.settings.Model {
 		m.transcript.note("already using " + name)
 		return m.refresh(), nil
 	}
 
-	was := m.settings.Model.Name
-	m.settings.Model.Name = name
+	was := m.settings.Model
+	m.settings.Model = target
 	if err := writeSettings(m.settingsPath, m.settings); err != nil {
-		m.settings.Model.Name = was
+		m.settings.Model = was
 		m.transcript.note(fmt.Sprintf("could not switch: %v", err))
 		return m.refresh(), nil
 	}
-	m.transcript.note(fmt.Sprintf("switched from %s to %s, from the next turn", was, name))
+	m.transcript.note(fmt.Sprintf("switched from %s to %s, from the next turn", was, target))
 	return m.refresh(), nil
 }
 

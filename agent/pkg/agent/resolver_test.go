@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"os"
@@ -21,7 +22,7 @@ import (
 // A work item that cannot say who works the arc is refused before anything is
 // taken or read: there is no default agent to fall back on.
 func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
-	agent, err := NewAgent(nil, nil, &scriptedLLM{})
+	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -47,7 +48,7 @@ func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
 // whole of how the log learns who added what: the agent itself never knows.
 func TestARunStampsItsEventsWithTheWorkItemsAgent(t *testing.T) {
 	store := runningTaskStore(t)
-	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}})
+	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -97,7 +98,7 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 	if err := os.WriteFile(path, []byte(settingsJSON("first", "gpt-5")), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels)
+	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, nil, nil)
 
 	first, err := resolver.ResolveAgent(context.Background(), "anybody")
 	if err != nil {
@@ -155,18 +156,18 @@ func (l *namedLLM) Response(context.Context, *history.ModelTranscript, *LLMOptio
 
 // The model a definition names is the model the agent asks, through the
 // factory the process supplied: the ref travels, the credentials do not.
-var scriptedModels = map[string]ModelFactory{
-	"test": func(ref ModelRef) (LLM, error) {
-		return &namedLLM{name: ref.Name}, nil
+var scriptedModels = MapModelResolvers{
+	"test": func(ctx context.Context, secrets common.SecretStore, name string) (ModelProvider, error) {
+		return ModelProvider{LLM: &namedLLM{name: name}, Project: HistoryProjector{}}, nil
 	},
 }
 
 func settingsJSON(prompt, model string) string {
-	return fmt.Sprintf(`{"system_prompt":%q,"model":{"source":"test","name":%q}}`, prompt, model)
+	return fmt.Sprintf(`{"system_prompt":%q,"model":"test/%s"}`, prompt, model)
 }
 
 func TestFileResolverFailsOnAMissingFile(t *testing.T) {
-	resolver := NewFileResolver(filepath.Join(t.TempDir(), "absent.json"), nil, nil, nil, scriptedModels)
+	resolver := NewFileResolver(filepath.Join(t.TempDir(), "absent.json"), nil, nil, nil, scriptedModels, nil, nil)
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
 		t.Error("a settings file that is not there resolved")
 	}
@@ -179,7 +180,7 @@ func TestFileResolverRefusesSettingsNamingNoModel(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"system_prompt":"a prompt"}`), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels)
+	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, nil, nil)
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
 		t.Error("settings naming no model resolved")
 	}
@@ -197,7 +198,7 @@ func TestSelectToolsOffersTheNamedToolsFromTheirSources(t *testing.T) {
 	}
 	sources := map[string]ToolProvider{"first": first, "second": second}
 
-	selected, err := SelectTools([]ToolRef{
+	selected, err := SelectTools([]catalog.ToolBinding{
 		{Source: "second", Name: "restart_deployment"},
 		{Source: "first", Name: "list_pods"},
 	}, sources)
@@ -224,7 +225,7 @@ func TestSelectToolsRefusesWhatItCannotResolve(t *testing.T) {
 	}
 	sources := map[string]ToolProvider{"local": held}
 
-	for name, refs := range map[string][]ToolRef{
+	for name, refs := range map[string][]catalog.ToolBinding{
 		"an unknown source":  {{Source: "nowhere", Name: "list_pods"}},
 		"an unknown tool":    {{Source: "local", Name: "wait"}},
 		"a tool named twice": {{Source: "local", Name: "list_pods"}, {Source: "local", Name: "list_pods"}},
@@ -240,11 +241,11 @@ func TestSelectToolsRefusesWhatItCannotResolve(t *testing.T) {
 // reach, and the model it names has to be askable.
 func TestFileResolverRefusesAnUnknownModelSource(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
-	settings := `{"system_prompt":"a prompt","model":{"source":"nowhere","name":"gpt-5"}}`
+	settings := `{"system_prompt":"a prompt","model":"nowhere/gpt-5"}`
 	if err := os.WriteFile(path, []byte(settings), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels)
+	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, nil, nil)
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
 		t.Error("settings naming a model source nothing holds resolved")
 	}
@@ -270,10 +271,13 @@ func (l *roleLLM) SetTaskRole(role string) error {
 // the setter, or a role nobody defines, is a settings error rather than a
 // silent fallback to user.
 func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
-	roleModels := map[string]ModelFactory{
-		"test": func(ref ModelRef) (LLM, error) {
-			return &roleLLM{namedLLM: namedLLM{name: ref.Name}}, nil
+	roleModels := MapModelResolvers{
+		"test": func(ctx context.Context, secrets common.SecretStore, name string) (ModelProvider, error) {
+			return ModelProvider{LLM: &roleLLM{namedLLM: namedLLM{name: name}}, Project: HistoryProjector{}}, nil
 		},
+	}
+	roleCatalog := MapModelCatalog{
+		"test/gpt-5": {Ref: "test/gpt-5", ContextWindow: 90000, DefaultTaskRole: "developer"},
 	}
 	write := func(t *testing.T, body string) string {
 		t.Helper()
@@ -284,8 +288,8 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 		return path
 	}
 
-	path := write(t, `{"system_prompt":"p","model":{"source":"test","name":"gpt-5"},"task_role":"developer"}`)
-	resolver := NewFileResolver(path, nil, nil, nil, roleModels)
+	path := write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
+	resolver := NewFileResolver(path, nil, nil, nil, roleModels, roleCatalog, nil)
 	agent, err := resolver.ResolveAgent(context.Background(), testAgentID)
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
@@ -294,28 +298,29 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 		t.Errorf("task role = %q, want developer", role)
 	}
 
-	// No task_role: the client keeps its default.
-	path = write(t, `{"system_prompt":"p","model":{"source":"test","name":"gpt-5"}}`)
-	resolver = NewFileResolver(path, nil, nil, nil, roleModels)
+	// No role in the catalog: the client keeps its default.
+	path = write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
+	resolver = NewFileResolver(path, nil, nil, nil, roleModels, nil, nil)
 	if agent, err = resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
 	if role := agent.llm.(*roleLLM).role; role != "" {
-		t.Errorf("task role = %q, want unset without task_role in the file", role)
+		t.Errorf("task role = %q, want unset when the catalog names none", role)
 	}
 
-	// A role the client refuses is a settings error.
-	path = write(t, `{"system_prompt":"p","model":{"source":"test","name":"gpt-5"},"task_role":"bogus"}`)
-	resolver = NewFileResolver(path, nil, nil, nil, roleModels)
+	// A role the client refuses is a resolution error.
+	path = write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
+	bogusCatalog := MapModelCatalog{"test/gpt-5": {Ref: "test/gpt-5", ContextWindow: 90000, DefaultTaskRole: "bogus"}}
+	resolver = NewFileResolver(path, nil, nil, nil, roleModels, bogusCatalog, nil)
 	if _, err = resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
-		t.Error("an unknown task_role resolved")
+		t.Error("an unknown default task role resolved")
 	}
 
-	// A client that cannot carry a task role at all is a settings error too.
-	path = write(t, `{"system_prompt":"p","model":{"source":"test","name":"gpt-5"},"task_role":"developer"}`)
-	resolver = NewFileResolver(path, nil, nil, nil, scriptedModels)
+	// A client that cannot carry a task role at all is a resolution error too.
+	path = write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
+	resolver = NewFileResolver(path, nil, nil, nil, scriptedModels, roleCatalog, nil)
 	if _, err = resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
-		t.Error("task_role against a model without a setter resolved")
+		t.Error("a default task role against a model without a setter resolved")
 	}
 }
 
@@ -327,37 +332,37 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agents.json")
 	settings := `{
 		"system_prompt": "a prompt",
-		"model": {"source": "test", "name": "gpt-4o"},
-		"compaction": {"method": "prune", "keep_recent_tokens": 500, "max_tool_result_chars": 2000},
-		"defaults": {"context_window": 64000, "context_windows": {"test/gpt-4o": 90000}}
+		"model": "test/gpt-4o",
+		"compaction": {"method": "prune", "keep_recent_tokens": 500, "max_tool_result_chars": 2000}
 	}`
 	if err := os.WriteFile(path, []byte(settings), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels)
+	wideCatalog := MapModelCatalog{"test/gpt-4o": {Ref: "test/gpt-4o", ContextWindow: 90000}}
+	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, wideCatalog, nil)
 	agent, err := resolver.ResolveAgent(context.Background(), testAgentID)
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
 	cfg := agent.config
-	if !cfg.Compaction {
-		t.Error("compaction is off for a prune method in the settings")
+	if !cfg.Compaction.Enabled {
+		t.Error("compaction is off for a prune method in the definition")
 	}
-	if cfg.ContextWindow != 90000 {
-		t.Errorf("context window = %d, want the per-model override 90000", cfg.ContextWindow)
+	if cfg.Model.ContextWindow != 90000 {
+		t.Errorf("context window = %d, want the catalog's 90000", cfg.Model.ContextWindow)
 	}
-	if cfg.HigherBudget != 90000-ContextWindowReserve {
-		t.Errorf("higher budget = %d, want the context window less the reserve (%d)", cfg.HigherBudget, 90000-ContextWindowReserve)
+	if cfg.Compaction.HigherBudget != 90000-ContextWindowReserve {
+		t.Errorf("higher budget = %d, want the context window less the reserve (%d)", cfg.Compaction.HigherBudget, 90000-ContextWindowReserve)
 	}
-	if cfg.LowerBudget != 90000*3/4 {
-		t.Errorf("lower budget = %d, want 3/4 of the context window", cfg.LowerBudget)
+	if cfg.Compaction.LowerBudget != 90000*3/4 {
+		t.Errorf("lower budget = %d, want 3/4 of the context window", cfg.Compaction.LowerBudget)
 	}
-	if cfg.MaxToolResultChars != 2000 {
-		t.Errorf("max tool result chars = %d, want the settings' 2000", cfg.MaxToolResultChars)
+	if cfg.Compaction.MaxToolResultChars != 2000 {
+		t.Errorf("max tool result chars = %d, want the definition's 2000", cfg.Compaction.MaxToolResultChars)
 	}
 	// The arc threshold defaults to disabled (-1).
-	if cfg.ArcThresholdTokens != -1 {
-		t.Errorf("arc threshold default = %d, want -1 (disabled)", cfg.ArcThresholdTokens)
+	if cfg.Compaction.ArcThresholdTokens != -1 {
+		t.Errorf("arc threshold default = %d, want -1 (disabled)", cfg.Compaction.ArcThresholdTokens)
 	}
 	// The compactor is not on the agent anymore; the resolver equips a
 	// compaction worker with a plan instead.
@@ -377,19 +382,19 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 	if err := os.WriteFile(plain, []byte(settingsJSON("p", "unknown-model")), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	resolver = NewFileResolver(plain, nil, nil, nil, scriptedModels)
+	resolver = NewFileResolver(plain, nil, nil, nil, scriptedModels, nil, nil)
 	agent, err = resolver.ResolveAgent(context.Background(), testAgentID)
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if agent.config.Compaction || agent.config.compactionEnabled() {
+	if agent.config.Compaction.Enabled || agent.config.compactionEnabled() {
 		t.Errorf("compaction is on without a block: %+v", agent.config)
 	}
 	if _, err := resolver.ResolveCompaction(context.Background(), testAgentID); err == nil {
 		t.Error("ResolveCompaction succeeded without a compaction block")
 	}
-	if agent.config.ContextWindow != DefaultContextWindow {
-		t.Errorf("context window = %d, want the catalog default %d for an unknown model", agent.config.ContextWindow, DefaultContextWindow)
+	if agent.config.Model.ContextWindow != DefaultContextWindow {
+		t.Errorf("context window = %d, want the catalog default %d for an unknown model", agent.config.Model.ContextWindow, DefaultContextWindow)
 	}
 }
 
@@ -413,7 +418,7 @@ func testSkillSource() fakeSkillSource {
 // mirror.
 func TestSelectSkillsOffersTheNamedSkillsFromTheirSources(t *testing.T) {
 	sources := map[string]SkillSource{"local": testSkillSource()}
-	selected, err := SelectSkills([]SkillRef{
+	selected, err := SelectSkills([]catalog.SkillBinding{
 		{Source: "local", Name: "deploy"},
 		{Source: "local", Name: "git-workflow"},
 	}, sources)
@@ -434,7 +439,7 @@ func TestSelectSkillsOffersTheNamedSkillsFromTheirSources(t *testing.T) {
 
 func TestSelectSkillsRefusesWhatItCannotResolve(t *testing.T) {
 	sources := map[string]SkillSource{"local": testSkillSource()}
-	for name, refs := range map[string][]SkillRef{
+	for name, refs := range map[string][]catalog.SkillBinding{
 		"an unknown source":   {{Source: "nowhere", Name: "deploy"}},
 		"an unknown skill":    {{Source: "local", Name: "other"}},
 		"a skill named twice": {{Source: "local", Name: "deploy"}, {Source: "local", Name: "deploy"}},
@@ -461,10 +466,10 @@ func TestFileResolverResolvesTheSkillsBlock(t *testing.T) {
 
 	path := write(t, `{
 		"system_prompt": "a prompt",
-		"model": {"source": "test", "name": "gpt-5"},
+		"model": "test/gpt-5",
 		"skills": [{"source": "local", "name": "git-workflow"}]
 	}`)
-	resolver := NewFileResolver(path, nil, skillSources, nil, scriptedModels)
+	resolver := NewFileResolver(path, nil, skillSources, nil, scriptedModels, nil, nil)
 	agent, err := resolver.ResolveAgent(context.Background(), testAgentID)
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
@@ -482,17 +487,17 @@ func TestFileResolverResolvesTheSkillsBlock(t *testing.T) {
 	// A skill no source holds refuses the whole definition.
 	path = write(t, `{
 		"system_prompt": "a prompt",
-		"model": {"source": "test", "name": "gpt-5"},
+		"model": "test/gpt-5",
 		"skills": [{"source": "local", "name": "other"}]
 	}`)
-	resolver = NewFileResolver(path, nil, skillSources, nil, scriptedModels)
+	resolver = NewFileResolver(path, nil, skillSources, nil, scriptedModels, nil, nil)
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
 		t.Error("settings naming a skill nothing holds resolved")
 	}
 
 	// No skills block: no catalog, no load_skill.
 	path = write(t, settingsJSON("p", "gpt-5"))
-	resolver = NewFileResolver(path, nil, skillSources, nil, scriptedModels)
+	resolver = NewFileResolver(path, nil, skillSources, nil, scriptedModels, nil, nil)
 	agent, err = resolver.ResolveAgent(context.Background(), testAgentID)
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
@@ -521,7 +526,7 @@ func testTaskSource() TaskSource {
 // mirror.
 func TestSelectTasksOffersTheNamedTasksFromTheirSources(t *testing.T) {
 	sources := map[string]TaskSource{"local": testTaskSource()}
-	selected, err := SelectTasks([]TaskRef{
+	selected, err := SelectTasks([]catalog.TaskBinding{
 		{Source: "local", Name: "migrator"},
 		{Source: "local", Name: "auditor"},
 	}, sources)
@@ -545,7 +550,7 @@ func TestSelectTasksOffersTheNamedTasksFromTheirSources(t *testing.T) {
 // rule, at the point a definition picks its tasks.
 func TestSelectTasksRefusesWhatItCannotResolve(t *testing.T) {
 	sources := map[string]TaskSource{"local": testTaskSource()}
-	for name, refs := range map[string][]TaskRef{
+	for name, refs := range map[string][]catalog.TaskBinding{
 		"an unknown source":  {{Source: "nowhere", Name: "auditor"}},
 		"an unknown task":    {{Source: "local", Name: "other"}},
 		"a task named twice": {{Source: "local", Name: "auditor"}, {Source: "local", Name: "auditor"}},
@@ -565,7 +570,7 @@ func TestSelectedTasksRouteCancelToTheStartingSource(t *testing.T) {
 		"a": &fakeTaskSource{kinds: map[string]common.TaskMetadata{"ta": {Name: "ta"}}, TaskController: a},
 		"b": &fakeTaskSource{kinds: map[string]common.TaskMetadata{"tb": {Name: "tb"}}, TaskController: b},
 	}
-	selected, err := SelectTasks([]TaskRef{{Source: "a", Name: "ta"}, {Source: "b", Name: "tb"}}, sources)
+	selected, err := SelectTasks([]catalog.TaskBinding{{Source: "a", Name: "ta"}, {Source: "b", Name: "tb"}}, sources)
 	if err != nil {
 		t.Fatalf("SelectTasks: %v", err)
 	}
@@ -615,10 +620,10 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 
 	path := write(t, `{
 		"system_prompt": "a prompt",
-		"model": {"source": "test", "name": "gpt-5"},
+		"model": "test/gpt-5",
 		"tasks": [{"source": "local", "name": "auditor"}]
 	}`)
-	resolver := NewFileResolver(path, nil, nil, taskSources, scriptedModels)
+	resolver := NewFileResolver(path, nil, nil, taskSources, scriptedModels, nil, nil)
 	agent, err := resolver.ResolveAgent(context.Background(), testAgentID)
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
@@ -633,17 +638,17 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 	// A task no source holds refuses the whole definition.
 	path = write(t, `{
 		"system_prompt": "a prompt",
-		"model": {"source": "test", "name": "gpt-5"},
+		"model": "test/gpt-5",
 		"tasks": [{"source": "local", "name": "other"}]
 	}`)
-	resolver = NewFileResolver(path, nil, nil, taskSources, scriptedModels)
+	resolver = NewFileResolver(path, nil, nil, taskSources, scriptedModels, nil, nil)
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
 		t.Error("settings naming a task nothing holds resolved")
 	}
 
 	// No tasks block: no task tools, and Tasks reports none.
 	path = write(t, settingsJSON("p", "gpt-5"))
-	resolver = NewFileResolver(path, nil, nil, taskSources, scriptedModels)
+	resolver = NewFileResolver(path, nil, nil, taskSources, scriptedModels, nil, nil)
 	agent, err = resolver.ResolveAgent(context.Background(), testAgentID)
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
@@ -659,7 +664,7 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 // across processes.
 func TestNewArcWorkerRefusesANilLease(t *testing.T) {
 	store := &logStore{}
-	ag, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}})
+	ag, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

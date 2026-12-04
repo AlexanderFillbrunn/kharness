@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"fillbrunn.ai/kube-agent/agent/pkg/agent"
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
@@ -17,7 +17,7 @@ import (
 func modelOver(t *testing.T, store *common.FileStore) model {
 	t.Helper()
 	s := &session{id: "session", store: store, actor: users.Actor{UserID: "dev"}}
-	settings := agent.AgentSettings{Model: agent.ModelRef{Source: "openai", Name: "gpt-5"}}
+	settings := catalog.AgentDefinition{Model: "openai/gpt-5"}
 	return newModel(s, &sender{}, settings, filepath.Join(t.TempDir(), "agents.json"), newTranscript()).resize(80, 24)
 }
 
@@ -152,8 +152,8 @@ func TestModelSwitches(t *testing.T) {
 	if command != nil {
 		t.Error("switching a model did something else as well")
 	}
-	if switched.settings.Model.Name != "gpt-4.1" {
-		t.Errorf("client asks for %q, want gpt-4.1", switched.settings.Model.Name)
+	if switched.settings.Model != "openai/gpt-4.1" {
+		t.Errorf("client asks for %q, want openai/gpt-4.1", switched.settings.Model)
 	}
 	if note := switched.transcript.blocks[0]; note.kind != blockNote || !strings.Contains(note.text, "gpt-5") {
 		t.Errorf("note = %+v, want it to say what was switched from", note)
@@ -173,8 +173,8 @@ func TestModelWithNoNameReports(t *testing.T) {
 	defer store.Close()
 
 	reported, _ := runCommand(modelOver(t, store), "/model")
-	if reported.settings.Model.Name != "gpt-5" {
-		t.Errorf("client asks for %q, want it unchanged", reported.settings.Model.Name)
+	if reported.settings.Model != "openai/gpt-5" {
+		t.Errorf("client asks for %q, want it unchanged", reported.settings.Model)
 	}
 	if note := reported.transcript.blocks[0]; !strings.Contains(note.text, "gpt-5") {
 		t.Errorf("note = %q, want the model it is using", note.text)

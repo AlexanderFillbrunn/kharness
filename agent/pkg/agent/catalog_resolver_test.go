@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 
@@ -20,20 +19,21 @@ func (stubLLM) Response(ctx context.Context, t *history.ModelTranscript, o *LLMO
 	return stubLLM{}.StreamResponse(ctx, t, o, nil)
 }
 
-func testModelSources() map[string]ModelFactory {
-	return map[string]ModelFactory{
-		"test": func(ref ModelRef) (LLM, error) { return stubLLM{}, nil },
+func testModelResolver() MapModelResolvers {
+	return MapModelResolvers{
+		"test": func(ctx context.Context, secrets common.SecretStore, name string) (ModelProvider, error) {
+			return ModelProvider{LLM: stubLLM{}, Project: HistoryProjector{}}, nil
+		},
 	}
 }
 
 func TestCatalogResolverBuildsFromDefinition(t *testing.T) {
 	ctx := context.Background()
 	store := catalog.NewMemAgentStore()
-	cfg, _ := json.Marshal(AgentSettings{Model: ModelRef{Source: "test", Name: "m1"}})
-	if err := store.CreateAgent(ctx, catalog.AgentDef{Name: "helper", SystemPrompt: "be helpful", Config: cfg}); err != nil {
+	if err := store.CreateAgent(ctx, catalog.AgentDefinition{Name: "helper", SystemPrompt: "be helpful", Model: "test/m1"}); err != nil {
 		t.Fatal(err)
 	}
-	r := NewCatalogResolver(store, nil, nil, nil, testModelSources())
+	r := NewCatalogResolver(store, nil, nil, nil, testModelResolver(), nil, nil)
 	ag, err := r.ResolveAgent(ctx, "helper")
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
@@ -49,12 +49,11 @@ func TestCatalogResolverBuildsFromDefinition(t *testing.T) {
 func TestChainResolversFirstHitWins(t *testing.T) {
 	ctx := context.Background()
 	store := catalog.NewMemAgentStore()
-	cfg, _ := json.Marshal(AgentSettings{Model: ModelRef{Source: "test", Name: "m1"}})
-	if err := store.CreateAgent(ctx, catalog.AgentDef{Name: "from-catalog", Config: cfg}); err != nil {
+	if err := store.CreateAgent(ctx, catalog.AgentDefinition{Name: "from-catalog", Model: "test/m1"}); err != nil {
 		t.Fatal(err)
 	}
 	fixed := NewFixedResolver(nil) // errors: no agent given
-	chain := ChainResolvers(fixed, NewCatalogResolver(store, nil, nil, nil, testModelSources()))
+	chain := ChainResolvers(fixed, NewCatalogResolver(store, nil, nil, nil, testModelResolver(), nil, nil))
 	ag, err := chain.ResolveAgent(ctx, "from-catalog")
 	if err != nil || ag == nil {
 		t.Fatalf("chain = %v, %v; want the catalog agent", ag, err)

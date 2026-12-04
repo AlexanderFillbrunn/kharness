@@ -1,6 +1,7 @@
 package agent
 
 import (
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,17 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// testSecrets is a SecretStore over a fixed map, for tests.
+type testSecrets map[string]string
+
+func (s testSecrets) Get(_ context.Context, _, key string) (string, error) {
+	if v, ok := s[key]; ok {
+		return v, nil
+	}
+	return "", fmt.Errorf("no secret %q", key)
+}
+
 
 // echoMCPServer returns an in-memory MCP server with one echo tool.
 func echoMCPServer(t *testing.T) *mcp.Server {
@@ -42,7 +54,7 @@ func TestWithMCPBridgesRemoteTools(t *testing.T) {
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
-	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithMCP(MCPServerConfig{
+	agent, err := NewAgent(nil, NewToolRegistry(), ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name:      "test",
 		Transport: clientTransport,
 	}))
@@ -76,7 +88,7 @@ func TestWithMCPPrefix(t *testing.T) {
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
-	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithMCP(MCPServerConfig{
+	agent, err := NewAgent(nil, NewToolRegistry(), ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "test", Transport: clientTransport, Prefix: "fs_",
 	}))
 	if err != nil {
@@ -105,7 +117,7 @@ func TestWithMCPNameCollisionFailsBuild(t *testing.T) {
 	if err := local.RegisterTool(&mcp.Tool{Name: "echo"}, nil); err != nil {
 		t.Fatalf("RegisterTool: %v", err)
 	}
-	_, err := NewAgent(nil, local, &scriptedLLM{}, WithMCP(MCPServerConfig{
+	_, err := NewAgent(nil, local, ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "test", Transport: clientTransport,
 	}))
 	if err == nil || !strings.Contains(err.Error(), "echo") {
@@ -127,9 +139,9 @@ func TestWithMCPAuthHeaders(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithMCP(MCPServerConfig{
+	agent, err := NewAgent(nil, NewToolRegistry(), ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "auth", Endpoint: srv.URL,
-		AuthToken: "secret-token", Headers: map[string]string{"X-Tenant": "acme"},
+		AuthKey: "fs_mcp_token", Headers: map[string]string{"X-Tenant": "acme"},
 	}))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
@@ -146,7 +158,7 @@ func TestWithMCPAuthHeaders(t *testing.T) {
 func TestWithMCPUnreachableFailsBuild(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
-	_, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithMCP(MCPServerConfig{
+	_, err := NewAgent(nil, NewToolRegistry(), ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "down", Endpoint: srv.URL, ConnectTimeout: 0,
 	}))
 	if err == nil {
@@ -173,7 +185,7 @@ func TestWithMCPCallCancellation(t *testing.T) {
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
-	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithMCP(MCPServerConfig{
+	agent, err := NewAgent(nil, NewToolRegistry(), ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "test", Transport: clientTransport,
 	}))
 	if err != nil {

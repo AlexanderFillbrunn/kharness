@@ -240,34 +240,40 @@ func ScanSession(cols []Column, scan func(...any) error, opts ...ScanOption) (Se
 	return s, nil
 }
 
-// ScanAgent maps one row onto an AgentDef, the same way ScanSession does.
-// name is required; description, system_prompt, config, created_at and
-// updated_at fill their fields, the overflow column and every other unknown
-// column land in Data.
-func ScanAgent(cols []Column, scan func(...any) error, opts ...ScanOption) (AgentDef, error) {
+// ScanAgent maps one row onto an AgentDefinition, the same way ScanSession
+// does. name is required; description, system_prompt and model are text
+// columns, tools, skills, tasks, interrupts and compaction are jsonb columns
+// decoded into their fields, created_at and updated_at fill their fields, and
+// the overflow column and every other unknown column land in Data.
+func ScanAgent(cols []Column, scan func(...any) error, opts ...ScanOption) (AgentDefinition, error) {
 	var cfg scanConfig
 	for _, o := range opts {
 		o(&cfg)
 	}
 	row := newRowScanner(cols)
 	if err := scan(row.dest()...); err != nil {
-		return AgentDef{}, err
+		return AgentDefinition{}, err
 	}
-	var a AgentDef
+	var a AgentDefinition
 	var err error
 	if a.Name, err = requiredText(row, "name"); err != nil {
-		return AgentDef{}, err
+		return AgentDefinition{}, err
 	}
 	a.Description = row.text("description")
 	a.SystemPrompt = row.text("system_prompt")
-	if row.has("config") {
-		raw, err := row.val("config")
-		if err != nil {
-			return AgentDef{}, err
-		}
-		if raw != nil {
-			blob, _ := json.Marshal(raw)
-			a.Config = json.RawMessage(blob)
+	a.Model = row.text("model")
+	for _, f := range []struct {
+		col  string
+		into any
+	}{
+		{"tools", &a.Tools},
+		{"skills", &a.Skills},
+		{"tasks", &a.Tasks},
+		{"interrupts", &a.Interrupts},
+		{"compaction", &a.Compaction},
+	} {
+		if err := decodeJSONB(row, f.col, f.into); err != nil {
+			return AgentDefinition{}, fmt.Errorf("catalog: column %q: %w", f.col, err)
 		}
 	}
 	if v, err := row.val("created_at"); err == nil {
@@ -282,8 +288,9 @@ func ScanAgent(cols []Column, scan func(...any) error, opts ...ScanOption) (Agen
 	}
 	a.Data = map[string]any{}
 	known := map[string]bool{
-		"name": true, "description": true, "system_prompt": true,
-		"config": true, "created_at": true, "updated_at": true,
+		"name": true, "description": true, "system_prompt": true, "model": true,
+		"tools": true, "skills": true, "tasks": true, "interrupts": true,
+		"compaction": true, "created_at": true, "updated_at": true,
 	}
 	for _, c := range cols {
 		if known[c.Name] {
@@ -291,7 +298,7 @@ func ScanAgent(cols []Column, scan func(...any) error, opts ...ScanOption) (Agen
 		}
 		v, err := row.val(c.Name)
 		if err != nil {
-			return AgentDef{}, fmt.Errorf("catalog: column %q: %w", c.Name, err)
+			return AgentDefinition{}, fmt.Errorf("catalog: column %q: %w", c.Name, err)
 		}
 		if c.Name == cfg.overflowColumn {
 			if m, ok := v.(map[string]any); ok {
@@ -307,6 +314,23 @@ func ScanAgent(cols []Column, scan func(...any) error, opts ...ScanOption) (Agen
 		a.Data = nil
 	}
 	return a, nil
+}
+
+// decodeJSONB decodes a jsonb column into into; an absent or NULL column
+// leaves into untouched.
+func decodeJSONB(row *rowScanner, col string, into any) error {
+	if !row.has(col) {
+		return nil
+	}
+	v, err := row.val(col)
+	if err != nil || v == nil {
+		return err
+	}
+	blob, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(blob, into)
 }
 
 func requiredText(row *rowScanner, col string) (string, error) {
@@ -341,13 +365,31 @@ func SessionValues(s Session) []any {
 // AgentColumns are the built-in agents columns, in insert order; pair with
 // AgentValues.
 func AgentColumns() []string {
-	return []string{"name", "description", "system_prompt", "config", "data", "created_at", "updated_at"}
+	return []string{"name", "description", "system_prompt", "model", "tools", "skills", "tasks", "interrupts", "compaction", "data", "created_at", "updated_at"}
 }
 
-// AgentValues returns the values of AgentColumns for a, Data marshaled into
-// the data column.
-func AgentValues(a AgentDef) []any {
-	return []any{a.Name, a.Description, a.SystemPrompt, a.Config, dataJSON(a.Data), a.CreatedAt, a.UpdatedAt}
+// AgentValues returns the values of AgentColumns for a: the JSON-structured
+// fields marshaled into their jsonb columns, Data marshaled into the data
+// column.
+func AgentValues(a AgentDefinition) []any {
+	return []any{
+		a.Name, a.Description, a.SystemPrompt, a.Model,
+		jsonbOr(a.Tools, "[]"), jsonbOr(a.Skills, "[]"), jsonbOr(a.Tasks, "[]"),
+		jsonbOr(a.Interrupts, "[]"), jsonbOr(a.Compaction, "{}"),
+		dataJSON(a.Data), a.CreatedAt, a.UpdatedAt,
+	}
+}
+
+// jsonbOr marshals v for a NOT NULL jsonb column, substituting the given empty
+// document when v is nil.
+func jsonbOr(v any, empty string) any {
+	if v == nil {
+		return []byte(empty)
+	}
+	if raw, err := json.Marshal(v); err == nil {
+		return raw
+	}
+	return []byte(empty)
 }
 
 // dataJSON marshals a Data map for a jsonb column; a nil map returns an

@@ -11,7 +11,6 @@ package catalog
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"sort"
 	"sync"
@@ -21,18 +20,8 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
-// AgentDef is one agent definition as the stores keep it.
-type AgentDef struct {
-	Name         string          `json:"name"`
-	Description  string          `json:"description,omitempty"`
-	SystemPrompt string          `json:"system_prompt,omitempty"`
-	Config       json.RawMessage `json:"config,omitempty"`
-	// Data carries the columns of a custom agents table the harness does not
-	// know; hooks read and write it, the harness ignores it.
-	Data      map[string]any `json:"data,omitempty"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-}
+// AgentDefinition is one agent definition as the stores keep it; see
+// definition.go.
 
 // Session is one conversation with one agent, as the stores keep it. The
 // session's event log lives in the EventPersistor, not here. Modes is the
@@ -62,10 +51,10 @@ var ErrNotFound = errors.New("not found")
 
 // AgentStore keeps agent definitions.
 type AgentStore interface {
-	CreateAgent(ctx context.Context, def AgentDef) error
-	ListAgents(ctx context.Context) ([]AgentDef, error)
-	GetAgent(ctx context.Context, name string) (*AgentDef, error)
-	UpdateAgent(ctx context.Context, def AgentDef) error
+	CreateAgent(ctx context.Context, def AgentDefinition) error
+	ListAgents(ctx context.Context) ([]AgentDefinition, error)
+	GetAgent(ctx context.Context, name string) (*AgentDefinition, error)
+	UpdateAgent(ctx context.Context, def AgentDefinition) error
 	DeleteAgent(ctx context.Context, name string) error
 }
 
@@ -83,15 +72,15 @@ type SessionStore interface {
 // runs.
 type MemAgentStore struct {
 	mu     sync.Mutex
-	agents map[string]AgentDef
+	agents map[string]AgentDefinition
 }
 
 // NewMemAgentStore returns an empty in-memory agent store.
 func NewMemAgentStore() *MemAgentStore {
-	return &MemAgentStore{agents: map[string]AgentDef{}}
+	return &MemAgentStore{agents: map[string]AgentDefinition{}}
 }
 
-func (c *MemAgentStore) CreateAgent(_ context.Context, def AgentDef) error {
+func (c *MemAgentStore) CreateAgent(_ context.Context, def AgentDefinition) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
@@ -103,10 +92,10 @@ func (c *MemAgentStore) CreateAgent(_ context.Context, def AgentDef) error {
 	return nil
 }
 
-func (c *MemAgentStore) ListAgents(_ context.Context) ([]AgentDef, error) {
+func (c *MemAgentStore) ListAgents(_ context.Context) ([]AgentDefinition, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := make([]AgentDef, 0, len(c.agents))
+	out := make([]AgentDefinition, 0, len(c.agents))
 	for _, a := range c.agents {
 		out = append(out, a)
 	}
@@ -114,7 +103,7 @@ func (c *MemAgentStore) ListAgents(_ context.Context) ([]AgentDef, error) {
 	return out, nil
 }
 
-func (c *MemAgentStore) GetAgent(_ context.Context, name string) (*AgentDef, error) {
+func (c *MemAgentStore) GetAgent(_ context.Context, name string) (*AgentDefinition, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	a, ok := c.agents[name]
@@ -124,7 +113,7 @@ func (c *MemAgentStore) GetAgent(_ context.Context, name string) (*AgentDef, err
 	return &a, nil
 }
 
-func (c *MemAgentStore) UpdateAgent(_ context.Context, def AgentDef) error {
+func (c *MemAgentStore) UpdateAgent(_ context.Context, def AgentDefinition) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	old, ok := c.agents[def.Name]

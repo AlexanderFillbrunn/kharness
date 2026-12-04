@@ -94,10 +94,10 @@ func (h *WebhookHooks) Hooks() Hooks {
 	out.BeforeMessage = func(ctx context.Context, s *Session, content string) (Change, error) {
 		return callMessage(ctx, MessageRequest{Session: s, Content: content})
 	}
-	out.BeforeAgentCreate = webhooks.SyncHandler[*AgentDef, Change](d, EventAgentCreateBefore, Change{}, webhooks.DeliverySync)
-	out.AfterAgentCreate = webhooks.AsyncHandler[*AgentDef](d, EventAgentCreateAfter)
-	out.BeforeAgentUpdate = webhooks.SyncHandler[*AgentDef, Change](d, EventAgentUpdateBefore, Change{}, webhooks.DeliverySync)
-	out.AfterAgentUpdate = webhooks.AsyncHandler[*AgentDef](d, EventAgentUpdateAfter)
+	out.BeforeAgentCreate = webhooks.SyncHandler[*AgentDefinition, Change](d, EventAgentCreateBefore, Change{}, webhooks.DeliverySync)
+	out.AfterAgentCreate = webhooks.AsyncHandler[*AgentDefinition](d, EventAgentCreateAfter)
+	out.BeforeAgentUpdate = webhooks.SyncHandler[*AgentDefinition, Change](d, EventAgentUpdateBefore, Change{}, webhooks.DeliverySync)
+	out.AfterAgentUpdate = webhooks.AsyncHandler[*AgentDefinition](d, EventAgentUpdateAfter)
 	out.BeforeAgentDelete = webhooks.SyncHandler[string, Change](d, EventAgentDeleteBefore, Change{}, webhooks.DeliverySync)
 	out.AfterAgentDelete = webhooks.AsyncHandler[string](d, EventAgentDeleteAfter)
 	return out

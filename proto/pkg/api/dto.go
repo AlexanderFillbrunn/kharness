@@ -7,33 +7,17 @@ import (
 	"encoding/json"
 	"time"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
-// AgentRequest creates or replaces one agent definition.
-type AgentRequest struct {
-	Name         string `json:"name"`
-	Description  string `json:"description,omitempty"`
-	SystemPrompt string `json:"system_prompt,omitempty"`
-	// Config is the agent's own settings — budgets, model, sources such as
-	// MCP servers and A2A agents — kept opaque by the API.
-	Config json.RawMessage `json:"config,omitempty"`
-	// Data is the overflow channel for custom agent-table columns; the API
-	// passes it through untouched.
-	Data map[string]any `json:"data,omitempty"`
-}
+// AgentRequest creates or replaces one agent definition: the typed
+// catalog.AgentDefinition on the wire.
+type AgentRequest = catalog.AgentDefinition
 
 // AgentDTO is one agent definition as the API returns it.
-type AgentDTO struct {
-	Name         string          `json:"name"`
-	Description  string          `json:"description,omitempty"`
-	SystemPrompt string          `json:"system_prompt,omitempty"`
-	Config       json.RawMessage `json:"config,omitempty"`
-	Data         map[string]any  `json:"data,omitempty"`
-	CreatedAt    time.Time       `json:"created_at"`
-	UpdatedAt    time.Time       `json:"updated_at"`
-}
+type AgentDTO = catalog.AgentDefinition
 
 // CreateSessionRequest opens a session: one conversation with one agent.
 // The actor is not in the body — it comes from the server's
