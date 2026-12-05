@@ -120,8 +120,10 @@ func (s *Server) streamFrom(w http.ResponseWriter, r *http.Request, sid string, 
 			}
 		}
 	}
-	drain() // initial read: everything up to now
-
+	// Subscribe before the initial read: a token or hint published while the
+	// drain runs is queued on the subscription's channel instead of being sent
+	// to nobody — brokers do not replay, so a subscribe after the drain loses
+	// everything published in between.
 	var hintCh <-chan common.EventHint
 	if s.Hints != nil {
 		ch, cancel, err := s.Hints.Subscribe(ctx, sid)
@@ -142,6 +144,8 @@ func (s *Server) streamFrom(w http.ResponseWriter, r *http.Request, sid string, 
 			defer cancelTokens()
 		}
 	}
+
+	drain() // initial read: everything up to now
 
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
