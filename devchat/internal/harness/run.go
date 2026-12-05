@@ -249,13 +249,13 @@ func writeDefaultSettings(path string) error {
 	settings := common.AgentDefinition{
 		SystemPrompt: defaultSystemPrompt,
 		Model:        "openai/gpt-5",
-		Tools: []common.Binding{
+		Tools: []common.ToolBinding{
 			{Source: "local", Name: "list_pods"},
 			{Source: "local", Name: "wait"},
 			{Source: "local", Name: "restart_deployment"},
 		},
-		Skills: []common.Binding{{Source: "local", Name: defaultSkillName}},
-		Tasks:  []common.Binding{{Source: "local", Name: auditTaskName}},
+		Skills: []common.SkillBinding{{Source: "local", Name: defaultSkillName}},
+		Tasks:  []common.TaskBinding{{Source: "local", Name: auditTaskName}},
 		Interrupts: []common.InterruptSpec{{
 			Name:        "ask_user",
 			Description: "Ask the user one or more questions. The conversation is held until they answer.",

@@ -16,9 +16,9 @@ type AgentDefinition struct {
 	Description  string               `json:"description,omitempty"`
 	SystemPrompt string               `json:"system_prompt,omitempty"`
 	Model        string               `json:"model"` // "<source>/<name>", e.g. "openai/gpt-5"
-	Tools        []Binding            `json:"tools"`
-	Skills       []Binding            `json:"skills,omitempty"`
-	Tasks        []Binding            `json:"tasks,omitempty"`
+	Tools        []ToolBinding        `json:"tools"`
+	Skills       []SkillBinding       `json:"skills,omitempty"`
+	Tasks        []TaskBinding        `json:"tasks,omitempty"`
 	Interrupts   []InterruptSpec      `json:"interrupts,omitempty"`
 	Compaction   CompactionDefinition `json:"compaction,omitempty"`
 
@@ -29,11 +29,25 @@ type AgentDefinition struct {
 	UpdatedAt time.Time      `json:"updated_at,omitempty"`
 }
 
-// Binding names one entry a definition wants from a source the process
-// already holds — a tool, a skill or a kind of task — as the source and the
-// entry's name there. A source is a provider the process already holds, so
-// a definition can pick its entries but never invent them.
-type Binding struct {
+// ToolBinding names one tool a definition wants — the source that runs it
+// and the tool's name there — plus agent-level settings for it (approval,
+// timeouts, ...) added as fields later. A source is a provider the process
+// already holds, so a definition can pick its tools but never invent them.
+type ToolBinding struct {
+	Source string `json:"source"`
+	Name   string `json:"name"`
+}
+
+// SkillBinding names one skill a definition wants, like a tool binding.
+type SkillBinding struct {
+	Source string `json:"source"`
+	Name   string `json:"name"`
+}
+
+// TaskBinding names one kind of task a definition wants, like a tool
+// binding: the source holds both the kind's metadata and the controller
+// that starts it.
+type TaskBinding struct {
 	Source string `json:"source"`
 	Name   string `json:"name"`
 }
