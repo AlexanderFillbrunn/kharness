@@ -167,6 +167,38 @@ func (l *Local) Ask(ctx context.Context, sessionID, message string, actor users.
 	return l.History(ctx, sessionID)
 }
 
+// AnswerInterrupt answers a pending interrupt on an arc and runs the arc
+// synchronously, so the returned history shows the answer folded in and the
+// arc resumed. response is what the human answered; isRejected refuses a
+// call-scoped interrupt instead. The actor is taken from the context.
+func (l *Local) AnswerInterrupt(ctx context.Context, sessionID, arcID, interruptID string, response any, isRejected bool) (*history.History, error) {
+	ref := common.ArcRef{SessionID: sessionID, ArcID: arcID}
+	stored, err := l.persistor.Persist(ctx, &events.Event{
+		SessionID:     sessionID,
+		AgentID:       l.agentID,
+		Typ:           events.InterruptResponseEventType,
+		CorrelationID: &arcID,
+		Actor:         users.ActorFrom(ctx),
+		Payload: events.InterruptResponsePayload{
+			CausationID: interruptID,
+			Response:    response,
+			IsRejected:  isRejected,
+			Actor:       users.ActorFrom(ctx),
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	worked, err := l.worker.Work(ctx, ref, l.agentID, stored[0].Seq)
+	if err != nil {
+		return nil, err
+	}
+	if !worked {
+		return nil, fmt.Errorf("arc %s is already being worked", arcID)
+	}
+	return l.History(ctx, sessionID)
+}
+
 // History folds the session's whole log as it stands.
 func (l *Local) History(ctx context.Context, sessionID string) (*history.History, error) {
 	snap, evs, err := l.store.GetEventsForSession(ctx, sessionID, common.ReadOptions{})

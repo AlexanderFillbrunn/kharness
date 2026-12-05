@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
@@ -14,11 +15,19 @@ var _ Store = (*common.MemStore)(nil)
 
 func newTestLocal(t *testing.T, llm LLM) *Local {
 	t.Helper()
-	ag, err := NewAgent(nil, nil, ModelProvider{LLM: llm, Project: HistoryProjector{}})
+	return newTestLocalOpts(t, llm, nil, nil, nil)
+}
+
+func newTestLocalOpts(t *testing.T, llm LLM, cfg *AgentConfig, resolver AgentResolver, opts []LocalOption) *Local {
+	t.Helper()
+	ag, err := NewAgent(cfg, nil, ModelProvider{LLM: llm, Project: HistoryProjector{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	local, err := NewLocal(common.NewMemStore(), NewFixedResolver(ag), "test-agent")
+	if resolver == nil {
+		resolver = NewFixedResolver(ag)
+	}
+	local, err := NewLocal(common.NewMemStore(), resolver, "test-agent", opts...)
 	if err != nil {
 		t.Fatalf("NewLocal: %v", err)
 	}
@@ -90,6 +99,70 @@ func TestLocalCancelRecordsTheArc(t *testing.T) {
 	}
 	if h.Arcs[0].Cancel == nil {
 		t.Error("the arc carries no cancel after Cancel")
+	}
+}
+
+// Compaction is functional in a Local: a round that finds compaction due
+// writes COMPACTION_REQUESTED, the direct queue works the compaction inline,
+// and the COMPACTED lands in the session's log.
+func TestLocalRunsCompactionInline(t *testing.T) {
+	llm := &streamingLLM{reply: &LLMResponse{ModelID: "fake", Content: "an answer"}}
+	limits := TranscriptLimits{KeepRecentTokens: 10, ArcThresholdTokens: -1}
+	cfg := &AgentConfig{Compaction: CompactionConfig{
+		Enabled:          true,
+		LowerBudget:      1, // any transcript is over budget
+		HigherBudget:     0, // never suspends
+		TranscriptLimits: limits,
+	}}
+	plan := &CompactionPlan{Compactor: PruneCompactor{}, Limits: limits}
+	local := newTestLocalOpts(t, llm, cfg, nil, []LocalOption{WithLocalCompactionResolver(NewFixedCompactionResolver(plan))})
+
+	if _, err := local.Ask(context.Background(), "s1", "a long question", users.Actor{UserID: "alice"}); err != nil {
+		t.Fatalf("Ask: %v", err)
+	}
+	h, err := local.History(context.Background(), "s1")
+	if err != nil {
+		t.Fatalf("History: %v", err)
+	}
+	if h.LastCompaction == nil {
+		t.Error("no compaction landed: the folded history carries no COMPACTED")
+	}
+}
+
+// AnswerInterrupt writes the response, works the arc, and the history shows
+// the interrupt answered and the arc resumed to its close.
+func TestLocalAnswerInterrupt(t *testing.T) {
+	llm := &streamingLLM{reply: &LLMResponse{ModelID: "fake", Content: "resumed"}}
+	local := newTestLocal(t, llm)
+	store := local.store
+	sid := "s1"
+	arcID := "arc-1"
+	actor := users.Actor{UserID: "alice"}
+
+	if _, err := store.Persist(context.Background(),
+		&events.Event{SessionID: sid, AgentID: "test-agent", Typ: events.UserMessageEventType, CorrelationID: &arcID, Actor: actor,
+			Payload: events.UserMessagePayload{Content: "hold on", Actor: actor}},
+		&events.Event{SessionID: sid, AgentID: "test-agent", Typ: events.InterruptEventType, CorrelationID: &arcID, Actor: actor,
+			Payload: events.InterruptPayload{Reason: "may I restart the pod?"}},
+	); err != nil {
+		t.Fatalf("seed log: %v", err)
+	}
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	interruptID := evs[1].ID
+
+	ctx := users.ContextWithActor(context.Background(), actor)
+	h, err := local.AnswerInterrupt(ctx, sid, arcID, interruptID, "yes", false)
+	if err != nil {
+		t.Fatalf("AnswerInterrupt: %v", err)
+	}
+	if len(h.Arcs) != 1 || len(h.Arcs[0].Interrupts) != 1 {
+		t.Fatalf("history holds %d arcs, want one arc with one interrupt", len(h.Arcs))
+	}
+	if got := h.Arcs[0].Interrupts[0].Status; got != history.InterruptAnswered {
+		t.Errorf("interrupt status = %s, want ANSWERED", got)
+	}
+	if h.Arcs[0].Status() != history.ArcStatusDone {
+		t.Errorf("arc status = %s, want DONE — the arc was not resumed", h.Arcs[0].Status())
 	}
 }
 
