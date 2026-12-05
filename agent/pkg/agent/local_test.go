@@ -13,15 +13,8 @@ import (
 // MemStore satisfies the Store a Local runs on.
 var _ Store = (*common.MemStore)(nil)
 
-// testSources resolves the one model "fake/model" to the fake LLM given.
-func testSources(llm LLM) Sources {
-	return Sources{
-		Models: MapModelResolvers{"fake": func(context.Context, common.SecretStore, string) (ModelProvider, error) {
-			return ModelProvider{LLM: llm, Project: HistoryProjector{}}, nil
-		}},
-		Catalog: DefaultModelCatalog,
-		Secrets: common.EnvSecretStore{},
-	}
+func testProvider(llm LLM) ModelProvider {
+	return ModelProvider{LLM: llm, Project: HistoryProjector{}}
 }
 
 func testDef() common.AgentDefinition {
@@ -35,7 +28,7 @@ func newTestLocal(t *testing.T, llm LLM) *Local {
 
 func newTestLocalOpts(t *testing.T, llm LLM, def common.AgentDefinition, opts []LocalOption) *Local {
 	t.Helper()
-	local, err := NewLocal(context.Background(), common.NewMemStore(), def, testSources(llm), opts...)
+	local, err := NewLocal(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, opts...)
 	if err != nil {
 		t.Fatalf("NewLocal: %v", err)
 	}
@@ -172,10 +165,13 @@ func TestLocalAnswerInterrupt(t *testing.T) {
 func TestNewLocalRefusesIncompleteParts(t *testing.T) {
 	llm := &streamingLLM{}
 	def := testDef()
-	if _, err := NewLocal(context.Background(), nil, def, testSources(llm)); err == nil {
+	if _, err := NewLocal(context.Background(), nil, def, testProvider(llm), Sources{}); err == nil {
 		t.Error("nil store accepted")
 	}
-	if _, err := NewLocal(context.Background(), common.NewMemStore(), common.AgentDefinition{}, testSources(llm)); err == nil {
+	if _, err := NewLocal(context.Background(), common.NewMemStore(), common.AgentDefinition{}, testProvider(llm), Sources{}); err == nil {
 		t.Error("unnamed definition accepted")
+	}
+	if _, err := NewLocal(context.Background(), common.NewMemStore(), def, ModelProvider{}, Sources{}); err == nil {
+		t.Error("provider without a model accepted")
 	}
 }

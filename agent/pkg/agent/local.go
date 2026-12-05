@@ -26,15 +26,21 @@ type Store interface {
 const LocalAgentID = "local"
 
 // Sources are the process-held parts a definition names: tool, skill and task
-// sources by name, plus the model resolver, the model catalog and the secret
-// store. Nil maps mean the definition names nothing from them.
+// sources by name. Nil maps mean the definition names nothing from them. The
+// model needs no source: the provider is given to NewLocal directly.
 type Sources struct {
-	Tools   map[string]ToolProvider
-	Skills  map[string]SkillSource
-	Tasks   map[string]TaskSource
-	Models  ModelResolver
-	Catalog ModelCatalog
-	Secrets common.SecretStore
+	Tools  map[string]ToolProvider
+	Skills map[string]SkillSource
+	Tasks  map[string]TaskSource
+}
+
+// providerResolver answers every model ref with the one provider given: a
+// Local has exactly one model, so there is nothing to resolve.
+type providerResolver struct{ provider ModelProvider }
+
+// ResolveModel returns the provider, whatever the ref.
+func (r providerResolver) ResolveModel(context.Context, string, common.SecretStore) (ModelProvider, error) {
+	return r.provider, nil
 }
 
 // Local is a ready-to-use single agent in one process: the agent built from
@@ -90,13 +96,17 @@ func WithLocalTaskController(tasks common.TaskController) LocalOption {
 
 // NewLocal builds the agent the definition describes and wires it into a
 // ready-to-use local agent over the store given. The definition is the one
-// agent this Local runs — there is no resolver to choose between several,
-// and the ID everything is stamped with is LocalAgentID. Compaction is
-// served when the definition names a compaction method. A nil store or an
-// empty definition name is refused.
-func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, sources Sources, opts ...LocalOption) (*Local, error) {
+// agent this Local runs and the provider is its one model — there is no
+// resolver to choose between several, and the ID everything is stamped with
+// is LocalAgentID. Compaction is served when the definition names a
+// compaction method. A nil store, an empty definition name, or a provider
+// without a model or a projector is refused.
+func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, provider ModelProvider, sources Sources, opts ...LocalOption) (*Local, error) {
 	if store == nil || def.Name == "" {
 		return nil, errors.New("a local agent needs a store and a named definition")
+	}
+	if provider.LLM == nil || provider.Project == nil {
+		return nil, errors.New("a local agent needs a model provider with a model and a projector")
 	}
 	l := &Local{
 		store:   store,
@@ -107,7 +117,8 @@ func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, sour
 	for _, opt := range opts {
 		opt(l)
 	}
-	ag, err := buildAgent(ctx, def, sources.Tools, sources.Skills, sources.Tasks, sources.Models, sources.Catalog, sources.Secrets)
+	models := providerResolver{provider: provider}
+	ag, err := buildAgent(ctx, def, sources.Tools, sources.Skills, sources.Tasks, models, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("the definition does not build: %w", err)
 	}
@@ -140,7 +151,7 @@ func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, sour
 
 	var compactor *CompactionWorker
 	if def.Compaction.Method != "" {
-		plan, err := compactionPlan(ctx, def, sources.Models, sources.Catalog, sources.Secrets)
+		plan, err := compactionPlan(ctx, def, models, nil, nil)
 		if err != nil {
 			return nil, fmt.Errorf("the definition's compaction does not resolve: %w", err)
 		}
