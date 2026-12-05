@@ -84,11 +84,12 @@ func projectLast(t *testing.T, h *history.History) *history.ModelTranscript {
 	return transcript
 }
 
-func collectTokens() (*[]string, common.Sink[RawToken]) {
+func collectTokens() (*[]string, common.Sink[Token]) {
 	var tokens []string
-	return &tokens, common.SinkFromFunc(func(tok RawToken) error {
-		tokens = append(tokens, tok.Content)
-		return nil
+	return &tokens, common.SinkFromFunc(func(_ context.Context, toks ...Token) {
+		for _, tok := range toks {
+			tokens = append(tokens, tok.Content)
+		}
 	})
 }
 
@@ -170,9 +171,6 @@ func TestUnreportedUsageStaysNil(t *testing.T) {
 	}
 	if response.Usage != nil {
 		t.Errorf("usage = %+v, want nil", response.Usage)
-	}
-	if recordedUsage(response.Usage) != nil {
-		t.Error("an unreported cost reached the payload")
 	}
 }
 

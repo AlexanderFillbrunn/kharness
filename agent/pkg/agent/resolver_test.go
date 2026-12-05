@@ -21,7 +21,7 @@ import (
 // A work item that cannot say who works the arc is refused before anything is
 // taken or read: there is no default agent to fall back on.
 func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
-	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}})
+	agent, err := NewAgent(nil, nil, Projected{caller: &scriptedLLM{}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
 // whole of how the log learns who added what: the agent itself never knows.
 func TestARunStampsItsEventsWithTheWorkItemsAgent(t *testing.T) {
 	store := runningTaskStore(t)
-	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}, Project: HistoryProjector{}})
+	agent, err := NewAgent(nil, nil, Projected{caller: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -132,10 +132,10 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 	if fresh == first || fresh.config.SystemPrompt != "second" {
 		t.Errorf("a changed file resolved to %+v, want a fresh agent on the new prompt", fresh.config)
 	}
-	if fresh.provider.LLM == first.provider.LLM {
+	if fresh.model == first.model {
 		t.Error("the model did not change with the file")
 	}
-	if name := fresh.provider.LLM.(*namedLLM).name; name != "gpt-5-mini" {
+	if name := fresh.model.(*namedLLM).name; name != "gpt-5-mini" {
 		t.Errorf("the factory built %q, want the model the file names", name)
 	}
 }
@@ -143,9 +143,12 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 // namedLLM is the model a definition named, remembered so a test can check
 // that the ref travelled: the factory is where a settings file says gpt-5 and
 // a client says it back.
-type namedLLM struct{ name string }
+type namedLLM struct {
+	HistoryProjector
+	name string
+}
 
-func (l *namedLLM) StreamResponse(context.Context, *history.ModelTranscript, *LLMOptions, common.Sink[RawToken]) (*LLMResponse, error) {
+func (l *namedLLM) StreamResponse(context.Context, *history.ModelTranscript, *LLMOptions, common.Sink[Token]) (*LLMResponse, error) {
 	return nil, fmt.Errorf("the named model %s was asked for a reply", l.name)
 }
 
@@ -156,8 +159,8 @@ func (l *namedLLM) Response(context.Context, *history.ModelTranscript, *LLMOptio
 // The model a definition names is the model the agent asks, through the
 // factory the process supplied: the ref travels, the credentials do not.
 var scriptedModels = MapModelResolvers{
-	"test": func(ctx context.Context, secrets common.SecretStore, name string) (ModelProvider, error) {
-		return ModelProvider{LLM: &namedLLM{name: name}, Project: HistoryProjector{}}, nil
+	"test": func(ctx context.Context, secrets common.SecretStore, name string) (LLM, error) {
+		return &namedLLM{name: name}, nil
 	},
 }
 
@@ -253,6 +256,7 @@ func TestFileResolverRefusesAnUnknownModelSource(t *testing.T) {
 // roleLLM is a named model that can also carry a task role, the way an
 // encoder-backed client can.
 type roleLLM struct {
+	HistoryProjector
 	namedLLM
 	role string
 }
@@ -271,8 +275,8 @@ func (l *roleLLM) SetTaskRole(role string) error {
 // silent fallback to user.
 func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	roleModels := MapModelResolvers{
-		"test": func(ctx context.Context, secrets common.SecretStore, name string) (ModelProvider, error) {
-			return ModelProvider{LLM: &roleLLM{namedLLM: namedLLM{name: name}}, Project: HistoryProjector{}}, nil
+		"test": func(ctx context.Context, secrets common.SecretStore, name string) (LLM, error) {
+			return &roleLLM{namedLLM: namedLLM{name: name}}, nil
 		},
 	}
 	roleCatalog := MapModelCatalog{
@@ -293,7 +297,7 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if role := agent.provider.LLM.(*roleLLM).role; role != "developer" {
+	if role := agent.model.(*roleLLM).role; role != "developer" {
 		t.Errorf("task role = %q, want developer", role)
 	}
 
@@ -303,7 +307,7 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	if agent, err = resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if role := agent.provider.LLM.(*roleLLM).role; role != "" {
+	if role := agent.model.(*roleLLM).role; role != "" {
 		t.Errorf("task role = %q, want unset when the catalog names none", role)
 	}
 
@@ -663,7 +667,7 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 // across processes.
 func TestNewArcWorkerRefusesANilLease(t *testing.T) {
 	store := &logStore{}
-	ag, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}, Project: HistoryProjector{}})
+	ag, err := NewAgent(nil, nil, Projected{caller: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

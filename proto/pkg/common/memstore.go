@@ -96,6 +96,33 @@ func (m *MemStore) TaskState(_ context.Context, sessionID, taskID string) (*Task
 	return TaskStateOf(sessionID, taskID, all), nil
 }
 
+// Cancelled returns the cancel recorded against an arc, or nil where there is
+// none.
+func (m *MemStore) Cancelled(_ context.Context, ref ArcRef) (*events.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ev := range m.logs[ref.SessionID] {
+		if ev.Typ == events.CancelEventType && correlatesTo(ev, ref.ArcID) {
+			return ev, nil
+		}
+	}
+	return nil, nil
+}
+
+// CancelledTask returns the task-addressed cancel recorded against the task
+// named — a CANCEL whose correlation ID is the task ID — or nil where there is
+// none.
+func (m *MemStore) CancelledTask(_ context.Context, sessionID, taskID string) (*events.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ev := range m.logs[sessionID] {
+		if ev.Typ == events.CancelEventType && correlatesTo(ev, taskID) {
+			return ev, nil
+		}
+	}
+	return nil, nil
+}
+
 func eventsAbove(all []*events.Event, seq int) []*events.Event {
 	var out []*events.Event
 	for _, ev := range all {

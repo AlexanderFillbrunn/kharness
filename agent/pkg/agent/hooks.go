@@ -1114,11 +1114,11 @@ func interruptCallIDs(h *history.History) map[string]string {
 func taskStatusOfOutcome(o events.AsyncTaskOutcome) events.TaskStatus {
 	switch o {
 	case events.AsyncTaskOutcomeSuccess:
-		return history.AsyncTaskSuccess
+		return events.TaskStatusSuccess
 	case events.AsyncTaskOutcomeFailed:
-		return history.AsyncTaskFailed
+		return events.TaskStatusFailed
 	case events.AsyncTaskOutcomeCancelled:
-		return history.AsyncTaskCancelled
+		return events.TaskStatusCancelled
 	}
 	return ""
 }

@@ -220,13 +220,13 @@ func (t *transcript) fromHistory(h *history.History) {
 // taskStateOf reads how a task is doing from the log.
 func taskStateOf(task *history.AsyncTask) toolState {
 	switch task.Status {
-	case history.AsyncTaskSuccess:
+	case events.TaskStatusSuccess:
 		return toolDone
-	case history.AsyncTaskFailed:
+	case events.TaskStatusFailed:
 		return toolFailed
-	case history.AsyncTaskCancelled:
+	case events.TaskStatusCancelled:
 		return toolStopped
-	case history.AsyncTaskWaiting:
+	case events.TaskStatusWaiting:
 		return toolWaiting
 	default:
 		return toolRunning

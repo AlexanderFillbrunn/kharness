@@ -197,7 +197,7 @@ func reportsFor(t *testing.T, store *logStore, enqueuer *recordingEnqueuer, repl
 	if enqueuer == nil {
 		enqueuer = &recordingEnqueuer{}
 	}
-	ag, err := agent.NewAgent(nil, nil, agent.ModelProvider{LLM: &fakeLLM{replies: replies}, Project: agent.HistoryProjector{}})
+	ag, err := agent.NewAgent(nil, nil, agent.WithHistoryProjection(&fakeLLM{replies: replies}))
 	if err != nil {
 		t.Fatalf("agent.NewAgent: %v", err)
 	}
@@ -510,7 +510,7 @@ func (l refusingLease) Acquire(context.Context, common.ArcRef) (func(), bool, er
 
 func TestAWorkerReportsALeaseItCouldNotReach(t *testing.T) {
 	store := runningTaskStore(t)
-	ag, err := agent.NewAgent(nil, nil, agent.ModelProvider{LLM: &fakeLLM{}, Project: agent.HistoryProjector{}})
+	ag, err := agent.NewAgent(nil, nil, agent.WithHistoryProjection(&fakeLLM{}))
 	if err != nil {
 		t.Fatalf("agent.NewAgent: %v", err)
 	}
@@ -532,7 +532,7 @@ func TestAWorkerReportsALeaseItCouldNotReach(t *testing.T) {
 // another's name, and everything the run then wrote would be filed there.
 func TestAWorkerRefusesAnArcFromAnotherSession(t *testing.T) {
 	store := runningTaskStore(t)
-	ag, err := agent.NewAgent(nil, nil, agent.ModelProvider{LLM: &fakeLLM{}, Project: agent.HistoryProjector{}})
+	ag, err := agent.NewAgent(nil, nil, agent.WithHistoryProjection(&fakeLLM{}))
 	if err != nil {
 		t.Fatalf("agent.NewAgent: %v", err)
 	}

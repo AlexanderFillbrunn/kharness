@@ -63,13 +63,13 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// time: <USER>_OPENAI_API_KEY wins over the shared OPENAI_API_KEY.
 	secrets := common.EnvSecretStore{}
 	provider := func(key, name string, opts ...agent.OpenAIOption) agent.ModelFactory {
-		return func(ctx context.Context, store common.SecretStore, model string) (agent.ModelProvider, error) {
+		return func(ctx context.Context, store common.SecretStore, model string) (agent.LLM, error) {
 			k, err := store.Get(ctx, userID, key)
 			if err != nil {
-				return agent.ModelProvider{}, err
+				return nil, err
 			}
 			all := append([]agent.OpenAIOption(nil), opts...)
-			return agent.ModelProvider{LLM: agent.NewOpenAI(k, model, all...), Project: agent.HistoryProjector{}}, nil
+			return agent.NewOpenAI(k, model, all...), nil
 		}
 	}
 	models := agent.MapModelResolvers{"openai": provider("openai_api_key", "")}

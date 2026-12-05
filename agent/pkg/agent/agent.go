@@ -34,9 +34,9 @@ type Agent struct {
 	config *AgentConfig
 	tools  ToolProvider
 
-	// provider is the resolved model: the client the agent asks and the
-	// projector that shapes transcripts into its wire format.
-	provider ModelProvider
+	// model is the resolved model: the client the agent asks, which also
+	// carries the projection that shapes transcripts into its wire format.
+	model LLM
 
 	// systemPrompt is the config's prompt with the skills catalog appended,
 	// built once at NewAgent rather than per run. See WithSkills.
@@ -56,7 +56,6 @@ type Agent struct {
 	// Nil and empty for an agent with no interrupts configured, in which
 	// case no tool raises one.
 	interruptSpecs []common.InterruptSpec
-
 
 	// hooks are the agent's extension points, consulted at the points the
 	// Hooks struct names. The zero value has no hooks and changes nothing.

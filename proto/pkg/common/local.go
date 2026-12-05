@@ -2,6 +2,7 @@ package common
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -274,3 +275,127 @@ func (q *MemWorkQueue) settle(item WorkItem, err error) {
 
 // Len reports how many items are waiting, for tests.
 func (q *MemWorkQueue) Len() int { return len(q.ch) }
+
+// memBroker is the shared in-memory fan-out behind MemTokenBroker and
+// MemEventHints: one subscriber map per session, non-blocking sends so a slow
+// listener drops messages, and a once-only cancel that also fires when the
+// subscriber's context ends.
+type memBroker[T any] struct {
+	mu   sync.Mutex
+	subs map[string]map[chan T]struct{}
+}
+
+func newMemBroker[T any]() memBroker[T] {
+	return memBroker[T]{subs: map[string]map[chan T]struct{}{}}
+}
+
+// publish fans one message out to the session's subscribers. A slow listener
+// drops it; messages are ephemeral by design.
+func (b *memBroker[T]) publish(sessionID string, msg T) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for ch := range b.subs[sessionID] {
+		select {
+		case ch <- msg:
+		default:
+		}
+	}
+}
+
+// subscribe registers a channel for the session's messages and returns it
+// with a cancel func that removes and closes it exactly once.
+func (b *memBroker[T]) subscribe(ctx context.Context, sessionID string) (<-chan T, func()) {
+	ch := make(chan T, 64)
+	b.mu.Lock()
+	if b.subs[sessionID] == nil {
+		b.subs[sessionID] = map[chan T]struct{}{}
+	}
+	b.subs[sessionID][ch] = struct{}{}
+	b.mu.Unlock()
+	var once sync.Once
+	cancel := func() {
+		once.Do(func() {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			if set := b.subs[sessionID]; set != nil {
+				delete(set, ch)
+				close(ch)
+				if len(set) == 0 {
+					delete(b.subs, sessionID)
+				}
+			}
+		})
+	}
+	go func() {
+		<-ctx.Done()
+		cancel()
+	}()
+	return ch, cancel
+}
+
+// DirectWorkQueue is a WorkQueue for a single worker in the caller's own
+// goroutine: Enqueue works the item inline, before it returns, so no consumer
+// goroutine ever exists and Consume only registers the runners and then waits
+// for the context to end. It is the queue a one-shot process wants — one that
+// calls the runner itself and lets an out-of-band enqueue (a task report, a
+// due compaction) run where it was made. An item whose arc lease is held is
+// not retried, the way MemWorkQueue retries it; the holder's run covers it.
+type DirectWorkQueue struct {
+	mu          sync.Mutex
+	arcs        ArcRunner
+	compactions CompactionRunner
+}
+
+// NewDirectWorkQueue returns a direct queue with no runners yet; SetRunners
+// (or a Consume call) installs them before the first item can be worked.
+func NewDirectWorkQueue() *DirectWorkQueue {
+	return &DirectWorkQueue{}
+}
+
+// SetRunners installs the workers items are run on.
+func (q *DirectWorkQueue) SetRunners(arcs ArcRunner, compactions CompactionRunner) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.arcs = arcs
+	q.compactions = compactions
+}
+
+// Enqueue works the arc item inline and returns what the run returned.
+func (q *DirectWorkQueue) Enqueue(ctx context.Context, ref ArcRef, agentID string, triggerSeq int) error {
+	q.mu.Lock()
+	arcs := q.arcs
+	q.mu.Unlock()
+	if arcs == nil {
+		return errors.New("the direct queue has no arc runner")
+	}
+	_, err := arcs.Work(ctx, ref, agentID, triggerSeq)
+	return err
+}
+
+// EnqueueCompaction works the compaction inline. With no compaction runner the
+// request is left standing in the log, as with any queue nobody serves.
+func (q *DirectWorkQueue) EnqueueCompaction(ctx context.Context, sessionID, requestID, agentID string) error {
+	q.mu.Lock()
+	compactions := q.compactions
+	q.mu.Unlock()
+	if compactions == nil {
+		return nil
+	}
+	_, err := compactions.Work(ctx, sessionID, requestID, agentID)
+	return err
+}
+
+// StartCompaction works the compaction inline, satisfying the agent's
+// CompactionStarter.
+func (q *DirectWorkQueue) StartCompaction(ctx context.Context, sessionID, requestID, agentID string) {
+	_ = q.EnqueueCompaction(ctx, sessionID, requestID, agentID)
+}
+
+// Consume installs the runners and then waits for the context to end: the
+// queue never spawns a goroutine, so a caller that runs everything inline does
+// not have to call this at all.
+func (q *DirectWorkQueue) Consume(ctx context.Context, arcs ArcRunner, compactions CompactionRunner) error {
+	q.SetRunners(arcs, compactions)
+	<-ctx.Done()
+	return nil
+}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -42,7 +43,7 @@ func TestPrintHistoryIncludesAllHistoryRecords(t *testing.T) {
 		}},
 		Tasks: map[string]*AsyncTask{
 			"task-1": {
-				ID: "task-1", CorrelationID: "arc-1", TaskName: "researcher", Status: AsyncTaskSuccess,
+				ID: "task-1", CorrelationID: "arc-1", TaskName: "researcher", Status: events.TaskStatusSuccess,
 				Args: "topic", Result: "answer", FinishedAt: &now,
 				Events: []AsyncTaskEvent{{ID: "task-event-1", Timestamp: now, Type: AsyncTaskEventNotification, Payload: "Need input"}},
 			},

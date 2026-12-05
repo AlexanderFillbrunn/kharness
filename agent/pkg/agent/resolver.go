@@ -205,18 +205,14 @@ func compactionPlan(ctx context.Context, def common.AgentDefinition, models Mode
 	if err != nil {
 		return nil, err
 	}
-	compactor, err := buildCompactor(ctx, def.Compaction, provider.LLM, models, secrets)
+	compactor, err := buildCompactor(ctx, def.Compaction, provider, models, secrets)
 	if err != nil {
 		return nil, err
 	}
 	cfg := enrichConfig(def, LookupModel(modelCatalog, def.Model))
 	return &CompactionPlan{
 		Compactor: compactor,
-		Limits: CompactionLimits{
-			KeepRecentTokens:   cfg.Compaction.KeepRecentTokens,
-			MaxToolResultChars: cfg.Compaction.MaxToolResultChars,
-			ArcThresholdTokens: cfg.Compaction.ArcThresholdTokens,
-		},
+		Limits:    cfg.Compaction.TranscriptLimits,
 	}, nil
 }
 
@@ -254,7 +250,7 @@ func buildAgent(ctx context.Context, def common.AgentDefinition, toolSources map
 	}
 	model := LookupModel(modelCatalog, def.Model)
 	if model.DefaultTaskRole != "" && model.DefaultTaskRole != "user" {
-		setter, ok := provider.LLM.(TaskRoleSetter)
+		setter, ok := provider.(TaskRoleSetter)
 		if !ok {
 			return nil, fmt.Errorf("model %s cannot carry task messages under a %q role", def.Model, model.DefaultTaskRole)
 		}
@@ -280,11 +276,13 @@ func enrichConfig(def common.AgentDefinition, model Model) *AgentConfig {
 		// The method names which compactor the worker resolves, not the
 		// agent: the agent's config only records that compaction is on.
 		config.Compaction = CompactionConfig{
-			Enabled:            true,
-			LowerBudget:        orDefault(compaction.LowerBudget, model.ContextWindow*3/4),
-			KeepRecentTokens:   orDefault(compaction.KeepRecentTokens, DefaultKeepRecentTokens),
-			MaxToolResultChars: orDefault(compaction.MaxToolResultChars, DefaultMaxToolResultChars),
-			ArcThresholdTokens: orDefault(compaction.ArcThresholdTokens, DefaultArcThresholdTokens),
+			Enabled:     true,
+			LowerBudget: orDefault(compaction.LowerBudget, model.ContextWindow*3/4),
+			TranscriptLimits: TranscriptLimits{
+				KeepRecentTokens:   orDefault(compaction.KeepRecentTokens, DefaultKeepRecentTokens),
+				MaxToolResultChars: orDefault(compaction.MaxToolResultChars, DefaultMaxToolResultChars),
+				ArcThresholdTokens: orDefault(compaction.ArcThresholdTokens, DefaultArcThresholdTokens),
+			},
 		}
 		// The higher budget sits just below the context window, leaving a
 		// reserve for one more tool result.
@@ -317,7 +315,7 @@ func buildCompactor(ctx context.Context, compaction common.CompactionDefinition,
 			if err != nil {
 				return nil, err
 			}
-			llm = provider.LLM
+			llm = provider
 		}
 		transcriptLLM, ok := llm.(TranscriptLLM)
 		if !ok {

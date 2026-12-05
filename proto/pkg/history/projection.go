@@ -434,13 +434,13 @@ func (p *projector) run() {
 func taskInvokeNote(task *AsyncTask) string {
 	note := fmt.Sprintf("[task %s started: %s", taskLabel(task), formatValue(task.Args))
 	switch task.Status {
-	case AsyncTaskWaiting:
+	case events.TaskStatusWaiting:
 		if request := lastInputRequestOf(task); request != nil {
 			note += fmt.Sprintf("; it is waiting for an answer to: %s", resultText(request.Payload))
 		} else {
 			note += "; it is waiting for input"
 		}
-	case AsyncTaskPending:
+	case events.TaskStatusPending:
 		note += "; it is running"
 	default:
 		note += fmt.Sprintf("; it finished: %s", task.Status)
@@ -964,9 +964,9 @@ func (p *projector) projectTasks(arc *Arc, stoppedSeq int, arcStopped bool) {
 			continue
 		}
 		switch task.Status {
-		case AsyncTaskFailed:
+		case events.TaskStatusFailed:
 			p.emitNote(*task.FinishedSeq, 1, "[task %s failed: %s]", taskLabel(task), resultText(task.Result))
-		case AsyncTaskCancelled:
+		case events.TaskStatusCancelled:
 			p.emitNote(*task.FinishedSeq, 1, "[task %s was cancelled before it finished]", taskLabel(task))
 		default:
 			p.emitNote(*task.FinishedSeq, 1, "[task %s finished: %s]", taskLabel(task), resultText(task.Result))

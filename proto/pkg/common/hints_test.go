@@ -118,7 +118,7 @@ func TestBrokerTokenSinkPublishesThroughTheBroker(t *testing.T) {
 	defer cancel()
 
 	sink := BrokerTokenSink(broker)
-	sink.Token(ctx, StreamToken{SessionID: "s1", MessageID: "m1", Content: "hi", Seq: 1})
+	sink.Consume(ctx, StreamToken{SessionID: "s1", MessageID: "m1", Content: "hi", Seq: 1})
 	select {
 	case tok := <-ch:
 		if tok.Content != "hi" || tok.MessageID != "m1" {

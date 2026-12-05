@@ -158,7 +158,7 @@ func TestListMessagesAndEvents(t *testing.T) {
 	do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{Content: "hi"})
 
 	rec := do(t, srv, "GET", "/api/v1/sessions/"+sid+"/messages", nil)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"role":"user"`) || !strings.Contains(rec.Body.String(), "hi") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"role":"USER"`) || !strings.Contains(rec.Body.String(), "hi") {
 		t.Fatalf("messages: %d %s", rec.Code, rec.Body)
 	}
 	rec = do(t, srv, "GET", "/api/v1/sessions/"+sid+"/events?after=0&limit=10", nil)
