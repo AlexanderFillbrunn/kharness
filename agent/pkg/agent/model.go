@@ -113,13 +113,6 @@ type Projected struct {
 	HistoryProjector
 }
 
-// WithHistoryProjection pairs a transcript-answering model client with the
-// generic history projection, for a client that has no wire format of its own
-// to project for.
-func WithHistoryProjection(m caller) LLM {
-	return Projected{caller: m}
-}
-
 // HistoryProjector is the default projector: the generic history projection.
 type HistoryProjector struct{}
 

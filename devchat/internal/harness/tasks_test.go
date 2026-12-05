@@ -65,7 +65,7 @@ func newHarness(t *testing.T, replies ...*agent.LLMResponse) *harness {
 	}
 
 	llm := &scriptLLM{replies: replies}
-	chat, err := agent.NewAgent(nil, agent.NewToolRegistry(), agent.WithHistoryProjection(llm), agent.WithTasks(runner))
+	chat, err := agent.NewAgent(nil, agent.NewToolRegistry(), llm, agent.WithTasks(runner))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
