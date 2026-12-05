@@ -65,7 +65,7 @@ func compactionAgent(t *testing.T, llm LLM, cfg *AgentConfig) *Agent {
 	if cfg == nil {
 		cfg = compactionConfig()
 	}
-	agent, err := NewAgent(cfg, nil, Projected{caller: llm})
+	agent, err := NewAgent(cfg, nil, llm)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -289,7 +289,7 @@ func TestLoopWritesOneRequestWhenDue(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{
 		ModelID: "model-1", Content: "there are two", Usage: &TokenUsage{Input: 500},
 	}}}
-	agent := compactionAgent(t, Projected{caller: llm}, nil)
+	agent := compactionAgent(t, llm, nil)
 
 	err := agent.Run(context.Background(), RunOptions{
 		Persistor: persistor, History: h, ArcID: testArcID,
@@ -330,7 +330,7 @@ func TestLoopDoesNotDuplicateAStandingRequest(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{
 		ModelID: "model-1", Content: "two", Usage: &TokenUsage{Input: 500},
 	}}}
-	agent := compactionAgent(t, Projected{caller: llm}, nil)
+	agent := compactionAgent(t, llm, nil)
 	if err := agent.Run(context.Background(), RunOptions{
 		Persistor: persistor, History: h, ArcID: testArcID, OnCompactionDue: notifier.notify,
 	}); err != nil {
@@ -357,7 +357,7 @@ func TestAdmissionSuspendsOverHigherBudget(t *testing.T) {
 	persistor := &fakePersistor{next: 1}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "model-1", Content: "never called"}}}
 	cfg := compactionConfig()
-	agent := compactionAgent(t, Projected{caller: llm}, cfg)
+	agent := compactionAgent(t, llm, cfg)
 
 	err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID})
 	if err != nil {
@@ -406,7 +406,7 @@ func TestRunSuspendsOntoItsOwnRequest(t *testing.T) {
 		{ModelID: "model-1", Content: "done", Usage: &TokenUsage{Input: 130}},
 	}}
 	cfg := compactionConfig()
-	agent, err := NewAgent(cfg, registry, Projected{caller: llm})
+	agent, err := NewAgent(cfg, registry, llm)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -447,7 +447,7 @@ func TestOverflowRecoveryWritesErrorRequestSuspension(t *testing.T) {
 	persistor := &fakePersistor{next: 1}
 	overflow := &ContextOverflowError{LLMError: LLMError{Status: 400, Type: "invalid_request_error", Code: "context_length_exceeded", Message: "this model's maximum context length is 32000 tokens"}}
 	llm := &scriptedLLM{failure: overflow}
-	agent := compactionAgent(t, Projected{caller: llm}, nil)
+	agent := compactionAgent(t, llm, nil)
 
 	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -498,7 +498,7 @@ func TestSecondOverflowAfterResolvedSuspensionIsFatal(t *testing.T) {
 	persistor := &fakePersistor{next: 7}
 	overflow := &ContextOverflowError{LLMError: LLMError{Status: 400, Code: "context_length_exceeded", Message: "too long"}}
 	llm := &scriptedLLM{failure: overflow}
-	agent := compactionAgent(t, Projected{caller: llm}, nil)
+	agent := compactionAgent(t, llm, nil)
 
 	err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID})
 	if err == nil {
@@ -640,7 +640,7 @@ func TestInFlightRunKeepsItsTranscript(t *testing.T) {
 	// worker would. The run's own history must not see it.
 	llm := &scriptedLLM{}
 	llm.replies = []*LLMResponse{{ModelID: "model-1", Content: "two", Usage: &TokenUsage{Input: 10}}}
-	agent := compactionAgent(t, Projected{caller: llm}, nil)
+	agent := compactionAgent(t, llm, nil)
 
 	runErr := make(chan error, 1)
 	go func() {
@@ -831,7 +831,7 @@ func TestArcWorkerStartsCompactionOutsideTheRun(t *testing.T) {
 		ModelID: "model-1", Content: "there are two", Usage: &TokenUsage{Input: 500},
 	}}}
 	starter := &fakeCompactionStarter{}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, Projected{caller: llm}, nil)), common.NoopLease{},
+	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{},
 		WithCompactionStarter(starter))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -1003,7 +1003,7 @@ func TestAdmissionLeavesASuspendedArcUnworked(t *testing.T) {
 	)
 	persistor := &fakePersistor{next: 3}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "model-1", Content: "never called"}}}
-	agent := compactionAgent(t, Projected{caller: llm}, nil)
+	agent := compactionAgent(t, llm, nil)
 
 	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -1028,7 +1028,7 @@ func TestClosedArcWritesRequestButNeverSuspends(t *testing.T) {
 	)
 	persistor := &fakePersistor{next: 3}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "model-1", Content: "never called"}}}
-	agent := compactionAgent(t, Projected{caller: llm}, nil)
+	agent := compactionAgent(t, llm, nil)
 
 	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -1062,7 +1062,7 @@ func TestArcWorkerWithoutStarterLeavesTheRequestStanding(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{
 		ModelID: "model-1", Content: "there are two", Usage: &TokenUsage{Input: 500},
 	}}}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, Projected{caller: llm}, nil)), common.NoopLease{},
+	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{},
 		WithModes(history.DefaultModes()))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

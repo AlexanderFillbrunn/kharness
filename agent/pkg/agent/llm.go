@@ -8,6 +8,7 @@ import (
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 // LLMOptions holds information for an LLM to control how new prompts are handled.
@@ -111,7 +112,18 @@ type LLMToolCall struct {
 // transcript: an LLM encodes what it is given and calls the provider.
 type LLM interface {
 	Projector
-	caller
+
+	// StreamResponse and Response return a *ContextOverflowError where the
+	// provider rejects the transcript as over budget. Where the signal was a
+	// final length stop, StreamResponse returns the partial reply non-nil
+	// alongside the error. The classification is the vendor's, made where the
+	// provider's own fields are read — a status with a context code, a 413, a
+	// message pattern where no code exists, an error object inside a 200
+	// stream, a final length stop — never the status alone, never an
+	// output-limit stop. A vendor with no reliable signal returns no
+	// ContextOverflowError at all.
+	StreamResponse(ctx context.Context, transcript *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error)
+	Response(ctx context.Context, transcript *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error)
 }
 
 // llmStep projects the arc so far and calls the LLM with the transcript, then

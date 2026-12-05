@@ -234,7 +234,7 @@ func TestSnapshotPolicyDueReadsTheInfo(t *testing.T) {
 
 func mustAgent(t *testing.T, llm LLM) *Agent {
 	t.Helper()
-	agent, err := NewAgent(nil, nil, Projected{caller: llm})
+	agent, err := NewAgent(nil, nil, llm)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

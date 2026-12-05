@@ -13,20 +13,20 @@ import (
 // MemStore satisfies the Store a Local runs on.
 var _ Store = (*common.MemStore)(nil)
 
-func testProvider(llm caller) LLM {
-	return Projected{caller: llm}
+func testProvider(llm LLM) LLM {
+	return llm
 }
 
 func testDef() common.AgentDefinition {
 	return common.AgentDefinition{Name: "test", Model: "fake/model"}
 }
 
-func newTestLocal(t *testing.T, llm caller) *Local {
+func newTestLocal(t *testing.T, llm LLM) *Local {
 	t.Helper()
 	return newTestLocalOpts(t, llm, testDef(), nil)
 }
 
-func newTestLocalOpts(t *testing.T, llm caller, def common.AgentDefinition, opts []LocalOption) *Local {
+func newTestLocalOpts(t *testing.T, llm LLM, def common.AgentDefinition, opts []LocalOption) *Local {
 	t.Helper()
 	local, err := NewLocal(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, opts...)
 	if err != nil {

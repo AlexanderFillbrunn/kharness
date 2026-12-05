@@ -98,21 +98,6 @@ type Projector interface {
 	Project(h *history.History, arcID string, modes history.Modes, opts ...history.ProjectionOptions) (*history.ModelTranscript, error)
 }
 
-// caller is the answering half of an LLM: the calls over an already-projected
-// transcript. It exists so Projected can pair a bare client with the generic
-// projection without an ambiguous Project selector.
-type caller interface {
-	StreamResponse(ctx context.Context, transcript *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error)
-	Response(ctx context.Context, transcript *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error)
-}
-
-// Projected pairs a caller with the generic history projection, for a model
-// implementation that has no wire format of its own to project for.
-type Projected struct {
-	caller
-	HistoryProjector
-}
-
 // HistoryProjector is the default projector: the generic history projection.
 type HistoryProjector struct{}
 

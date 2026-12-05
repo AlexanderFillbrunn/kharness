@@ -125,7 +125,7 @@ func TestReadOnlyCallsRunInOneParallelWave(t *testing.T) {
 		{VendorID: "call_3", ToolName: "read_c"},
 	}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgent(&AgentConfig{}, parallelRegistry(t, true, tools), Projected{caller: scriptedCalls(calls)})
+	agent, err := NewAgent(&AgentConfig{}, parallelRegistry(t, true, tools), scriptedCalls(calls))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -230,7 +230,7 @@ func TestWritesStaySequentialAroundReadWaves(t *testing.T) {
 		calls = append(calls, LLMToolCall{VendorID: fmt.Sprintf("call_%d", i), ToolName: name})
 	}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgent(&AgentConfig{}, registry, Projected{caller: scriptedCalls(calls)})
+	agent, err := NewAgent(&AgentConfig{}, registry, scriptedCalls(calls))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -274,7 +274,7 @@ func TestWaveCapChunksAReadRun(t *testing.T) {
 	for i := 0; i < total; i++ {
 		calls = append(calls, LLMToolCall{VendorID: fmt.Sprintf("call_%d", i), ToolName: fmt.Sprintf("read_%d", i)})
 	}
-	agent, err := NewAgent(&AgentConfig{MaxParallelToolCalls: 2}, parallelRegistry(t, true, tools), Projected{caller: scriptedCalls(calls)})
+	agent, err := NewAgent(&AgentConfig{MaxParallelToolCalls: 2}, parallelRegistry(t, true, tools), scriptedCalls(calls))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -308,7 +308,7 @@ func TestAParallelWaveSurvivesOneCallFailing(t *testing.T) {
 		{VendorID: "call_1", ToolName: "read_ok"},
 		{VendorID: "call_2", ToolName: "read_bad"},
 	}
-	agent, err := NewAgent(&AgentConfig{}, parallelRegistry(t, true, tools), Projected{caller: scriptedCalls(calls)})
+	agent, err := NewAgent(&AgentConfig{}, parallelRegistry(t, true, tools), scriptedCalls(calls))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -410,7 +410,7 @@ func TestConcurrentSettlementsFoldInSeqOrder(t *testing.T) {
 	for i := 0; i < total; i++ {
 		calls = append(calls, LLMToolCall{VendorID: fmt.Sprintf("call_%d", i), ToolName: fmt.Sprintf("read_%d", i)})
 	}
-	agent, err := NewAgent(&AgentConfig{MaxParallelToolCalls: -1}, parallelRegistry(t, true, tools), Projected{caller: scriptedCalls(calls)})
+	agent, err := NewAgent(&AgentConfig{MaxParallelToolCalls: -1}, parallelRegistry(t, true, tools), scriptedCalls(calls))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
