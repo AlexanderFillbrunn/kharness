@@ -384,7 +384,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 	}
 	chat, err := agent.NewAgent(
 		&agent.AgentConfig{SystemPrompt: "be terse"},
-		registry, agent.ModelProvider{LLM: agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(model.URL)), Project: agent.HistoryProjector{}},
+		registry, agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(model.URL)),
 		agent.WithInterrupts([]common.InterruptSpec{{
 			Name:          "ask_user",
 			Description:   "Ask the user one or more questions",
@@ -559,7 +559,7 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	}
 	// A turn needs a worker; the stub model answers one reply.
 	server := stubModel(t, sse(`data: {"id":"c1","model":"gpt-5","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`))
-	chat, err := agent.NewAgent(&agent.AgentConfig{}, agent.NewToolRegistry(), agent.ModelProvider{LLM: agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)), Project: agent.HistoryProjector{}})
+	chat, err := agent.NewAgent(&agent.AgentConfig{}, agent.NewToolRegistry(), agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -648,8 +648,8 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 	resolver := agent.NewFileResolver(settingsPath,
 		map[string]agent.ToolProvider{"local": registry},
 		nil, nil,
-		agent.MapModelResolvers{"test": func(ctx context.Context, secrets common.SecretStore, name string) (agent.ModelProvider, error) {
-			return agent.ModelProvider{LLM: agent.NewOpenAI("test-key", name, agent.WithBaseURL(recorder.URL)), Project: agent.HistoryProjector{}}, nil
+		agent.MapModelResolvers{"test": func(ctx context.Context, secrets common.SecretStore, name string) (agent.LLM, error) {
+			return agent.NewOpenAI("test-key", name, agent.WithBaseURL(recorder.URL)), nil
 		}},
 		nil, nil,
 	)
@@ -729,7 +729,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.ModelProvider{LLM: agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)), Project: agent.HistoryProjector{}},
+	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)),
 		agent.WithInterrupts([]common.InterruptSpec{{
 			Name:          "ask_user",
 			Description:   "Ask the user",

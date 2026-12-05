@@ -14,6 +14,7 @@ import (
 
 // streamingLLM writes a reply a piece at a time, the way a provider does.
 type streamingLLM struct {
+	HistoryProjector
 	pieces []string
 	reply  *LLMResponse
 }
@@ -36,10 +37,7 @@ func TestARunWithNoTokenSinkRecordsTheSameLog(t *testing.T) {
 	log := func(tokens common.Sink[Token]) string {
 		t.Helper()
 		store := &fakePersistor{next: 1}
-		agent, err := NewAgent(nil, nil, ModelProvider{LLM: &streamingLLM{
-			pieces: []string{"two ", "are ", "pending"},
-			reply:  &LLMResponse{ModelID: "gpt-5", Content: "two are pending"},
-		}, Project: HistoryProjector{}})
+		agent, err := NewAgent(nil, nil, Projected{caller: &streamingLLM{pieces: []string{"two ", "are ", "pending"}, reply: &LLMResponse{ModelID: "gpt-5", Content: "two are pending"}}})
 		if err != nil {
 			t.Fatalf("NewAgent: %v", err)
 		}
@@ -62,10 +60,7 @@ func TestARunWithNoTokenSinkRecordsTheSameLog(t *testing.T) {
 // so that both can carry it.
 func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 	store := &fakePersistor{next: 1}
-	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &streamingLLM{
-		pieces: []string{"two ", "are ", "pending"},
-		reply:  &LLMResponse{ModelID: "gpt-5", Content: "two are pending"},
-	}, Project: HistoryProjector{}})
+	agent, err := NewAgent(nil, nil, Projected{caller: &streamingLLM{pieces: []string{"two ", "are ", "pending"}, reply: &LLMResponse{ModelID: "gpt-5", Content: "two are pending"}}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -134,10 +129,7 @@ func (c *collectedTokens) Consume(_ context.Context, toks ...common.StreamToken)
 // subscriber is addressed well enough to route from another process.
 func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 	store := runningTaskStore(t)
-	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &streamingLLM{
-		pieces: []string{"the audit ", "found 3"},
-		reply:  &LLMResponse{ModelID: "gpt-5", Content: "the audit found 3"},
-	}, Project: HistoryProjector{}})
+	agent, err := NewAgent(nil, nil, Projected{caller: &streamingLLM{pieces: []string{"the audit ", "found 3"}, reply: &LLMResponse{ModelID: "gpt-5", Content: "the audit found 3"}}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

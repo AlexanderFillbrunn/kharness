@@ -18,6 +18,7 @@ import (
 // scriptLLM answers with a canned reply per turn. The order is the order the
 // agent asks in, which is what the test is checking as much as anything.
 type scriptLLM struct {
+	agent.HistoryProjector
 	replies []*agent.LLMResponse
 	calls   int
 }
@@ -64,7 +65,7 @@ func newHarness(t *testing.T, replies ...*agent.LLMResponse) *harness {
 	}
 
 	llm := &scriptLLM{replies: replies}
-	chat, err := agent.NewAgent(nil, agent.NewToolRegistry(), agent.ModelProvider{LLM: llm, Project: agent.HistoryProjector{}}, agent.WithTasks(runner))
+	chat, err := agent.NewAgent(nil, agent.NewToolRegistry(), agent.WithHistoryProjection(llm), agent.WithTasks(runner))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

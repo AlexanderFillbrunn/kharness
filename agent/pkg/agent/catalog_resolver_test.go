@@ -21,8 +21,8 @@ func (stubLLM) Response(ctx context.Context, t *history.ModelTranscript, o *LLMO
 
 func testModelResolver() MapModelResolvers {
 	return MapModelResolvers{
-		"test": func(ctx context.Context, secrets common.SecretStore, name string) (ModelProvider, error) {
-			return ModelProvider{LLM: stubLLM{}, Project: HistoryProjector{}}, nil
+		"test": func(ctx context.Context, secrets common.SecretStore, name string) (LLM, error) {
+			return Projected{caller: stubLLM{}}, nil
 		},
 	}
 }

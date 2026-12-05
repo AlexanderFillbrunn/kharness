@@ -34,13 +34,13 @@ type Sources struct {
 	Tasks  map[string]TaskSource
 }
 
-// providerResolver answers every model ref with the one provider given: a
+// providerResolver answers every model ref with the one model given: a
 // Local has exactly one model, so there is nothing to resolve.
-type providerResolver struct{ provider ModelProvider }
+type providerResolver struct{ model LLM }
 
-// ResolveModel returns the provider, whatever the ref.
-func (r providerResolver) ResolveModel(context.Context, string, common.SecretStore) (ModelProvider, error) {
-	return r.provider, nil
+// ResolveModel returns the model, whatever the ref.
+func (r providerResolver) ResolveModel(context.Context, string, common.SecretStore) (LLM, error) {
+	return r.model, nil
 }
 
 // Local is a ready-to-use single agent in one process: the agent built from
@@ -101,12 +101,12 @@ func WithLocalTaskController(tasks common.TaskController) LocalOption {
 // is LocalAgentID. Compaction is served when the definition names a
 // compaction method. A nil store, an empty definition name, or a provider
 // without a model or a projector is refused.
-func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, provider ModelProvider, sources Sources, opts ...LocalOption) (*Local, error) {
+func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, model LLM, sources Sources, opts ...LocalOption) (*Local, error) {
 	if store == nil || def.Name == "" {
 		return nil, errors.New("a local agent needs a store and a named definition")
 	}
-	if provider.LLM == nil || provider.Project == nil {
-		return nil, errors.New("a local agent needs a model provider with a model and a projector")
+	if model == nil {
+		return nil, errors.New("a local agent needs a model")
 	}
 	l := &Local{
 		store:   store,
@@ -117,7 +117,7 @@ func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, prov
 	for _, opt := range opts {
 		opt(l)
 	}
-	models := providerResolver{provider: provider}
+	models := providerResolver{model: model}
 	ag, err := buildAgent(ctx, def, sources.Tools, sources.Skills, sources.Tasks, models, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("the definition does not build: %w", err)

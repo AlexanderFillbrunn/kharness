@@ -205,7 +205,7 @@ func compactionPlan(ctx context.Context, def common.AgentDefinition, models Mode
 	if err != nil {
 		return nil, err
 	}
-	compactor, err := buildCompactor(ctx, def.Compaction, provider.LLM, models, secrets)
+	compactor, err := buildCompactor(ctx, def.Compaction, provider, models, secrets)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +250,7 @@ func buildAgent(ctx context.Context, def common.AgentDefinition, toolSources map
 	}
 	model := LookupModel(modelCatalog, def.Model)
 	if model.DefaultTaskRole != "" && model.DefaultTaskRole != "user" {
-		setter, ok := provider.LLM.(TaskRoleSetter)
+		setter, ok := provider.(TaskRoleSetter)
 		if !ok {
 			return nil, fmt.Errorf("model %s cannot carry task messages under a %q role", def.Model, model.DefaultTaskRole)
 		}
@@ -315,7 +315,7 @@ func buildCompactor(ctx context.Context, compaction common.CompactionDefinition,
 			if err != nil {
 				return nil, err
 			}
-			llm = provider.LLM
+			llm = provider
 		}
 		transcriptLLM, ok := llm.(TranscriptLLM)
 		if !ok {

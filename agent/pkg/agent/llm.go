@@ -8,7 +8,6 @@ import (
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
-	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 // LLMOptions holds information for an LLM to control how new prompts are handled.
@@ -104,24 +103,15 @@ type LLMToolCall struct {
 	Args     any
 }
 
-// LLM represents a large language model with tool calling capabilities.
-//
-// The transcript handed in is already projected by the caller: an LLM encodes
-// what it is given into the provider's wire format and calls the provider,
-// and never sees the log. Projecting is a pure function of the history, and
-// it lives in pkg/history with the agent that runs it.
+// LLM is one model: the client that answers over a transcript, plus the
+// projection that shapes the log into that model's transcript. Projecting is
+// a pure function of the history — the generic history projection is the
+// default (HistoryProjector), and a provider overrides it where its wire
+// format wants a different shape. The calls below take an already-projected
+// transcript: an LLM encodes what it is given and calls the provider.
 type LLM interface {
-	// StreamResponse and Response return a *ContextOverflowError where the
-	// provider rejects the transcript as over budget. Where the signal was a
-	// final length stop, StreamResponse returns the partial reply non-nil
-	// alongside the error. The classification is the vendor's, made where the
-	// provider's own fields are read — a status with a context code, a 413, a
-	// message pattern where no code exists, an error object inside a 200
-	// stream, a final length stop — never the status alone, never an
-	// output-limit stop. A vendor with no reliable signal returns no
-	// ContextOverflowError at all.
-	StreamResponse(ctx context.Context, transcript *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error)
-	Response(ctx context.Context, transcript *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error)
+	Projector
+	caller
 }
 
 // llmStep projects the arc so far and calls the LLM with the transcript, then
@@ -135,7 +125,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 	// The projection happens here rather than inside the model client: it is
 	// a pure function of the log, and the LLM only encodes what it is handed.
 	// The arc being worked is the projection's target.
-	transcript, err := a.provider.Project.Project(state.history, state.arc.ID, state.modes, a.config.projectionOptions())
+	transcript, err := a.model.Project(state.history, state.arc.ID, state.modes, a.config.projectionOptions())
 	if err != nil {
 		return fmt.Errorf("project arc %s: %w", state.arc.ID, err)
 	}
@@ -161,7 +151,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 	state.logger.DebugContext(ctx, "calling model",
 		"message", messageID, "estimated_tokens", req.EstimatedTokens, "tools", len(tools))
 	sink, endMessage := state.tokenStream(messageID)
-	response, err := a.provider.LLM.StreamResponse(ctx, req.Transcript, &LLMOptions{
+	response, err := a.model.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
 		Tools:        toolList(tools),
 	}, sink)

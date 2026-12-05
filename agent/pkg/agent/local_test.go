@@ -13,20 +13,20 @@ import (
 // MemStore satisfies the Store a Local runs on.
 var _ Store = (*common.MemStore)(nil)
 
-func testProvider(llm LLM) ModelProvider {
-	return ModelProvider{LLM: llm, Project: HistoryProjector{}}
+func testProvider(llm caller) LLM {
+	return Projected{caller: llm}
 }
 
 func testDef() common.AgentDefinition {
 	return common.AgentDefinition{Name: "test", Model: "fake/model"}
 }
 
-func newTestLocal(t *testing.T, llm LLM) *Local {
+func newTestLocal(t *testing.T, llm caller) *Local {
 	t.Helper()
 	return newTestLocalOpts(t, llm, testDef(), nil)
 }
 
-func newTestLocalOpts(t *testing.T, llm LLM, def common.AgentDefinition, opts []LocalOption) *Local {
+func newTestLocalOpts(t *testing.T, llm caller, def common.AgentDefinition, opts []LocalOption) *Local {
 	t.Helper()
 	local, err := NewLocal(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, opts...)
 	if err != nil {
@@ -171,7 +171,7 @@ func TestNewLocalRefusesIncompleteParts(t *testing.T) {
 	if _, err := NewLocal(context.Background(), common.NewMemStore(), common.AgentDefinition{}, testProvider(llm), Sources{}); err == nil {
 		t.Error("unnamed definition accepted")
 	}
-	if _, err := NewLocal(context.Background(), common.NewMemStore(), def, ModelProvider{}, Sources{}); err == nil {
+	if _, err := NewLocal(context.Background(), common.NewMemStore(), def, nil, Sources{}); err == nil {
 		t.Error("provider without a model accepted")
 	}
 }
