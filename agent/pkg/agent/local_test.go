@@ -13,21 +13,29 @@ import (
 // MemStore satisfies the Store a Local runs on.
 var _ Store = (*common.MemStore)(nil)
 
-func newTestLocal(t *testing.T, llm LLM) *Local {
-	t.Helper()
-	return newTestLocalOpts(t, llm, nil, nil, nil)
+// testSources resolves the one model "fake/model" to the fake LLM given.
+func testSources(llm LLM) Sources {
+	return Sources{
+		Models: MapModelResolvers{"fake": func(context.Context, common.SecretStore, string) (ModelProvider, error) {
+			return ModelProvider{LLM: llm, Project: HistoryProjector{}}, nil
+		}},
+		Catalog: DefaultModelCatalog,
+		Secrets: common.EnvSecretStore{},
+	}
 }
 
-func newTestLocalOpts(t *testing.T, llm LLM, cfg *AgentConfig, resolver AgentResolver, opts []LocalOption) *Local {
+func testDef() common.AgentDefinition {
+	return common.AgentDefinition{Name: "test", Model: "fake/model"}
+}
+
+func newTestLocal(t *testing.T, llm LLM) *Local {
 	t.Helper()
-	ag, err := NewAgent(cfg, nil, ModelProvider{LLM: llm, Project: HistoryProjector{}})
-	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
-	}
-	if resolver == nil {
-		resolver = NewFixedResolver(ag)
-	}
-	local, err := NewLocal(common.NewMemStore(), resolver, "test-agent", opts...)
+	return newTestLocalOpts(t, llm, testDef(), nil)
+}
+
+func newTestLocalOpts(t *testing.T, llm LLM, def common.AgentDefinition, opts []LocalOption) *Local {
+	t.Helper()
+	local, err := NewLocal(context.Background(), common.NewMemStore(), def, testSources(llm), opts...)
 	if err != nil {
 		t.Fatalf("NewLocal: %v", err)
 	}
@@ -104,18 +112,13 @@ func TestLocalCancelRecordsTheArc(t *testing.T) {
 
 // Compaction is functional in a Local: a round that finds compaction due
 // writes COMPACTION_REQUESTED, the direct queue works the compaction inline,
-// and the COMPACTED lands in the session's log.
+// and the COMPACTED lands in the session's log. The definition names the
+// method; no separate resolver is involved.
 func TestLocalRunsCompactionInline(t *testing.T) {
 	llm := &streamingLLM{reply: &LLMResponse{ModelID: "fake", Content: "an answer"}}
-	limits := TranscriptLimits{KeepRecentTokens: 10, ArcThresholdTokens: -1}
-	cfg := &AgentConfig{Compaction: CompactionConfig{
-		Enabled:          true,
-		LowerBudget:      1, // any transcript is over budget
-		HigherBudget:     0, // never suspends
-		TranscriptLimits: limits,
-	}}
-	plan := &CompactionPlan{Compactor: PruneCompactor{}, Limits: limits}
-	local := newTestLocalOpts(t, llm, cfg, nil, []LocalOption{WithLocalCompactionResolver(NewFixedCompactionResolver(plan))})
+	def := testDef()
+	def.Compaction = common.CompactionDefinition{Method: "prune", LowerBudget: 1} // any transcript is over budget
+	local := newTestLocalOpts(t, llm, def, nil)
 
 	if _, err := local.Ask(context.Background(), "s1", "a long question", users.Actor{UserID: "alice"}); err != nil {
 		t.Fatalf("Ask: %v", err)
@@ -140,9 +143,9 @@ func TestLocalAnswerInterrupt(t *testing.T) {
 	actor := users.Actor{UserID: "alice"}
 
 	if _, err := store.Persist(context.Background(),
-		&events.Event{SessionID: sid, AgentID: "test-agent", Typ: events.UserMessageEventType, CorrelationID: &arcID, Actor: actor,
+		&events.Event{SessionID: sid, AgentID: LocalAgentID, Typ: events.UserMessageEventType, CorrelationID: &arcID, Actor: actor,
 			Payload: events.UserMessagePayload{Content: "hold on", Actor: actor}},
-		&events.Event{SessionID: sid, AgentID: "test-agent", Typ: events.InterruptEventType, CorrelationID: &arcID, Actor: actor,
+		&events.Event{SessionID: sid, AgentID: LocalAgentID, Typ: events.InterruptEventType, CorrelationID: &arcID, Actor: actor,
 			Payload: events.InterruptPayload{Reason: "may I restart the pod?"}},
 	); err != nil {
 		t.Fatalf("seed log: %v", err)
@@ -167,17 +170,12 @@ func TestLocalAnswerInterrupt(t *testing.T) {
 }
 
 func TestNewLocalRefusesIncompleteParts(t *testing.T) {
-	ag, err := NewAgent(nil, nil, ModelProvider{LLM: &streamingLLM{}, Project: HistoryProjector{}})
-	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
-	}
-	if _, err := NewLocal(nil, NewFixedResolver(ag), "a"); err == nil {
+	llm := &streamingLLM{}
+	def := testDef()
+	if _, err := NewLocal(context.Background(), nil, def, testSources(llm)); err == nil {
 		t.Error("nil store accepted")
 	}
-	if _, err := NewLocal(common.NewMemStore(), nil, "a"); err == nil {
-		t.Error("nil resolver accepted")
-	}
-	if _, err := NewLocal(common.NewMemStore(), NewFixedResolver(ag), ""); err == nil {
-		t.Error("empty agent ID accepted")
+	if _, err := NewLocal(context.Background(), common.NewMemStore(), common.AgentDefinition{}, testSources(llm)); err == nil {
+		t.Error("unnamed definition accepted")
 	}
 }

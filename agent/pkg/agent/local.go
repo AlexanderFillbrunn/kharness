@@ -21,15 +21,33 @@ type Store interface {
 	common.CancelSource
 }
 
-// Local is a ready-to-use agent in one process: an ArcWorker over a store the
-// caller plugs in, with a direct work queue that runs every item in the
-// caller's own goroutine. Nothing runs in the background, so there is no
-// Start or Stop to call and no goroutine of the Local's own; Ask runs one
-// round synchronously, and whatever arrives out of band — a task's report, a
-// due compaction — is worked where it was made.
+// LocalAgentID is the one agent ID a Local's work items and events name: a
+// Local is single-agent by design, so the ID is static.
+const LocalAgentID = "local"
+
+// Sources are the process-held parts a definition names: tool, skill and task
+// sources by name, plus the model resolver, the model catalog and the secret
+// store. Nil maps mean the definition names nothing from them.
+type Sources struct {
+	Tools   map[string]ToolProvider
+	Skills  map[string]SkillSource
+	Tasks   map[string]TaskSource
+	Models  ModelResolver
+	Catalog ModelCatalog
+	Secrets common.SecretStore
+}
+
+// Local is a ready-to-use single agent in one process: the agent built from
+// the definition given, an ArcWorker over a store the caller plugs in, and a
+// direct work queue that runs every item in the caller's own goroutine.
+// Nothing runs in the background, so there is no Start or Stop to call and no
+// goroutine of the Local's own; Ask runs one round synchronously, and
+// whatever arrives out of band — a task's report, a due compaction — is
+// worked where it was made.
 //
 // One Local serves as many sessions as it is asked; the session is a
-// parameter of Ask, History and Cancel, never held by the Local.
+// parameter of Ask, History, Cancel and AnswerInterrupt, never held by the
+// Local.
 type Local struct {
 	store     Store
 	persistor common.EventPersistor
@@ -38,11 +56,10 @@ type Local struct {
 	cancels   *common.MemCancels
 	agentID   string
 
-	logger     *slog.Logger
-	modes      history.Modes
-	tokens     common.TokenSink
-	tasks      common.TaskController
-	compaction CompactionResolver
+	logger *slog.Logger
+	modes  history.Modes
+	tokens common.TokenSink
+	tasks  common.TaskController
 }
 
 // LocalOption configures parts of a Local that not every one has.
@@ -71,29 +88,30 @@ func WithLocalTaskController(tasks common.TaskController) LocalOption {
 	return func(l *Local) { l.tasks = tasks }
 }
 
-// WithLocalCompactionResolver equips the Local with a compaction worker served
-// off the same queue. Without one, a due compaction request stands in the log
-// for nobody — runs still record it, nothing serves it.
-func WithLocalCompactionResolver(resolver CompactionResolver) LocalOption {
-	return func(l *Local) { l.compaction = resolver }
-}
-
-// NewLocal builds a ready-to-use agent over the store given. The resolver
-// answers which agent works an arc; agentID is the one work items and events
-// name. A nil store or resolver, or an empty agentID, is refused.
-func NewLocal(store Store, resolver AgentResolver, agentID string, opts ...LocalOption) (*Local, error) {
-	if store == nil || resolver == nil || agentID == "" {
-		return nil, errors.New("a local agent needs a store, a resolver and an agent ID")
+// NewLocal builds the agent the definition describes and wires it into a
+// ready-to-use local agent over the store given. The definition is the one
+// agent this Local runs — there is no resolver to choose between several,
+// and the ID everything is stamped with is LocalAgentID. Compaction is
+// served when the definition names a compaction method. A nil store or an
+// empty definition name is refused.
+func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, sources Sources, opts ...LocalOption) (*Local, error) {
+	if store == nil || def.Name == "" {
+		return nil, errors.New("a local agent needs a store and a named definition")
 	}
 	l := &Local{
 		store:   store,
 		queue:   common.NewDirectWorkQueue(),
 		cancels: common.NewMemCancels(),
-		agentID: agentID,
+		agentID: LocalAgentID,
 	}
 	for _, opt := range opts {
 		opt(l)
 	}
+	ag, err := buildAgent(ctx, def, sources.Tools, sources.Skills, sources.Tasks, sources.Models, sources.Catalog, sources.Secrets)
+	if err != nil {
+		return nil, fmt.Errorf("the definition does not build: %w", err)
+	}
+	resolver := NewFixedResolver(ag)
 	// The write path every producer shares: cancels guarded, IDs and
 	// timestamps minted. Session and agent are stamped by the worker per run.
 	l.persistor = common.MintIdentity(common.GuardCancellation(store, store))
@@ -121,12 +139,16 @@ func NewLocal(store Store, resolver AgentResolver, agentID string, opts ...Local
 	l.worker = worker
 
 	var compactor *CompactionWorker
-	if l.compaction != nil {
+	if def.Compaction.Method != "" {
+		plan, err := compactionPlan(ctx, def, sources.Models, sources.Catalog, sources.Secrets)
+		if err != nil {
+			return nil, fmt.Errorf("the definition's compaction does not resolve: %w", err)
+		}
 		modes := l.modes
 		if modes == (history.Modes{}) {
 			modes = history.DefaultModes()
 		}
-		compactor, err = NewCompactionWorker(l.persistor, store, l.compaction, common.NewMemSessionLease(), l.queue, modes)
+		compactor, err = NewCompactionWorker(l.persistor, store, NewFixedCompactionResolver(plan), common.NewMemSessionLease(), l.queue, modes)
 		if err != nil {
 			return nil, err
 		}
