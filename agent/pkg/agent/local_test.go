@@ -18,7 +18,7 @@ func newTestLocal(t *testing.T, llm LLM) *Local {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	local, err := NewLocal(context.Background(), common.NewMemStore(), NewFixedResolver(ag), "test-agent")
+	local, err := NewLocal(common.NewMemStore(), NewFixedResolver(ag), "test-agent")
 	if err != nil {
 		t.Fatalf("NewLocal: %v", err)
 	}
@@ -98,13 +98,13 @@ func TestNewLocalRefusesIncompleteParts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	if _, err := NewLocal(context.Background(), nil, NewFixedResolver(ag), "a"); err == nil {
+	if _, err := NewLocal(nil, NewFixedResolver(ag), "a"); err == nil {
 		t.Error("nil store accepted")
 	}
-	if _, err := NewLocal(context.Background(), common.NewMemStore(), nil, "a"); err == nil {
+	if _, err := NewLocal(common.NewMemStore(), nil, "a"); err == nil {
 		t.Error("nil resolver accepted")
 	}
-	if _, err := NewLocal(context.Background(), common.NewMemStore(), NewFixedResolver(ag), ""); err == nil {
+	if _, err := NewLocal(common.NewMemStore(), NewFixedResolver(ag), ""); err == nil {
 		t.Error("empty agent ID accepted")
 	}
 }

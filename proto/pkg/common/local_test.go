@@ -314,3 +314,44 @@ func TestNoopSessionLeaseAlwaysGrants(t *testing.T) {
 	r1()
 	r2()
 }
+
+func TestDirectWorkQueueWorksItemsInline(t *testing.T) {
+	q := NewDirectWorkQueue()
+	arcs := &recordingRunner{}
+	comps := compRunner{arcs}
+	q.SetRunners(arcs, comps)
+
+	// Enqueue works the item before it returns: no consumer, no goroutine.
+	if err := q.Enqueue(context.Background(), ArcRef{SessionID: "s", ArcID: "a1"}, "agent", 3); err != nil {
+		t.Fatal(err)
+	}
+	if len(arcs.arcRuns) != 1 || arcs.arcRuns[0].ArcID != "a1" {
+		t.Fatalf("arc runs = %v, want a1 worked inline", arcs.arcRuns)
+	}
+	if err := q.EnqueueCompaction(context.Background(), "s", "req-1", "agent"); err != nil {
+		t.Fatal(err)
+	}
+	if len(arcs.comps) != 1 || arcs.comps[0] != "s/req-1" {
+		t.Fatalf("compactions = %v, want req-1 worked inline", arcs.comps)
+	}
+
+	// Consume only registers the runners and waits out the context.
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- q.Consume(ctx, arcs, comps) }()
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Consume = %v, want nil", err)
+	}
+}
+
+func TestDirectWorkQueueWithoutRunners(t *testing.T) {
+	q := NewDirectWorkQueue()
+	if err := q.Enqueue(context.Background(), ArcRef{SessionID: "s", ArcID: "a"}, "agent", 0); err == nil {
+		t.Error("Enqueue with no arc runner accepted")
+	}
+	// A compaction with no runner is left standing, not an error.
+	if err := q.EnqueueCompaction(context.Background(), "s", "r", "agent"); err != nil {
+		t.Errorf("EnqueueCompaction with no compaction runner = %v, want nil (left standing)", err)
+	}
+}

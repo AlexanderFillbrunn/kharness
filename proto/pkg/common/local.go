@@ -2,6 +2,7 @@ package common
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -330,4 +331,71 @@ func (b *memBroker[T]) subscribe(ctx context.Context, sessionID string) (<-chan 
 		cancel()
 	}()
 	return ch, cancel
+}
+
+// DirectWorkQueue is a WorkQueue for a single worker in the caller's own
+// goroutine: Enqueue works the item inline, before it returns, so no consumer
+// goroutine ever exists and Consume only registers the runners and then waits
+// for the context to end. It is the queue a one-shot process wants — one that
+// calls the runner itself and lets an out-of-band enqueue (a task report, a
+// due compaction) run where it was made. An item whose arc lease is held is
+// not retried, the way MemWorkQueue retries it; the holder's run covers it.
+type DirectWorkQueue struct {
+	mu          sync.Mutex
+	arcs        ArcRunner
+	compactions CompactionRunner
+}
+
+// NewDirectWorkQueue returns a direct queue with no runners yet; SetRunners
+// (or a Consume call) installs them before the first item can be worked.
+func NewDirectWorkQueue() *DirectWorkQueue {
+	return &DirectWorkQueue{}
+}
+
+// SetRunners installs the workers items are run on.
+func (q *DirectWorkQueue) SetRunners(arcs ArcRunner, compactions CompactionRunner) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.arcs = arcs
+	q.compactions = compactions
+}
+
+// Enqueue works the arc item inline and returns what the run returned.
+func (q *DirectWorkQueue) Enqueue(ctx context.Context, ref ArcRef, agentID string, triggerSeq int) error {
+	q.mu.Lock()
+	arcs := q.arcs
+	q.mu.Unlock()
+	if arcs == nil {
+		return errors.New("the direct queue has no arc runner")
+	}
+	_, err := arcs.Work(ctx, ref, agentID, triggerSeq)
+	return err
+}
+
+// EnqueueCompaction works the compaction inline. With no compaction runner the
+// request is left standing in the log, as with any queue nobody serves.
+func (q *DirectWorkQueue) EnqueueCompaction(ctx context.Context, sessionID, requestID, agentID string) error {
+	q.mu.Lock()
+	compactions := q.compactions
+	q.mu.Unlock()
+	if compactions == nil {
+		return nil
+	}
+	_, err := compactions.Work(ctx, sessionID, requestID, agentID)
+	return err
+}
+
+// StartCompaction works the compaction inline, satisfying the agent's
+// CompactionStarter.
+func (q *DirectWorkQueue) StartCompaction(ctx context.Context, sessionID, requestID, agentID string) {
+	_ = q.EnqueueCompaction(ctx, sessionID, requestID, agentID)
+}
+
+// Consume installs the runners and then waits for the context to end: the
+// queue never spawns a goroutine, so a caller that runs everything inline does
+// not have to call this at all.
+func (q *DirectWorkQueue) Consume(ctx context.Context, arcs ArcRunner, compactions CompactionRunner) error {
+	q.SetRunners(arcs, compactions)
+	<-ctx.Done()
+	return nil
 }

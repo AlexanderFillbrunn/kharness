@@ -21,12 +21,12 @@ type Store interface {
 	common.CancelSource
 }
 
-// Local is a ready-to-use agent in one process: an ArcWorker served off an
-// in-memory work queue, over a store the caller plugs in. The queue starts
-// consuming when NewLocal returns and stops when the context passed there
-// ends, so there is no Start or Stop to call; Ask runs one round synchronously
-// and the queue serves whatever arrives out of band — a task's report, a
-// landed compaction — in the background.
+// Local is a ready-to-use agent in one process: an ArcWorker over a store the
+// caller plugs in, with a direct work queue that runs every item in the
+// caller's own goroutine. Nothing runs in the background, so there is no
+// Start or Stop to call and no goroutine of the Local's own; Ask runs one
+// round synchronously, and whatever arrives out of band — a task's report, a
+// due compaction — is worked where it was made.
 //
 // One Local serves as many sessions as it is asked; the session is a
 // parameter of Ask, History and Cancel, never held by the Local.
@@ -34,7 +34,7 @@ type Local struct {
 	store     Store
 	persistor common.EventPersistor
 	worker    *ArcWorker
-	queue     *common.MemWorkQueue
+	queue     *common.DirectWorkQueue
 	cancels   *common.MemCancels
 	agentID   string
 
@@ -78,17 +78,16 @@ func WithLocalCompactionResolver(resolver CompactionResolver) LocalOption {
 	return func(l *Local) { l.compaction = resolver }
 }
 
-// NewLocal builds a ready-to-use agent over the store given and starts serving
-// its in-memory queue until ctx ends. The resolver answers which agent works
-// an arc; agentID is the one work items and events name. A nil store or
-// resolver, or an empty agentID, is refused.
-func NewLocal(ctx context.Context, store Store, resolver AgentResolver, agentID string, opts ...LocalOption) (*Local, error) {
+// NewLocal builds a ready-to-use agent over the store given. The resolver
+// answers which agent works an arc; agentID is the one work items and events
+// name. A nil store or resolver, or an empty agentID, is refused.
+func NewLocal(store Store, resolver AgentResolver, agentID string, opts ...LocalOption) (*Local, error) {
 	if store == nil || resolver == nil || agentID == "" {
 		return nil, errors.New("a local agent needs a store, a resolver and an agent ID")
 	}
 	l := &Local{
 		store:   store,
-		queue:   common.NewMemWorkQueue(),
+		queue:   common.NewDirectWorkQueue(),
 		cancels: common.NewMemCancels(),
 		agentID: agentID,
 	}
@@ -133,9 +132,9 @@ func NewLocal(ctx context.Context, store Store, resolver AgentResolver, agentID 
 		}
 	}
 
-	// The queue is served for the life of the context: no Start to call, and
-	// the context ending is the only stop, which drains in-flight items.
-	go func() { _ = l.queue.Consume(ctx, worker, compactor) }()
+	// The queue is direct, so there is nothing to serve: items enqueued while
+	// a run is in flight are worked inline where they were made.
+	l.queue.SetRunners(worker, compactor)
 	return l, nil
 }
 
