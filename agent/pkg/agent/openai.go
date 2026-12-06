@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fmt"
 	"io"
 	"net/http"
@@ -145,11 +146,11 @@ type openAIUsage struct {
 	} `json:"prompt_tokens_details"`
 }
 
-func (u *openAIUsage) tokenUsage() *TokenUsage {
+func (u *openAIUsage) tokenUsage() *events.TokenUsage {
 	if u == nil {
 		return nil
 	}
-	return &TokenUsage{
+	return &events.TokenUsage{
 		Input:       u.PromptTokens,
 		CachedInput: u.PromptTokensDetails.CachedTokens,
 		Output:      u.CompletionTokens,

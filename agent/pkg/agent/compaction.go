@@ -270,7 +270,7 @@ type CompactionResult struct {
 	Summary string
 	Method  string
 	ModelID string
-	Usage   *TokenUsage
+	Usage   *events.TokenUsage
 }
 
 // Compactor turns a transcript prefix into a shorter transcript. Its input

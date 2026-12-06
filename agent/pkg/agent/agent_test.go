@@ -86,7 +86,7 @@ func TestRecordResponseNamesThePersistedMessage(t *testing.T) {
 		VendorID: &vendorID,
 		ModelID:  "gpt-5",
 		Content:  "checking",
-		Usage:    &TokenUsage{Input: 120, CachedInput: 64, Output: 18},
+		Usage:    &events.TokenUsage{Input: 120, CachedInput: 64, Output: 18},
 		ToolCalls: []LLMToolCall{{
 			VendorID: "call_abc",
 			ToolName: "list_pods",

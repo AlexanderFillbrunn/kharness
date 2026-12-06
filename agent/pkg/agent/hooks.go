@@ -665,7 +665,7 @@ type AssistantReply struct {
 	ModelID   string
 	Content   string
 	Reasoning []byte
-	Usage     *TokenUsage
+	Usage     *events.TokenUsage
 	ToolCalls []LLMToolCall
 }
 
@@ -674,7 +674,7 @@ type AssistantReply struct {
 type AssistantReplyChanges struct {
 	Content   *string
 	Reasoning *[]byte
-	Usage     *TokenUsage
+	Usage     *events.TokenUsage
 	ToolCalls *[]LLMToolCall
 	Abort     error
 }

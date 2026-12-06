@@ -138,7 +138,7 @@ func TestStreamResponseYieldsTokensAndReply(t *testing.T) {
 		t.Errorf("args = %#v, want namespace kube-system", call.Args)
 	}
 
-	want := TokenUsage{Input: 120, CachedInput: 64, Output: 18}
+	want := events.TokenUsage{Input: 120, CachedInput: 64, Output: 18}
 	if response.Usage == nil || *response.Usage != want {
 		t.Errorf("usage = %+v, want %+v", response.Usage, want)
 	}
@@ -213,7 +213,7 @@ func TestResponseEncodesPromptAndTools(t *testing.T) {
 	if response.Content != "two" || len(response.ToolCalls) != 0 {
 		t.Errorf("response = %+v, want the answer two and no calls", response)
 	}
-	if want := (TokenUsage{Input: 80, Output: 3}); response.Usage == nil || *response.Usage != want {
+	if want := (events.TokenUsage{Input: 80, Output: 3}); response.Usage == nil || *response.Usage != want {
 		t.Errorf("usage = %+v, want %+v", response.Usage, want)
 	}
 }

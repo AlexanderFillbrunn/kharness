@@ -82,7 +82,7 @@ type LLMResponse struct {
 
 	// Usage is what the reply cost. It is nil where the provider reported
 	// nothing, which is not the same as zero.
-	Usage *TokenUsage
+	Usage *events.TokenUsage
 
 	// StopReason is why the provider ended the reply, in the provider's own
 	// vocabulary. A final length stop is reported as a *ContextOverflowError
@@ -92,10 +92,6 @@ type LLMResponse struct {
 
 	ToolCalls []LLMToolCall
 }
-
-// TokenUsage is what one exchange cost, in tokens. It is the log's own type:
-// the agent records it verbatim, so there is one vocabulary for a cost.
-type TokenUsage = events.TokenUsage
 
 // LLMToolCall is one call a reply requested, under the provider's own ID.
 type LLMToolCall struct {
@@ -200,7 +196,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 
 // usageAttrs renders a reply's token cost as a log attribute, without the
 // content the tokens were spent on.
-func usageAttrs(usage *TokenUsage) slog.Attr {
+func usageAttrs(usage *events.TokenUsage) slog.Attr {
 	if usage == nil {
 		return slog.Any("usage", nil)
 	}

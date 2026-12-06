@@ -287,7 +287,7 @@ func TestLoopWritesOneRequestWhenDue(t *testing.T) {
 	persistor := &fakePersistor{next: 1}
 	notifier := &fakeCompactionNotifier{}
 	llm := &scriptedLLM{replies: []*LLMResponse{{
-		ModelID: "model-1", Content: "there are two", Usage: &TokenUsage{Input: 500},
+		ModelID: "model-1", Content: "there are two", Usage: &events.TokenUsage{Input: 500},
 	}}}
 	agent := compactionAgent(t, llm, nil)
 
@@ -328,7 +328,7 @@ func TestLoopDoesNotDuplicateAStandingRequest(t *testing.T) {
 	persistor := &fakePersistor{next: 2}
 	notifier := &fakeCompactionNotifier{}
 	llm := &scriptedLLM{replies: []*LLMResponse{{
-		ModelID: "model-1", Content: "two", Usage: &TokenUsage{Input: 500},
+		ModelID: "model-1", Content: "two", Usage: &events.TokenUsage{Input: 500},
 	}}}
 	agent := compactionAgent(t, llm, nil)
 	if err := agent.Run(context.Background(), RunOptions{
@@ -402,8 +402,8 @@ func TestRunSuspendsOntoItsOwnRequest(t *testing.T) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strings.Repeat("r", 600)}}}, nil
 	})
 	llm := &scriptedLLM{replies: []*LLMResponse{
-		{ModelID: "model-1", Content: strings.Repeat("c", 400), Usage: &TokenUsage{Input: 120}, ToolCalls: []LLMToolCall{{VendorID: "c1", ToolName: "noop", Args: map[string]any{}}}},
-		{ModelID: "model-1", Content: "done", Usage: &TokenUsage{Input: 130}},
+		{ModelID: "model-1", Content: strings.Repeat("c", 400), Usage: &events.TokenUsage{Input: 120}, ToolCalls: []LLMToolCall{{VendorID: "c1", ToolName: "noop", Args: map[string]any{}}}},
+		{ModelID: "model-1", Content: "done", Usage: &events.TokenUsage{Input: 130}},
 	}}
 	cfg := compactionConfig()
 	agent, err := NewAgent(cfg, registry, llm)
@@ -639,7 +639,7 @@ func TestInFlightRunKeepsItsTranscript(t *testing.T) {
 	// The model, called mid-run, lands a COMPACTED in the store the way another
 	// worker would. The run's own history must not see it.
 	llm := &scriptedLLM{}
-	llm.replies = []*LLMResponse{{ModelID: "model-1", Content: "two", Usage: &TokenUsage{Input: 10}}}
+	llm.replies = []*LLMResponse{{ModelID: "model-1", Content: "two", Usage: &events.TokenUsage{Input: 10}}}
 	agent := compactionAgent(t, llm, nil)
 
 	runErr := make(chan error, 1)
@@ -828,7 +828,7 @@ func TestArcWorkerStartsCompactionOutsideTheRun(t *testing.T) {
 	arcHistoryWith(t, store, userEvent(0, testArcID, "how many pods?"))
 
 	llm := &scriptedLLM{replies: []*LLMResponse{{
-		ModelID: "model-1", Content: "there are two", Usage: &TokenUsage{Input: 500},
+		ModelID: "model-1", Content: "there are two", Usage: &events.TokenUsage{Input: 500},
 	}}}
 	starter := &fakeCompactionStarter{}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{},
@@ -878,7 +878,7 @@ func (f *fakeTranscriptLLM) RespondToTranscript(_ context.Context, t history.Mod
 
 func TestLLMCompactorSummarisesThroughTheModel(t *testing.T) {
 	llm := &fakeTranscriptLLM{reply: &LLMResponse{
-		ModelID: "summariser", Content: "the summary", Usage: &TokenUsage{Input: 10, Output: 5},
+		ModelID: "summariser", Content: "the summary", Usage: &events.TokenUsage{Input: 10, Output: 5},
 	}}
 	transcript := history.ModelTranscript{Messages: []history.ModelMessage{
 		history.ModelTextMessage{MessageRole: history.ModelRoleUser, Content: "q"},
@@ -1060,7 +1060,7 @@ func TestArcWorkerWithoutStarterLeavesTheRequestStanding(t *testing.T) {
 	arcHistoryWith(t, store, userEvent(0, testArcID, "how many pods?"))
 
 	llm := &scriptedLLM{replies: []*LLMResponse{{
-		ModelID: "model-1", Content: "there are two", Usage: &TokenUsage{Input: 500},
+		ModelID: "model-1", Content: "there are two", Usage: &events.TokenUsage{Input: 500},
 	}}}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{},
 		WithModes(history.DefaultModes()))
