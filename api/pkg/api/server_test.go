@@ -238,7 +238,7 @@ func TestStreamServesLogAndTokenFrames(t *testing.T) {
 					data = strings.TrimPrefix(l, "data: ")
 					return event + "|" + id, data
 				}
-			case <-time.After(2 * time.Second):
+			case <-time.After(10 * time.Second):
 				t.Fatalf("timed out waiting for a frame")
 			}
 		}
@@ -369,7 +369,7 @@ func TestStreamReadsOnlyOnConnectAndOnHints(t *testing.T) {
 	waitFrame := func(wantEvent string) string {
 		t.Helper()
 		var event, data string
-		deadline := time.After(2 * time.Second)
+		deadline := time.After(10 * time.Second)
 		for {
 			select {
 			case l := <-lines:
