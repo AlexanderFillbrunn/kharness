@@ -60,28 +60,28 @@ func (c *AgentConfig) compactionEnabled() bool {
 	return c.Compaction.Enabled && c.Compaction.LowerBudget > 0
 }
 
-// CompactionLimits are the worker-side compaction knobs: what the cut and the
-// summarised region's projection are drawn under. They are the compaction
-// worker's settings, held in its CompactionPlan and resolved from the agent
-// definition — not the agent's, whose config carries only the run-side knobs
-// (the budgets and the projection limits the run's own transcript is built
-// with). The budgets are not here either: they are the run's to check.
-type CompactionLimits struct {
+// TranscriptLimits are the projection limits the run and the compaction
+// worker draw their transcripts of the log under. The compaction cut also
+// leaves the KeepRecentTokens tail above it, which is why the field lives
+// here rather than in history.ProjectionOptions. CompactionConfig embeds
+// them for the run and for the compaction worker alike.
+type TranscriptLimits struct {
 	// KeepRecentTokens is the tail of the log the cut must leave above it.
 	KeepRecentTokens int
 
 	// MaxToolResultChars caps what one tool result may contribute to a
-	// transcript, in characters. The log keeps the whole result.
+	// transcript, in characters. The log keeps the whole result. Negative
+	// disables the cap.
 	MaxToolResultChars int
 
 	// ArcThresholdTokens is the size an arc's log may reach before the bound
-	// rule draws the line at its live boundary rather than its opening.
+	// rule draws the line at its live boundary rather than its opening, and
+	// before a spanning arc renders as a skeleton. Negative disables both.
 	ArcThresholdTokens int
 }
 
-// projectionOptions carries the limits to the worker's projection of the
-// region it summarises.
-func (l CompactionLimits) projectionOptions() history.ProjectionOptions {
+// projectionOptions carries the limits to a projection of the log.
+func (l TranscriptLimits) projectionOptions() history.ProjectionOptions {
 	return history.ProjectionOptions{
 		MaxToolResultChars: l.MaxToolResultChars,
 		ArcThresholdTokens: l.ArcThresholdTokens,
@@ -91,10 +91,7 @@ func (l CompactionLimits) projectionOptions() history.ProjectionOptions {
 // projectionOptions carries the config's projection limits to the run's
 // projection of the arc it is working.
 func (c *AgentConfig) projectionOptions() history.ProjectionOptions {
-	return history.ProjectionOptions{
-		MaxToolResultChars: c.Compaction.MaxToolResultChars,
-		ArcThresholdTokens: c.Compaction.ArcThresholdTokens,
-	}
+	return c.Compaction.TranscriptLimits.projectionOptions()
 }
 
 // checkCompaction runs the two budget checks after every round. The lower
@@ -223,7 +220,7 @@ func hasResolvedSuspension(h *history.History, arc *history.Arc) bool {
 // result, because a turn boundary is where the projection keeps them
 // contiguous. The fold carries every record with its seq, so the history
 // alone is the source — the raw log is not needed.
-func computeWatermark(h *history.History, limits CompactionLimits) int {
+func computeWatermark(h *history.History, limits TranscriptLimits) int {
 	through := h.TailCap(limits.KeepRecentTokens)
 	minBound := -1
 	for _, arc := range h.Arcs {
@@ -247,7 +244,7 @@ func computeWatermark(h *history.History, limits CompactionLimits) int {
 
 // arcBound is where the line is drawn for one open arc: its opening where the
 // arc's own log fits the arc threshold, its live boundary where it does not.
-func arcBound(arc *history.Arc, h *history.History, limits CompactionLimits) int {
+func arcBound(arc *history.Arc, h *history.History, limits TranscriptLimits) int {
 	if limits.ArcThresholdTokens > 0 && h.EstimateArc(arc) > limits.ArcThresholdTokens {
 		return liveBoundary(arc)
 	}
@@ -273,7 +270,7 @@ type CompactionResult struct {
 	Summary string
 	Method  string
 	ModelID string
-	Usage   *TokenUsage
+	Usage   *events.TokenUsage
 }
 
 // Compactor turns a transcript prefix into a shorter transcript. Its input
@@ -289,7 +286,7 @@ type Compactor interface {
 // worker never depends on the parts a run needs.
 type CompactionPlan struct {
 	Compactor Compactor
-	Limits    CompactionLimits
+	Limits    TranscriptLimits
 }
 
 // CompactionResolver answers what a compaction of one agent needs. It is
@@ -527,7 +524,7 @@ func (w *CompactionWorker) Work(ctx context.Context, sessionID, requestID, agent
 			Summary:    result.Summary,
 			Method:     result.Method,
 			ModelID:    result.ModelID,
-			Usage:      wireUsage(result.Usage),
+			Usage:      result.Usage,
 		},
 	})
 	if err != nil {
@@ -587,13 +584,4 @@ func (w *CompactionWorker) fold(ctx context.Context, sessionID string) (*history
 		return nil, nil, err
 	}
 	return h, snap.Info(), nil
-}
-
-// wireUsage carries a compactor's reported cost into the record, dropping a
-// nil, since a zero in the log is a measured zero.
-func wireUsage(usage *TokenUsage) *events.TokenUsage {
-	if usage == nil {
-		return nil
-	}
-	return &events.TokenUsage{Input: usage.Input, CachedInput: usage.CachedInput, Output: usage.Output}
 }

@@ -51,18 +51,9 @@ type CompactionConfig struct {
 	// enrich: Model.ContextWindow - ContextWindowReserve.
 	HigherBudget int
 
-	// KeepRecentTokens is the tail the compaction cut always leaves above it.
-	KeepRecentTokens int
-
-	// MaxToolResultChars caps what one tool result may contribute to a
-	// transcript, in characters. The log keeps the whole result. Negative
-	// disables the cap.
-	MaxToolResultChars int
-
-	// ArcThresholdTokens is the size an arc's log may reach before the bound
-	// rule draws the line at its live boundary rather than its opening, and
-	// before a spanning arc renders as a skeleton. Negative disables both.
-	ArcThresholdTokens int
+	// TranscriptLimits are the limits the run's and the compaction worker's
+	// projections of the log are drawn under; shared with the compaction worker.
+	TranscriptLimits
 }
 
 // DefaultMaxParallelToolCalls is how many read-only calls run at once when
@@ -131,15 +122,12 @@ func WithSkills(skills SkillSet) AgentOption {
 }
 
 // NewAgent builds an agent from the parts it runs on. A nil config or tool
-// provider means no system prompt and an empty registry. The model provider
-// is required: it carries both the client the agent asks and the projector
-// that shapes transcripts into that client's wire format.
-func NewAgent(config *AgentConfig, tools ToolProvider, provider ModelProvider, options ...AgentOption) (*Agent, error) {
-	if provider.LLM == nil {
+// provider means no system prompt and an empty registry. The model is
+// required: the client the agent asks, which carries the projection that
+// shapes transcripts into its wire format.
+func NewAgent(config *AgentConfig, tools ToolProvider, model LLM, options ...AgentOption) (*Agent, error) {
+	if model == nil {
 		return nil, errors.New("an agent needs a model")
-	}
-	if provider.Project == nil {
-		return nil, errors.New("an agent needs a projector")
 	}
 	if config == nil {
 		config = &AgentConfig{}
@@ -148,7 +136,7 @@ func NewAgent(config *AgentConfig, tools ToolProvider, provider ModelProvider, o
 		tools = NewToolRegistry()
 	}
 
-	agent := &Agent{config: config, tools: tools, provider: provider, systemPrompt: config.SystemPrompt}
+	agent := &Agent{config: config, tools: tools, model: model, systemPrompt: config.SystemPrompt}
 	for _, option := range options {
 		if err := option(agent); err != nil {
 			return nil, err

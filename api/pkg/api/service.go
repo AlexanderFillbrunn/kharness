@@ -182,7 +182,7 @@ func provideTaskInput(ctx context.Context, p common.EventPersistor, q common.Wor
 	if task == nil {
 		return 0, ErrTaskNotFound
 	}
-	if task.Status != history.AsyncTaskWaiting {
+	if task.Status != events.TaskStatusWaiting {
 		return 0, ErrTaskNotWaiting
 	}
 	var pending *history.AsyncTaskEvent

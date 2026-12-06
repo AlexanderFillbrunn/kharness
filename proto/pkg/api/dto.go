@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
@@ -62,13 +63,13 @@ type SendMessageResponse struct {
 
 // MessageDTO is one message of a session, user- or task-opened.
 type MessageDTO struct {
-	ID           string      `json:"id"`
-	ArcID        string      `json:"arc_id"`
-	Seq          int         `json:"seq"`
-	Role         string      `json:"role"` // user | assistant
-	Content      string      `json:"content"`
-	Actor        users.Actor `json:"actor"`
-	OpenedByTask string      `json:"opened_by_task,omitempty"`
+	ID           string              `json:"id"`
+	ArcID        string              `json:"arc_id"`
+	Seq          int                 `json:"seq"`
+	Role         history.MessageRole `json:"role"` // USER | ASSISTANT
+	Content      string              `json:"content"`
+	Actor        users.Actor         `json:"actor"`
+	OpenedByTask string              `json:"opened_by_task,omitempty"`
 }
 
 // CancelRequest withdraws an arc: Arc names it, empty means the session's
@@ -92,12 +93,12 @@ type ProvideTaskInputRequest struct {
 
 // TaskDTO is one async task of a session as the API returns it.
 type TaskDTO struct {
-	ID          string      `json:"id"`
-	Name        string      `json:"name"`
-	Status      string      `json:"status"`
-	ExternalRef string      `json:"external_ref,omitempty"`
-	Settled     bool        `json:"settled"`
-	Actor       users.Actor `json:"actor"`
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Status      events.TaskStatus `json:"status"`
+	ExternalRef string            `json:"external_ref,omitempty"`
+	Settled     bool              `json:"settled"`
+	Actor       users.Actor       `json:"actor"`
 }
 
 // InterruptDTO is one pending interrupt of a session.

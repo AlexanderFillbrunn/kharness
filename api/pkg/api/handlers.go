@@ -437,12 +437,13 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []apiproto.MessageDTO{}
 	for _, ev := range evs {
-		var role, content string
+		var role history.MessageRole
+		var content string
 		switch pl := ev.Payload.(type) {
 		case events.UserMessagePayload:
-			role, content = "user", pl.Content
+			role, content = history.MessageRoleUser, pl.Content
 		case events.AssistantMessagePayload:
-			role, content = "assistant", pl.Content
+			role, content = history.MessageRoleAssistant, pl.Content
 		default:
 			continue
 		}
@@ -616,8 +617,8 @@ func (s *Server) answerInterrupt(w http.ResponseWriter, r *http.Request) {
 
 func taskDTO(t *history.AsyncTask) apiproto.TaskDTO {
 	dto := apiproto.TaskDTO{
-		ID: t.ID, Name: t.TaskName, Status: string(t.Status),
-		ExternalRef: t.ExternalRef, Settled: t.Status == history.AsyncTaskSuccess || t.Status == history.AsyncTaskFailed || t.Status == history.AsyncTaskCancelled,
+		ID: t.ID, Name: t.TaskName, Status: t.Status,
+		ExternalRef: t.ExternalRef, Settled: t.Status == events.TaskStatusSuccess || t.Status == events.TaskStatusFailed || t.Status == events.TaskStatusCancelled,
 	}
 	if t.Actor != nil {
 		dto.Actor = *t.Actor

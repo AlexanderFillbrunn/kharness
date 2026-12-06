@@ -2,7 +2,6 @@ package common
 
 import (
 	"context"
-	"sync"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )
@@ -53,7 +52,7 @@ func HintSink(b EventHintBroker) EventSink {
 	if b == nil {
 		return nil
 	}
-	return eventSinkFunc(func(ctx context.Context, evs ...*events.Event) {
+	return SinkFromFunc(func(ctx context.Context, evs ...*events.Event) {
 		last := map[string]int{}
 		for _, ev := range evs {
 			if ev.Seq > last[ev.SessionID] {
@@ -66,11 +65,6 @@ func HintSink(b EventHintBroker) EventSink {
 	})
 }
 
-// eventSinkFunc adapts a function to EventSink.
-type eventSinkFunc func(ctx context.Context, evs ...*events.Event)
-
-func (f eventSinkFunc) Consume(ctx context.Context, evs ...*events.Event) { f(ctx, evs...) }
-
 // BrokerTokenSink adapts a TokenBroker to TokenSink, so a worker streams
 // through the broker with the existing option:
 //
@@ -82,69 +76,33 @@ func BrokerTokenSink(b TokenBroker) TokenSink {
 	if b == nil {
 		return nil
 	}
-	return tokenSinkFunc(func(ctx context.Context, tok StreamToken) {
-		_ = b.Publish(ctx, tok)
+	return SinkFromFunc(func(ctx context.Context, toks ...StreamToken) {
+		for _, tok := range toks {
+			_ = b.Publish(ctx, tok)
+		}
 	})
 }
 
-type tokenSinkFunc func(ctx context.Context, tok StreamToken)
-
-func (f tokenSinkFunc) Token(ctx context.Context, tok StreamToken) { f(ctx, tok) }
-
-var _ TokenSink = tokenSinkFunc(nil)
-var _ EventSink = eventSinkFunc(nil)
-
 // MemEventHints is an in-memory EventHintBroker: for tests and
-// single-process tools, never for a service.
+// single-process tools, never for a service. It is the shared memBroker
+// fan-out.
 type MemEventHints struct {
-	mu   sync.Mutex
-	subs map[string]map[chan EventHint]struct{}
+	broker memBroker[EventHint]
 }
 
 // NewMemEventHints returns an empty in-memory hint broker.
 func NewMemEventHints() *MemEventHints {
-	return &MemEventHints{subs: map[string]map[chan EventHint]struct{}{}}
+	return &MemEventHints{broker: newMemBroker[EventHint]()}
 }
 
 // Publish fans one hint out to the session's subscribers.
 func (b *MemEventHints) Publish(_ context.Context, hint EventHint) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for ch := range b.subs[hint.SessionID] {
-		select {
-		case ch <- hint:
-		default: // a slow listener misses a hint; it reads the log by seq instead
-		}
-	}
+	b.broker.publish(hint.SessionID, hint)
 	return nil
 }
 
 // Subscribe registers a channel for the session's hints.
 func (b *MemEventHints) Subscribe(ctx context.Context, sessionID string) (<-chan EventHint, func(), error) {
-	ch := make(chan EventHint, 64)
-	b.mu.Lock()
-	if b.subs[sessionID] == nil {
-		b.subs[sessionID] = map[chan EventHint]struct{}{}
-	}
-	b.subs[sessionID][ch] = struct{}{}
-	b.mu.Unlock()
-	var once sync.Once
-	cancel := func() {
-		once.Do(func() {
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			if set := b.subs[sessionID]; set != nil {
-				delete(set, ch)
-				close(ch)
-				if len(set) == 0 {
-					delete(b.subs, sessionID)
-				}
-			}
-		})
-	}
-	go func() {
-		<-ctx.Done()
-		cancel()
-	}()
+	ch, cancel := b.broker.subscribe(ctx, sessionID)
 	return ch, cancel, nil
 }

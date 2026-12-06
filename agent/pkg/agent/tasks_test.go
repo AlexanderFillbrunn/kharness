@@ -136,7 +136,7 @@ func TestATaskCannotTakeTheNameOfTheToolsThatAddressTasks(t *testing.T) {
 // A source with no controller could start tasks nobody could stop or answer,
 // so the agent refuses it.
 func TestTasksNeedASource(t *testing.T) {
-	if _, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}}, WithTasks(nil)); err == nil {
+	if _, err := NewAgent(nil, nil, &scriptedLLM{}, WithTasks(nil)); err == nil {
 		t.Fatal("an agent was built with no task source")
 	}
 }
@@ -147,7 +147,7 @@ func TestANameCannotBeBothAToolAndATask(t *testing.T) {
 	tools := registryWith(t, "auditor", nil)
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
-	_, err := NewAgent(nil, tools, ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}}, WithTasks(tasks))
+	_, err := NewAgent(nil, tools, &scriptedLLM{}, WithTasks(tasks))
 	if err == nil {
 		t.Fatal("an agent was built with one name registered as both")
 	}
@@ -159,7 +159,7 @@ func TestTheModelIsOfferedToolsAndTasksTogether(t *testing.T) {
 	tools := registryWith(t, "list_pods", nil)
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
-	agent, err := NewAgent(nil, tools, ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}}, WithTasks(tasks))
+	agent, err := NewAgent(nil, tools, &scriptedLLM{}, WithTasks(tasks))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -184,7 +184,7 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 		toolCallReply("call_1", "auditor", map[string]any{"scope": "cluster"}),
 		finalReply("cannot"),
 	}}
-	agent, err := NewAgent(nil, NewToolRegistry(), ModelProvider{LLM: llm, Project: HistoryProjector{}}, WithTasks(tasks))
+	agent, err := NewAgent(nil, NewToolRegistry(), llm, WithTasks(tasks))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -216,7 +216,7 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 
 func TestAnAgentWithoutTasksIsUnchanged(t *testing.T) {
 	tools := registryWith(t, "list_pods", nil)
-	agent, err := NewAgent(nil, tools, ModelProvider{LLM: &scriptedLLM{}, Project: HistoryProjector{}})
+	agent, err := NewAgent(nil, tools, &scriptedLLM{})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -297,10 +297,7 @@ func runCallInArc(t *testing.T, h *history.History, arcID string, tasks TaskSour
 func runCallInArcWithHooks(t *testing.T, h *history.History, arcID string, tasks TaskSource, call LLMToolCall, hooks Hooks) *fakePersistor {
 	t.Helper()
 	persistor := &fakePersistor{next: 10}
-	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{
-		{ModelID: "gpt-5", ToolCalls: []LLMToolCall{call}},
-		{ModelID: "gpt-5", Content: "done"},
-	}}, Project: HistoryProjector{}}, WithTasks(tasks), WithHooks(hooks))
+	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{call}}, {ModelID: "gpt-5", Content: "done"}}}, WithTasks(tasks), WithHooks(hooks))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -529,7 +526,7 @@ func TestAStartedTaskDoesNotHoldTheArcOpen(t *testing.T) {
 		t.Errorf("wrote %s, want the close (KX) recorded", got)
 	}
 	tasks2 := h.TasksInOrder()
-	if len(tasks2) != 1 || tasks2[0].Status != history.AsyncTaskPending {
+	if len(tasks2) != 1 || tasks2[0].Status != events.TaskStatusPending {
 		t.Errorf("tasks = %+v, want the one started task still pending", tasks2)
 	}
 }
@@ -549,7 +546,7 @@ func TestATaskThatCouldNotBeStartedIsSettledAsUnknown(t *testing.T) {
 		t.Errorf("persisted %d ASYNC_TASK_RESULT events, want none: a failed launch is settled by its launch-result event", len(results))
 	}
 	task := h.TasksInOrder()[0]
-	if task.Status != history.AsyncTaskFailed {
+	if task.Status != events.TaskStatusFailed {
 		t.Errorf("task is %s, want it settled as failed by the launch-result event", task.Status)
 	}
 	if text := projectedTaskResult(t, h, testArcID, task.ID).Content; !strings.Contains(text, "not known") {
@@ -594,7 +591,7 @@ func TestCancellingATaskWritesACancelAgainstTheTask(t *testing.T) {
 		t.Errorf("cancel actor = %v, want the arc's actor", cancel.Actor)
 	}
 	task := h.Tasks["task-1"]
-	if task == nil || task.Status != history.AsyncTaskCancelled {
+	if task == nil || task.Status != events.TaskStatusCancelled {
 		t.Fatalf("task = %+v, want it settled cancelled", task)
 	}
 	if task.CancelledBy == nil || task.CancelledBy.UserID != "alice" {
@@ -638,7 +635,7 @@ func TestInputIsGivenToTheTaskBeforeItIsRecorded(t *testing.T) {
 	if recorded.Actor.UserID != "alice" {
 		t.Errorf("record actor = %v, want the task's actor alice", recorded.Actor)
 	}
-	if status := h.Tasks["task-1"].Status; status != history.AsyncTaskPending {
+	if status := h.Tasks["task-1"].Status; status != events.TaskStatusPending {
 		t.Errorf("task is %s, want it running again", status)
 	}
 }
@@ -658,7 +655,7 @@ func TestInputThatNeverReachedTheTaskIsNotRecorded(t *testing.T) {
 	if got := typesOf(persistor.persisted); strings.Contains(got, "ASYNC_TASK_INPUT_PROVIDED") {
 		t.Fatalf("wrote %s, want no record of input the task never got", got)
 	}
-	if status := h.Tasks["task-1"].Status; status != history.AsyncTaskWaiting {
+	if status := h.Tasks["task-1"].Status; status != events.TaskStatusWaiting {
 		t.Errorf("task is %s, want it still waiting", status)
 	}
 	if text := resultText(t, lastCallIn(t, h, "arc-2")); !strings.Contains(text, "did not take the input") {
@@ -804,7 +801,7 @@ func TestAHandedOffLaunchIsNotRetried(t *testing.T) {
 		}
 	}
 
-	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{finalReply("noted")}}, Project: HistoryProjector{}}, WithTasks(tasks))
+	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{finalReply("noted")}}, WithTasks(tasks))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -823,7 +820,7 @@ func TestAHandedOffLaunchIsNotRetried(t *testing.T) {
 	if meta.Launched || meta.CausationID != "task-1" || !strings.Contains(meta.Error, "not known") {
 		t.Errorf("launch result = %+v, want Launched=false saying the outcome is not known", meta)
 	}
-	if task := h.Tasks["task-1"]; task == nil || task.Status != history.AsyncTaskFailed {
+	if task := h.Tasks["task-1"]; task == nil || task.Status != events.TaskStatusFailed {
 		t.Errorf("task = %+v, want it settled failed by the launch-result event", task)
 	}
 }
@@ -852,7 +849,7 @@ func TestBlockedTaskInputNeverReachesTheTask(t *testing.T) {
 	if len(controller.inputs) != 0 {
 		t.Fatalf("inputs = %#v, want none: the task never got the answer", controller.inputs)
 	}
-	if status := h.Tasks["task-1"].Status; status != history.AsyncTaskWaiting {
+	if status := h.Tasks["task-1"].Status; status != events.TaskStatusWaiting {
 		t.Errorf("task is %s, want it still waiting", status)
 	}
 	if text := resultText(t, lastCallIn(t, h, "arc-2")); !strings.Contains(text, "policy: no answering tasks") {
@@ -882,7 +879,7 @@ func TestBlockedTaskCancelNeverReachesTheController(t *testing.T) {
 	if len(controller.cancelled) != 0 {
 		t.Fatalf("cancelled = %#v, want none", controller.cancelled)
 	}
-	if status := h.Tasks["task-1"].Status; status != history.AsyncTaskPending {
+	if status := h.Tasks["task-1"].Status; status != events.TaskStatusPending {
 		t.Errorf("task is %s, want it still running", status)
 	}
 }

@@ -84,11 +84,12 @@ func projectLast(t *testing.T, h *history.History) *history.ModelTranscript {
 	return transcript
 }
 
-func collectTokens() (*[]string, common.Sink[RawToken]) {
+func collectTokens() (*[]string, common.Sink[Token]) {
 	var tokens []string
-	return &tokens, common.SinkFromFunc(func(tok RawToken) error {
-		tokens = append(tokens, tok.Content)
-		return nil
+	return &tokens, common.SinkFromFunc(func(_ context.Context, toks ...Token) {
+		for _, tok := range toks {
+			tokens = append(tokens, tok.Content)
+		}
 	})
 }
 
@@ -137,7 +138,7 @@ func TestStreamResponseYieldsTokensAndReply(t *testing.T) {
 		t.Errorf("args = %#v, want namespace kube-system", call.Args)
 	}
 
-	want := TokenUsage{Input: 120, CachedInput: 64, Output: 18}
+	want := events.TokenUsage{Input: 120, CachedInput: 64, Output: 18}
 	if response.Usage == nil || *response.Usage != want {
 		t.Errorf("usage = %+v, want %+v", response.Usage, want)
 	}
@@ -170,9 +171,6 @@ func TestUnreportedUsageStaysNil(t *testing.T) {
 	}
 	if response.Usage != nil {
 		t.Errorf("usage = %+v, want nil", response.Usage)
-	}
-	if recordedUsage(response.Usage) != nil {
-		t.Error("an unreported cost reached the payload")
 	}
 }
 
@@ -215,7 +213,7 @@ func TestResponseEncodesPromptAndTools(t *testing.T) {
 	if response.Content != "two" || len(response.ToolCalls) != 0 {
 		t.Errorf("response = %+v, want the answer two and no calls", response)
 	}
-	if want := (TokenUsage{Input: 80, Output: 3}); response.Usage == nil || *response.Usage != want {
+	if want := (events.TokenUsage{Input: 80, Output: 3}); response.Usage == nil || *response.Usage != want {
 		t.Errorf("usage = %+v, want %+v", response.Usage, want)
 	}
 }

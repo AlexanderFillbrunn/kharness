@@ -192,9 +192,7 @@ func TestPublishEventsSaysNothingAboutAFailedWrite(t *testing.T) {
 func TestARunPublishesEverythingItWrites(t *testing.T) {
 	sink := &recordingSink{}
 	store := &fakePersistor{next: 1}
-	agent, err := NewAgent(nil, nil, ModelProvider{LLM: &scriptedLLM{replies: []*LLMResponse{
-		{ModelID: "gpt-5", Content: "two are pending"},
-	}}, Project: HistoryProjector{}})
+	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "two are pending"}}})
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

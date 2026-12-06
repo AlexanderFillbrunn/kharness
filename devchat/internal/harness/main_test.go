@@ -76,7 +76,7 @@ func TestTurnWritesAWholeArc(t *testing.T) {
 	var tokens strings.Builder
 	chat, err := agent.NewAgent(
 		&agent.AgentConfig{SystemPrompt: "be terse"},
-		registry, agent.ModelProvider{LLM: agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(model.URL)), Project: agent.HistoryProjector{}},
+		registry, agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(model.URL)),
 	)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
@@ -199,7 +199,7 @@ func TestSecondTurnReplaysTheFirst(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	chat, err := agent.NewAgent(nil, registry, agent.ModelProvider{LLM: agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(recorder.URL)), Project: agent.HistoryProjector{}})
+	chat, err := agent.NewAgent(nil, registry, agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(recorder.URL)))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -247,8 +247,10 @@ func (c captureEvents) Consume(_ context.Context, evs ...*events.Event) {
 // captureTokens collects a reply as it streams.
 type captureTokens struct{ text *strings.Builder }
 
-func (c captureTokens) Token(_ context.Context, tok common.StreamToken) {
-	c.text.WriteString(tok.Content)
+func (c captureTokens) Consume(_ context.Context, toks ...common.StreamToken) {
+	for _, tok := range toks {
+		c.text.WriteString(tok.Content)
+	}
 }
 
 func typesOf(stored []*events.Event) string {

@@ -235,7 +235,7 @@ func TestSeveralArcWideInterruptsGateTogether(t *testing.T) {
 // causation_id has to read back, and an arc-wide interrupt reads as empty.
 func TestInterruptJSONCausation(t *testing.T) {
 	var renamed Interrupt
-	if err := json.Unmarshal([]byte(`{"id":"int-1","seq":3,"correlation_id":"arc-1","causation_id":"call-2","reason":"approve","status":"pending"}`), &renamed); err != nil {
+	if err := json.Unmarshal([]byte(`{"id":"int-1","seq":3,"correlation_id":"arc-1","causation_id":"call-2","reason":"approve","status":"PENDING"}`), &renamed); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	if renamed.CausationID != "call-2" {
@@ -243,7 +243,7 @@ func TestInterruptJSONCausation(t *testing.T) {
 	}
 
 	var arcWide Interrupt
-	if err := json.Unmarshal([]byte(`{"id":"int-1","seq":3,"correlation_id":"arc-1","reason":"which cluster?","status":"pending"}`), &arcWide); err != nil {
+	if err := json.Unmarshal([]byte(`{"id":"int-1","seq":3,"correlation_id":"arc-1","reason":"which cluster?","status":"PENDING"}`), &arcWide); err != nil {
 		t.Fatalf("unmarshal arc-wide: %v", err)
 	}
 	if arcWide.CausationID != "" {

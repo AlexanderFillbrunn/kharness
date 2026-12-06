@@ -11,12 +11,6 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-// RawToken is a token emitted from the LLM during streaming.
-type RawToken struct {
-	Content string
-	Seq     int
-}
-
 // LLMOptions holds information for an LLM to control how new prompts are handled.
 type LLMOptions struct {
 	SystemPrompt string
@@ -88,7 +82,7 @@ type LLMResponse struct {
 
 	// Usage is what the reply cost. It is nil where the provider reported
 	// nothing, which is not the same as zero.
-	Usage *TokenUsage
+	Usage *events.TokenUsage
 
 	// StopReason is why the provider ended the reply, in the provider's own
 	// vocabulary. A final length stop is reported as a *ContextOverflowError
@@ -99,18 +93,6 @@ type LLMResponse struct {
 	ToolCalls []LLMToolCall
 }
 
-// TokenUsage is what one exchange cost, in tokens.
-type TokenUsage struct {
-	// Input counts every prompt token, CachedInput included.
-	Input int
-
-	// CachedInput is the part of the prompt served from the provider's cache.
-	CachedInput int
-
-	// Output counts the tokens the model generated, reasoning included.
-	Output int
-}
-
 // LLMToolCall is one call a reply requested, under the provider's own ID.
 type LLMToolCall struct {
 	VendorID string
@@ -118,13 +100,15 @@ type LLMToolCall struct {
 	Args     any
 }
 
-// LLM represents a large language model with tool calling capabilities.
-//
-// The transcript handed in is already projected by the caller: an LLM encodes
-// what it is given into the provider's wire format and calls the provider,
-// and never sees the log. Projecting is a pure function of the history, and
-// it lives in pkg/history with the agent that runs it.
+// LLM is one model: the client that answers over a transcript, plus the
+// projection that shapes the log into that model's transcript. Projecting is
+// a pure function of the history — the generic history projection is the
+// default (HistoryProjector), and a provider overrides it where its wire
+// format wants a different shape. The calls below take an already-projected
+// transcript: an LLM encodes what it is given and calls the provider.
 type LLM interface {
+	Projector
+
 	// StreamResponse and Response return a *ContextOverflowError where the
 	// provider rejects the transcript as over budget. Where the signal was a
 	// final length stop, StreamResponse returns the partial reply non-nil
@@ -134,7 +118,7 @@ type LLM interface {
 	// stream, a final length stop — never the status alone, never an
 	// output-limit stop. A vendor with no reliable signal returns no
 	// ContextOverflowError at all.
-	StreamResponse(ctx context.Context, transcript *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[RawToken]) (*LLMResponse, error)
+	StreamResponse(ctx context.Context, transcript *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error)
 	Response(ctx context.Context, transcript *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error)
 }
 
@@ -149,7 +133,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 	// The projection happens here rather than inside the model client: it is
 	// a pure function of the log, and the LLM only encodes what it is handed.
 	// The arc being worked is the projection's target.
-	transcript, err := a.provider.Project.Project(state.history, state.arc.ID, state.modes, a.config.projectionOptions())
+	transcript, err := a.model.Project(state.history, state.arc.ID, state.modes, a.config.projectionOptions())
 	if err != nil {
 		return fmt.Errorf("project arc %s: %w", state.arc.ID, err)
 	}
@@ -175,7 +159,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 	state.logger.DebugContext(ctx, "calling model",
 		"message", messageID, "estimated_tokens", req.EstimatedTokens, "tools", len(tools))
 	sink, endMessage := state.tokenStream(messageID)
-	response, err := a.provider.LLM.StreamResponse(ctx, req.Transcript, &LLMOptions{
+	response, err := a.model.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
 		Tools:        toolList(tools),
 	}, sink)
@@ -212,7 +196,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 
 // usageAttrs renders a reply's token cost as a log attribute, without the
 // content the tokens were spent on.
-func usageAttrs(usage *TokenUsage) slog.Attr {
+func usageAttrs(usage *events.TokenUsage) slog.Attr {
 	if usage == nil {
 		return slog.Any("usage", nil)
 	}
@@ -233,20 +217,22 @@ func usageAttrs(usage *TokenUsage) slog.Attr {
 // A run nobody is watching discards everything, and the watcher's error is
 // dropped rather than returned: a screen cannot fail a run.
 //
-// The provider is handed a plain common.Sink[RawToken], so no LLM
-// implementation learns what an arc or a message is.
-func (s *agentState) tokenStream(messageID string) (common.Sink[RawToken], func()) {
+// The provider is handed a plain common.Sink[Token], so no LLM
+// implementation learns what an arc or a message is; the message ID is
+// stamped here, where the run knows it.
+func (s *agentState) tokenStream(messageID string) (common.Sink[Token], func()) {
 	last := 0
-	sink := common.SinkFromFunc(func(tok RawToken) error {
+	sink := common.SinkFromFunc(func(ctx context.Context, toks ...Token) {
 		if s.tokens != nil {
-			last = tok.Seq
-			_ = s.tokens.Consume(Token{MessageID: messageID, Content: tok.Content, Seq: tok.Seq})
+			for _, tok := range toks {
+				last = tok.Seq
+				s.tokens.Consume(ctx, Token{MessageID: messageID, Content: tok.Content, Seq: tok.Seq, End: tok.End})
+			}
 		}
-		return nil
 	})
 	return sink, func() {
 		if s.tokens != nil {
-			_ = s.tokens.Consume(Token{MessageID: messageID, Seq: last + 1, End: true})
+			s.tokens.Consume(context.Background(), Token{MessageID: messageID, Seq: last + 1, End: true})
 		}
 	}
 }
@@ -288,7 +274,7 @@ func (a Agent) recordResponse(ctx context.Context, response *LLMResponse, messag
 			ModelID:   reply.ModelID,
 			Content:   reply.Content,
 			Reasoning: reply.Reasoning,
-			Usage:     recordedUsage(reply.Usage),
+			Usage:     reply.Usage,
 		},
 	})
 	for _, call := range reply.ToolCalls {
@@ -335,18 +321,4 @@ func (a Agent) recordResponse(ctx context.Context, response *LLMResponse, messag
 
 	_, err = a.persistAndFold(ctx, state, batch...)
 	return err
-}
-
-// recordedUsage carries a reply's cost into the record of it. Nothing is
-// written where the provider reported nothing, so a zero in the log is a
-// measured zero.
-func recordedUsage(usage *TokenUsage) *events.TokenUsage {
-	if usage == nil {
-		return nil
-	}
-	return &events.TokenUsage{
-		Input:       usage.Input,
-		CachedInput: usage.CachedInput,
-		Output:      usage.Output,
-	}
 }

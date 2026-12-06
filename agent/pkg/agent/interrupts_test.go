@@ -47,11 +47,12 @@ var askUserSpec = common.InterruptSpec{
 
 // offeredLLM records the tool names each request offered.
 type offeredLLM struct {
+	HistoryProjector
 	*scriptedLLM
 	offered [][]string
 }
 
-func (l *offeredLLM) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, sink common.Sink[RawToken]) (*LLMResponse, error) {
+func (l *offeredLLM) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, sink common.Sink[Token]) (*LLMResponse, error) {
 	if opts != nil && opts.Tools != nil {
 		var names []string
 		for _, tool := range opts.Tools.All() {
@@ -66,7 +67,7 @@ func (l *offeredLLM) StreamResponse(ctx context.Context, t *history.ModelTranscr
 // schema as its input schema.
 func TestInterruptSpecBecomesATool(t *testing.T) {
 	llm := &offeredLLM{scriptedLLM: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "hi"}}}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), ModelProvider{LLM: llm, Project: HistoryProjector{}}, WithInterrupts([]common.InterruptSpec{askUserSpec}))
+	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), llm, WithInterrupts([]common.InterruptSpec{askUserSpec}))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -103,13 +104,13 @@ func TestInterruptNameCollisions(t *testing.T) {
 		return &mcp.CallToolResult{}, nil
 	})
 	llm := &scriptedLLM{}
-	if _, err := NewAgent(&AgentConfig{}, registry, ModelProvider{LLM: llm, Project: HistoryProjector{}}, WithInterrupts([]common.InterruptSpec{askUserSpec})); err == nil {
+	if _, err := NewAgent(&AgentConfig{}, registry, llm, WithInterrupts([]common.InterruptSpec{askUserSpec})); err == nil {
 		t.Error("NewAgent accepted an interrupt named like a registered tool")
 	}
-	if _, err := NewAgent(&AgentConfig{}, NewToolRegistry(), ModelProvider{LLM: llm, Project: HistoryProjector{}}, WithInterrupts([]common.InterruptSpec{askUserSpec, askUserSpec})); err == nil {
+	if _, err := NewAgent(&AgentConfig{}, NewToolRegistry(), llm, WithInterrupts([]common.InterruptSpec{askUserSpec, askUserSpec})); err == nil {
 		t.Error("NewAgent accepted the same interrupt twice")
 	}
-	if _, err := NewAgent(&AgentConfig{}, NewToolRegistry(), ModelProvider{LLM: llm, Project: HistoryProjector{}}, WithInterrupts([]common.InterruptSpec{{Name: "", Description: "x"}})); err == nil {
+	if _, err := NewAgent(&AgentConfig{}, NewToolRegistry(), llm, WithInterrupts([]common.InterruptSpec{{Name: "", Description: "x"}})); err == nil {
 		t.Error("NewAgent accepted an interrupt with no name")
 	}
 }
@@ -133,7 +134,7 @@ func TestRunRaisesInterruptFromToolCall(t *testing.T) {
 		{ModelID: "gpt-5", Content: "deploying to prod"},
 	}}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), ModelProvider{LLM: llm, Project: HistoryProjector{}}, WithInterrupts([]common.InterruptSpec{askUserSpec}))
+	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), llm, WithInterrupts([]common.InterruptSpec{askUserSpec}))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -254,7 +255,7 @@ func TestInterruptRunsAfterTheOtherCallsOfTheStep(t *testing.T) {
 		},
 	}}}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgent(&AgentConfig{}, registry, ModelProvider{LLM: llm, Project: HistoryProjector{}}, WithInterrupts([]common.InterruptSpec{askUserSpec}))
+	agent, err := NewAgent(&AgentConfig{}, registry, llm, WithInterrupts([]common.InterruptSpec{askUserSpec}))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

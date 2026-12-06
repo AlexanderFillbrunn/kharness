@@ -98,7 +98,7 @@ func TestHistoryFoldAppliesEveryNonCancellationEvent(t *testing.T) {
 		t.Fatalf("tasks = %#v, want the two tasks in the session table", history.Tasks)
 	}
 	task1 := history.Tasks["task-1"]
-	if task1.Status != AsyncTaskSuccess || task1.Result != "healthy" {
+	if task1.Status != events.TaskStatusSuccess || task1.Result != "healthy" {
 		t.Errorf("successful task = %#v", task1)
 	}
 	if task1.CorrelationID != arc || task1.Actor == nil || task1.Actor.UserID != user.UserID {
@@ -114,7 +114,7 @@ func TestHistoryFoldAppliesEveryNonCancellationEvent(t *testing.T) {
 		t.Errorf("notification event = %#v, want its class and visibility carried", transcript[0])
 	}
 	task2 := history.Tasks["task-2"]
-	if task2.Status != AsyncTaskFailed || task2.Result != "unavailable" || task2.ResultArc != "" {
+	if task2.Status != events.TaskStatusFailed || task2.Result != "unavailable" || task2.ResultArc != "" {
 		t.Errorf("failed task = %#v, want it settled without opening an arc", task2)
 	}
 
@@ -178,7 +178,7 @@ func TestHistoryFoldAppliesGuardrailAndCancel(t *testing.T) {
 	}
 	// The task was invoked, so it started, and it runs where the cancel cannot
 	// reach it. Cancelling ends the waiting, not the task.
-	if task := history.Tasks["task-1"]; task.Status != AsyncTaskWaiting || task.FinishedAt != nil {
+	if task := history.Tasks["task-1"]; task.Status != events.TaskStatusWaiting || task.FinishedAt != nil {
 		t.Errorf("task after the cancel = %#v, want it left unsettled", task)
 	}
 	if interrupt := calls[1].Interrupt; interrupt == nil || interrupt.Status != InterruptCancelled {
@@ -233,12 +233,12 @@ func TestHistoryFoldRetainsAsyncTaskNotificationsAndInputInteractions(t *testing
 		}
 		switch i {
 		case 3:
-			if got := history.Tasks[taskID].Status; got != AsyncTaskWaiting {
-				t.Errorf("status after input request = %s, want %s", got, AsyncTaskWaiting)
+			if got := history.Tasks[taskID].Status; got != events.TaskStatusWaiting {
+				t.Errorf("status after input request = %s, want %s", got, events.TaskStatusWaiting)
 			}
 		case 4:
-			if got := history.Tasks[taskID].Status; got != AsyncTaskPending {
-				t.Errorf("status after input provided = %s, want %s", got, AsyncTaskPending)
+			if got := history.Tasks[taskID].Status; got != events.TaskStatusPending {
+				t.Errorf("status after input provided = %s, want %s", got, events.TaskStatusPending)
 			}
 		}
 	}
@@ -252,8 +252,8 @@ func TestHistoryFoldRetainsAsyncTaskNotificationsAndInputInteractions(t *testing
 	if task.CorrelationID != arc {
 		t.Errorf("task correlation ID = %s, want %s", task.CorrelationID, arc)
 	}
-	if task.Status != AsyncTaskSuccess {
-		t.Errorf("task status = %s, want %s", task.Status, AsyncTaskSuccess)
+	if task.Status != events.TaskStatusSuccess {
+		t.Errorf("task status = %s, want %s", task.Status, events.TaskStatusSuccess)
 	}
 	if task.Result != "complete" {
 		t.Errorf("task result = %#v, want complete", task.Result)
@@ -322,7 +322,7 @@ func TestFoldStateFromHistoryIndexesExistingRecords(t *testing.T) {
 	user := users.Actor{UserID: "user-1"}
 	history := &History{
 		LastSeq: 0,
-		Tasks:   map[string]*AsyncTask{"task-1": {ID: "task-1", CorrelationID: arc, Status: AsyncTaskPending}},
+		Tasks:   map[string]*AsyncTask{"task-1": {ID: "task-1", CorrelationID: arc, Status: events.TaskStatusPending}},
 		Arcs: []*Arc{{
 			ID: "arc-1", Seq: 0, Content: "Check status", Timestamp: now, Actor: &user,
 			Responses: []*AssistantMessage{{
@@ -362,7 +362,7 @@ func TestFoldStateFromHistoryIndexesExistingRecords(t *testing.T) {
 	if interrupt := got.Responses[0].ToolCalls[0].Interrupt; interrupt.Status != InterruptApproved {
 		t.Errorf("existing interrupt was not indexed for updates: %#v", interrupt)
 	}
-	if history.Tasks["task-1"].Status != AsyncTaskSuccess {
+	if history.Tasks["task-1"].Status != events.TaskStatusSuccess {
 		t.Errorf("existing async task was not indexed for updates: %#v", history.Tasks["task-1"])
 	}
 	if len(got.Errors) != 1 {
@@ -819,7 +819,7 @@ func TestATaskAddressedCancelSettlesTheTask(t *testing.T) {
 
 	h := foldEvents(t, log)
 	task := h.Tasks[taskID]
-	if task.Status != AsyncTaskCancelled {
+	if task.Status != events.TaskStatusCancelled {
 		t.Errorf("task status = %s, want CANCELLED", task.Status)
 	}
 	if task.FinishedSeq == nil || *task.FinishedSeq != 2 {

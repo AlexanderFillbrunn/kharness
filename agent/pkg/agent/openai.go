@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fmt"
 	"io"
 	"net/http"
@@ -145,11 +146,11 @@ type openAIUsage struct {
 	} `json:"prompt_tokens_details"`
 }
 
-func (u *openAIUsage) tokenUsage() *TokenUsage {
+func (u *openAIUsage) tokenUsage() *events.TokenUsage {
 	if u == nil {
 		return nil
 	}
-	return &TokenUsage{
+	return &events.TokenUsage{
 		Input:       u.PromptTokens,
 		CachedInput: u.PromptTokensDetails.CachedTokens,
 		Output:      u.CompletionTokens,
@@ -157,9 +158,15 @@ func (u *openAIUsage) tokenUsage() *TokenUsage {
 }
 
 // StreamResponse asks the model for one response and streams its text to
+// Project shapes the log into this model's transcript with the generic
+// history projection; the OpenAI wire formats take the generic shape.
+func (o *OpenAI) Project(h *history.History, arcID string, modes history.Modes, opts ...history.ProjectionOptions) (*history.ModelTranscript, error) {
+	return HistoryProjector{}.Project(h, arcID, modes, opts...)
+}
+
 // tokSink as it arrives. The reply itself is returned whole. The transcript is
 // already projected; this client only encodes it.
-func (o *OpenAI) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[RawToken]) (*LLMResponse, error) {
+func (o *OpenAI) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
 	return o.respond(ctx, t, opts, tokSink)
 }
 
@@ -192,7 +199,7 @@ func (o *OpenAI) RespondToTranscript(ctx context.Context, t history.ModelTranscr
 
 // respond runs one exchange over an already-projected transcript. A nil
 // tokSink means the response is not streamed.
-func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[RawToken]) (*LLMResponse, error) {
+func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
@@ -210,7 +217,7 @@ func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *
 
 	var completion *openAICompletion
 	if tokSink != nil {
-		completion, err = readStream(response, tokSink)
+		completion, err = readStream(ctx, response, tokSink)
 	} else {
 		completion, err = readCompletion(response)
 	}
@@ -430,7 +437,7 @@ type openAIToolCallDelta struct {
 
 // readStream consumes the SSE stream, handing each text fragment to tokSink as
 // it arrives and assembling the completion behind it.
-func readStream(body io.Reader, tokSink common.Sink[RawToken]) (*openAICompletion, error) {
+func readStream(ctx context.Context, body io.Reader, tokSink common.Sink[Token]) (*openAICompletion, error) {
 	completion := &openAICompletion{}
 	// Calls are keyed by their index rather than appended, because fragments
 	// of two parallel calls interleave.
@@ -438,13 +445,14 @@ func readStream(body io.Reader, tokSink common.Sink[RawToken]) (*openAICompletio
 	var order []int
 
 	tokCounter := 0
-	sink := common.SinkFromFunc(func(s string) error {
-		tokSink.Consume(RawToken{
-			Content: s,
-			Seq:     tokCounter,
-		})
-		tokCounter += 1
-		return nil
+	sink := common.SinkFromFunc(func(ctx context.Context, ss ...string) {
+		for _, s := range ss {
+			tokSink.Consume(ctx, Token{
+				Content: s,
+				Seq:     tokCounter,
+			})
+			tokCounter += 1
+		}
 	})
 
 	reader := bufio.NewReader(body)
@@ -463,7 +471,7 @@ func readStream(body io.Reader, tokSink common.Sink[RawToken]) (*openAICompletio
 				// says nothing, so the typed fields carry the complaint.
 				return nil, &LLMError{Status: http.StatusOK, Type: chunk.Error.Type, Code: chunk.Error.Code, Message: chunk.Error.Message}
 			}
-			if err := applyChunk(completion, calls, &order, chunk, sink); err != nil {
+			if err := applyChunk(ctx, completion, calls, &order, chunk, sink); err != nil {
 				return nil, err
 			}
 		}
@@ -494,7 +502,7 @@ func sseData(line string) (string, bool) {
 }
 
 // applyChunk folds one chunk into the completion being assembled.
-func applyChunk(completion *openAICompletion, calls map[int]*openAIToolCall, order *[]int, chunk openAIChunk, tokSink common.Sink[string]) error {
+func applyChunk(ctx context.Context, completion *openAICompletion, calls map[int]*openAIToolCall, order *[]int, chunk openAIChunk, tokSink common.Sink[string]) error {
 	if chunk.ID != "" {
 		completion.vendorID = chunk.ID
 	}
@@ -515,9 +523,7 @@ func applyChunk(completion *openAICompletion, calls map[int]*openAIToolCall, ord
 	}
 	if choice.Delta.Content != "" {
 		completion.content += choice.Delta.Content
-		if err := tokSink.Consume(choice.Delta.Content); err != nil {
-			return fmt.Errorf("consume token: %w", err)
-		}
+		tokSink.Consume(ctx, choice.Delta.Content)
 	}
 
 	for _, delta := range choice.Delta.ToolCalls {

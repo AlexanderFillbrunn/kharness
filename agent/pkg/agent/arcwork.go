@@ -269,16 +269,17 @@ func (w *ArcWorker) tokenSink(ctx context.Context, ref common.ArcRef) common.Sin
 		return nil
 	}
 	sink := w.tokens
-	return common.SinkFromFunc(func(tok Token) error {
-		sink.Token(ctx, common.StreamToken{
-			SessionID: ref.SessionID,
-			ArcID:     ref.ArcID,
-			MessageID: tok.MessageID,
-			Content:   tok.Content,
-			Seq:       tok.Seq,
-			End:       tok.End,
-		})
-		return nil
+	return common.SinkFromFunc(func(ctx context.Context, toks ...Token) {
+		for _, tok := range toks {
+			sink.Consume(ctx, common.StreamToken{
+				SessionID: ref.SessionID,
+				ArcID:     ref.ArcID,
+				MessageID: tok.MessageID,
+				Content:   tok.Content,
+				Seq:       tok.Seq,
+				End:       tok.End,
+			})
+		}
 	})
 }
 

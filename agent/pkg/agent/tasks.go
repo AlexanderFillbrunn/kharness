@@ -733,7 +733,7 @@ func (a Agent) provideTaskInput(ctx context.Context, call *history.ToolCall, arg
 	// A run reads the log as it stood when the run began, so a question asked
 	// since is not here yet and this says so rather than claiming the task is
 	// not asking. Answering ahead of the question is the other way in.
-	if task.Status != history.AsyncTaskWaiting {
+	if task.Status != events.TaskStatusWaiting {
 		return a.settleCall(ctx, call, ToolOutcome{Result: fmt.Sprintf(
 			"task %s has asked nothing you have been given to answer, and reads as %s here. Wait "+
 				"to be handed its question rather than answering one you expect it to ask.",

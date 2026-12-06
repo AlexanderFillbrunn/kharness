@@ -665,7 +665,7 @@ type AssistantReply struct {
 	ModelID   string
 	Content   string
 	Reasoning []byte
-	Usage     *TokenUsage
+	Usage     *events.TokenUsage
 	ToolCalls []LLMToolCall
 }
 
@@ -674,7 +674,7 @@ type AssistantReply struct {
 type AssistantReplyChanges struct {
 	Content   *string
 	Reasoning *[]byte
-	Usage     *TokenUsage
+	Usage     *events.TokenUsage
 	ToolCalls *[]LLMToolCall
 	Abort     error
 }
@@ -1114,11 +1114,11 @@ func interruptCallIDs(h *history.History) map[string]string {
 func taskStatusOfOutcome(o events.AsyncTaskOutcome) events.TaskStatus {
 	switch o {
 	case events.AsyncTaskOutcomeSuccess:
-		return history.AsyncTaskSuccess
+		return events.TaskStatusSuccess
 	case events.AsyncTaskOutcomeFailed:
-		return history.AsyncTaskFailed
+		return events.TaskStatusFailed
 	case events.AsyncTaskOutcomeCancelled:
-		return history.AsyncTaskCancelled
+		return events.TaskStatusCancelled
 	}
 	return ""
 }

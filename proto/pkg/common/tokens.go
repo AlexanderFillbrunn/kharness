@@ -2,7 +2,6 @@ package common
 
 import (
 	"context"
-	"sync"
 )
 
 // StreamToken is one piece of a reply as the model writes it, addressed well
@@ -29,19 +28,16 @@ type StreamToken struct {
 	End bool `json:"end,omitempty"`
 }
 
-// TokenSink takes a reply as it is written.
-//
-// It returns nothing, so a watcher cannot fail a run, and it must return
-// promptly: it is called from inside the model's stream.
+// TokenSink takes a reply as it is written. It is a Sink[StreamToken]: it
+// returns nothing, so a watcher cannot fail a run, and it must return
+// promptly, since it is called from inside the model's stream.
 //
 // A token is not a record. It is lost on a dropped connection and never
 // replayed, because the ASSISTANT_MESSAGE event behind it carries the same
 // text and is in the log. So a subscriber treats streamed text as provisional:
 // it replaces it with the recorded content when that event arrives, and
 // discards it for an arc that ends without one.
-type TokenSink interface {
-	Token(ctx context.Context, tok StreamToken)
-}
+type TokenSink = Sink[StreamToken]
 
 // TokenBroker moves streamed tokens from the worker that produced them to
 // listeners in another process (the API's stream endpoint, a UI). Tokens are
@@ -58,53 +54,24 @@ type TokenBroker interface {
 }
 
 // MemTokenBroker is an in-memory TokenBroker: for tests and single-process
-// tools, never for a service.
+// tools, never for a service. It is the shared memBroker fan-out.
 type MemTokenBroker struct {
-	mu   sync.Mutex
-	subs map[string]map[chan StreamToken]struct{}
+	broker memBroker[StreamToken]
 }
 
 // NewMemTokenBroker returns an empty in-memory broker.
 func NewMemTokenBroker() *MemTokenBroker {
-	return &MemTokenBroker{subs: map[string]map[chan StreamToken]struct{}{}}
+	return &MemTokenBroker{broker: newMemBroker[StreamToken]()}
 }
 
 // Publish fans one token out to the session's subscribers.
 func (b *MemTokenBroker) Publish(_ context.Context, tok StreamToken) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for ch := range b.subs[tok.SessionID] {
-		select {
-		case ch <- tok:
-		default: // a slow listener drops tokens; they are ephemeral by design
-		}
-	}
+	b.broker.publish(tok.SessionID, tok)
 	return nil
 }
 
 // Subscribe registers a channel for the session's tokens.
 func (b *MemTokenBroker) Subscribe(ctx context.Context, sessionID string) (<-chan StreamToken, func(), error) {
-	ch := make(chan StreamToken, 64)
-	b.mu.Lock()
-	if b.subs[sessionID] == nil {
-		b.subs[sessionID] = map[chan StreamToken]struct{}{}
-	}
-	b.subs[sessionID][ch] = struct{}{}
-	b.mu.Unlock()
-	var once sync.Once
-	cancel := func() {
-		once.Do(func() {
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			if set := b.subs[sessionID]; set != nil {
-				delete(set, ch)
-				close(ch)
-			}
-		})
-	}
-	go func() {
-		<-ctx.Done()
-		cancel()
-	}()
+	ch, cancel := b.broker.subscribe(ctx, sessionID)
 	return ch, cancel, nil
 }

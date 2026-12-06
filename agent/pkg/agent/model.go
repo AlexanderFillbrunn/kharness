@@ -106,38 +106,31 @@ func (HistoryProjector) Project(h *history.History, arcID string, modes history.
 	return h.Project(arcID, modes, opts...)
 }
 
-// ModelProvider is what one model ref resolves to: the inference client plus
-// the projection that shapes transcripts into its wire format.
-type ModelProvider struct {
-	LLM     LLM
-	Project Projector
-}
+// ModelFactory builds the model for one model of a source: resolves the
+// credentials for the actor in ctx via the store and constructs the client
+// (the source's base URL & co. are captured in the closure). The client
+// carries its own projection — see LLM.
+type ModelFactory func(ctx context.Context, secrets common.SecretStore, name string) (LLM, error)
 
-// ModelFactory builds the provider for one model of a source: resolves the
-// credentials for the actor in ctx via the store, constructs the client (the
-// source's base URL & co. are captured in the closure), and attaches the
-// API's projector.
-type ModelFactory func(ctx context.Context, secrets common.SecretStore, name string) (ModelProvider, error)
-
-// ModelResolver resolves a model ref "<source>/<name>" to a ready provider.
+// ModelResolver resolves a model ref "<source>/<name>" to a ready model.
 type ModelResolver interface {
-	ResolveModel(ctx context.Context, ref string, secrets common.SecretStore) (ModelProvider, error)
+	ResolveModel(ctx context.Context, ref string, secrets common.SecretStore) (LLM, error)
 }
 
 // MapModelResolvers is the default resolver: factories keyed by source; the
-// ref is split on the first "/" and the source's factory builds the provider.
+// ref is split on the first "/" and the source's factory builds the model.
 // A database- or vault-backed lookup later is just another ModelResolver.
 type MapModelResolvers map[string]ModelFactory
 
 // ResolveModel resolves the ref through the source's factory.
-func (m MapModelResolvers) ResolveModel(ctx context.Context, ref string, secrets common.SecretStore) (ModelProvider, error) {
+func (m MapModelResolvers) ResolveModel(ctx context.Context, ref string, secrets common.SecretStore) (LLM, error) {
 	source, name, err := common.SplitRef(ref)
 	if err != nil {
-		return ModelProvider{}, err
+		return nil, err
 	}
 	factory, ok := m[source]
 	if !ok {
-		return ModelProvider{}, fmt.Errorf("no model source %q", source)
+		return nil, fmt.Errorf("no model source %q", source)
 	}
 	return factory(ctx, secrets, name)
 }
