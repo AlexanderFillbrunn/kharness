@@ -223,20 +223,20 @@ type Modes struct {
 	// log does not show as closed: still open, dead of a fatal error, or
 	// withdrawn before anything was attempted. An arc that closed normally is
 	// kept as ordinary conversation history.
-	ForeignArc Treatment `json:"foreign_arc"` // keep | note | elide
+	ForeignArc Treatment `json:"foreign_arc" yaml:"foreign_arc"` // keep | note | elide
 
 	// Pending governs tool calls with no result at the cutoff.
-	Pending Treatment `json:"pending"` // stand_in | note | elide
+	Pending Treatment `json:"pending" yaml:"pending"` // stand_in | note | elide
 
 	// ToolEvents governs progress notifications emitted by a running call.
-	ToolEvents Treatment `json:"tool_events"` // note | elide
+	ToolEvents Treatment `json:"tool_events" yaml:"tool_events"` // note | elide
 
 	// Error governs a non-fatal error the arc survived.
-	Error Treatment `json:"error"` // note | elide
+	Error Treatment `json:"error" yaml:"error"` // note | elide
 
 	// Interrupt governs an approval that was granted. A refusal is a fixed
 	// rule and ignores this.
-	Interrupt Treatment `json:"interrupt"` // note | elide
+	Interrupt Treatment `json:"interrupt" yaml:"interrupt"` // note | elide
 
 	// QuoteLimit is how much of a request a note may quote, in characters.
 	// A note names the request it is about so the model can tell which one is
@@ -244,7 +244,7 @@ type Modes struct {
 	//
 	// It is not a treatment: the modes above decide whether a record is
 	// disclosed, and this decides how much of one a note spells out.
-	QuoteLimit int `json:"quote_limit"`
+	QuoteLimit int `json:"quote_limit" yaml:"quote_limit"`
 }
 
 // DefaultQuoteLimit is how much of a request a note quotes unless a session

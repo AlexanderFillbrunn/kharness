@@ -124,12 +124,12 @@ type NotificationClass struct {
 	// Visibility is how events of this class reach the model: None, AsMessage
 	// or InResult. AsMessage opens an arc, which costs a run, so the
 	// declaration is the control on that cost.
-	Visibility events.LLMVisibility `json:"visibility"`
+	Visibility events.LLMVisibility `json:"visibility" yaml:"visibility"`
 
 	// GroupWindow is the coalescing window for an AsMessage class: at most one
 	// report per window is written. It is zero for classes that are never
 	// coalesced, which is every class but AsMessage ones.
-	GroupWindow time.Duration `json:"group_window,omitempty"`
+	GroupWindow time.Duration `json:"group_window,omitempty" yaml:"group_window,omitempty"`
 }
 
 // OverflowPolicy names what happens to an AsMessage-class notification past the
@@ -153,46 +153,46 @@ const (
 type TaskMetadata struct {
 	// Name is the task's name: the tool name the model calls and the key the
 	// registry holds it under.
-	Name string `json:"name"`
+	Name string `json:"name" yaml:"name"`
 
 	// Description is what the model is told the task does.
-	Description string `json:"description,omitempty"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
 
 	// InputSchema is what the task's arguments are checked against, in the
 	// shape the provider's tool schema uses. Kept as plain data so a kind can
 	// be declared in a settings file; the agent materializes a provider tool
 	// from it.
-	InputSchema any `json:"input_schema,omitempty"`
+	InputSchema any `json:"input_schema,omitempty" yaml:"input_schema,omitempty"`
 
 	// Notifications declares each named class of notification the kind may
 	// emit. A report naming a class the kind has not declared is refused at
 	// the write path, not defaulted.
-	Notifications map[string]NotificationClass `json:"notifications,omitempty"`
+	Notifications map[string]NotificationClass `json:"notifications,omitempty" yaml:"notifications,omitempty"`
 
 	// InResultTrail is how many InResult events the task's result message
 	// carries, or -1 for the whole trail.
-	InResultTrail int `json:"in_result_trail,omitempty"`
+	InResultTrail int `json:"in_result_trail,omitempty" yaml:"in_result_trail,omitempty"`
 
 	// InResultTrailChars caps how many characters the InResult trail in the
 	// task's result message may carry, counting the entries joined with
 	// newlines. The oldest entries are dropped first; a single entry that
 	// alone exceeds the cap is truncated to it. Zero or negative means no
 	// cap.
-	InResultTrailChars int `json:"in_result_trail_chars,omitempty"`
+	InResultTrailChars int `json:"in_result_trail_chars,omitempty" yaml:"in_result_trail_chars,omitempty"`
 
 	// InResultTrailHeader says whether each InResult trail entry in the
 	// task's result message carries a header line with the entry's 1-based
 	// index in the task's trail and its timestamp.
-	InResultTrailHeader bool `json:"in_result_trail_header,omitempty"`
+	InResultTrailHeader bool `json:"in_result_trail_header,omitempty" yaml:"in_result_trail_header,omitempty"`
 
 	// EventLimit caps the arc-opening (AsMessage) notification events per
 	// task. Zero means no limit. Past the limit a notification is demoted per
 	// OverflowPolicy instead of opening an arc.
-	EventLimit int `json:"event_limit,omitempty"`
+	EventLimit int `json:"event_limit,omitempty" yaml:"event_limit,omitempty"`
 
 	// OverflowPolicy says what a past-limit AsMessage notification is demoted
 	// to: ignored (None) or folded as InResult.
-	OverflowPolicy OverflowPolicy `json:"overflow_policy,omitempty"`
+	OverflowPolicy OverflowPolicy `json:"overflow_policy,omitempty" yaml:"overflow_policy,omitempty"`
 }
 
 // withDefaults fills in the declarations a registration left unset.

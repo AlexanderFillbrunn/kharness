@@ -16,40 +16,40 @@ import (
 // agent has no idea whether anybody is watching. See common.EventSink and
 // docs/EVENT-SINK.md.
 type AgentConfig struct {
-	SystemPrompt string
+	SystemPrompt string `yaml:"system_prompt"`
 
 	// Model is the run's model with its resolved catalog facts: context
 	// window, API, reasoning, default task role.
-	Model Model
+	Model Model `yaml:"model"`
 
 	// Compaction is the fully resolved compaction block: whether the checks
 	// run at all and the budgets and limits they are drawn under. Which
 	// compactor runs is not here — it is a property of the compaction
 	// worker's plan, resolved from the definition, not of the agent.
-	Compaction CompactionConfig
+	Compaction CompactionConfig `yaml:"compaction"`
 
 	// MaxParallelToolCalls caps how many read-only calls one wave of a tool
 	// step runs at once. Zero means DefaultMaxParallelToolCalls, negative
 	// means no cap, and one is fully sequential. See docs/PARALLEL-TOOLS.md.
-	MaxParallelToolCalls int
+	MaxParallelToolCalls int `yaml:"max_parallel_tool_calls"`
 }
 
 // CompactionConfig is the resolved compaction block of an AgentConfig.
 type CompactionConfig struct {
 	// Enabled says whether the compaction checks run at all: no budget is
 	// checked and no request is written when it is false.
-	Enabled bool
+	Enabled bool `yaml:"enabled"`
 
 	// LowerBudget is the token count that triggers a compaction request,
 	// checked after every round. It sits well below what the provider
 	// accepts. Default at enrich: Model.ContextWindow * 3/4.
-	LowerBudget int
+	LowerBudget int `yaml:"lower_budget"`
 
 	// HigherBudget is the token count that suspends runs, checked at
 	// admission and between rounds. It sits just below the context window of
 	// the run's model, leaving a reserve for one more tool result. Default at
 	// enrich: Model.ContextWindow - ContextWindowReserve.
-	HigherBudget int
+	HigherBudget int `yaml:"higher_budget"`
 
 	// TranscriptLimits are the limits the run's and the compaction worker's
 	// projections of the log are drawn under; shared with the compaction worker.

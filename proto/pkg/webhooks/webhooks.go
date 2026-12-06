@@ -129,50 +129,50 @@ const (
 type DeliveryConfig struct {
 	// URL is where the event is POSTed. Empty inherits the parent URL; an
 	// event with no URL anywhere is not delivered.
-	URL string
+	URL string `yaml:"url"`
 
 	// Mode is how the event is delivered. DeliveryAuto inherits.
-	Mode DeliveryMode
+	Mode DeliveryMode `yaml:"mode"`
 
 	// Secret signs the request body: X-Webhook-Signature carries
 	// "t=<unix>,v1=<hex hmac-sha256 of "t.body">" and X-Webhook-Timestamp the
 	// t. Empty inherits; a receiver should treat an unsigned request as
 	// untrusted where a secret is configured.
-	Secret string
+	Secret string `yaml:"secret"`
 
 	// Headers are added to every request of this event. Non-nil replaces the
 	// parent map wholesale, so per-event headers do not inherit key by key.
-	Headers map[string]string
+	Headers map[string]string `yaml:"headers"`
 
 	// Timeout bounds one attempt, connection included.
-	Timeout time.Duration
+	Timeout time.Duration `yaml:"timeout"`
 
 	// MaxRetries is how many times a failed attempt is retried. Zero means
 	// DefaultWebhookMaxRetries, negative means no retries.
-	MaxRetries int
+	MaxRetries int `yaml:"max_retries"`
 
 	// BackoffMin and BackoffMax bound the exponential backoff between
 	// attempts; the actual sleep is uniform in [0, min(max, min*2^(n-1))].
-	BackoffMin time.Duration
-	BackoffMax time.Duration
+	BackoffMin time.Duration `yaml:"backoff_min"`
+	BackoffMax time.Duration `yaml:"backoff_max"`
 
 	// FailPolicy governs a failing sync Before* delivery. FailAuto inherits;
 	// the top-level default is FailClosed.
-	FailPolicy FailPolicy
+	FailPolicy FailPolicy `yaml:"fail_policy"`
 
 	// MaxPayloadBytes caps the marshaled data of one envelope; a larger
 	// payload is replaced by a truncation marker. Zero means
 	// DefaultMaxPayloadBytes, negative means no cap.
-	MaxPayloadBytes int
+	MaxPayloadBytes int `yaml:"max_payload_bytes"`
 
 	// Redact shapes the payload before it is marshaled — to strip fields a
 	// receiver must not see, like the transcript in assistant.before. Nil
 	// inherits, then delivers the view as marshaled.
-	Redact func(event Event, data any) any
+	Redact func(event Event, data any) any `yaml:"-"`
 
 	// Disabled suppresses the event even where a URL would deliver it. Only
 	// valid inside Events; an error at the top level.
-	Disabled bool
+	Disabled bool `yaml:"disabled"`
 }
 
 // Config is what NewDispatcher takes: the global DeliveryConfig, the
@@ -184,34 +184,34 @@ type Config struct {
 	// Events overrides the global delivery settings per event name. Keys are
 	// validated against the known event names, so a typo is a construction
 	// error rather than silently undelivered traffic.
-	Events map[Event]DeliveryConfig
+	Events map[Event]DeliveryConfig `yaml:"events"`
 
 	// AllowInsecure permits http:// URLs, for tests. The default requires
 	// https everywhere, including per-event URLs.
-	AllowInsecure bool
+	AllowInsecure bool `yaml:"allow_insecure"`
 
 	// HTTPClient sends the requests. Nil builds a client with the default
 	// transport; per-attempt timeouts come from the context, so a client
 	// Timeout only tightens them.
-	HTTPClient *http.Client
+	HTTPClient *http.Client `yaml:"-"`
 
 	// Logger receives drops and permanent failures. Nil means the hook
 	// context's logger where one is carried (LoggerFromCtx / LoggerFrom),
 	// else slog.Default().
-	Logger *slog.Logger
+	Logger *slog.Logger `yaml:"-"`
 
 	// LoggerFromCtx extracts the caller's logger from a hook's context, the
 	// way agent.LoggerFrom does for run contexts. Nil means LoggerFrom.
-	LoggerFromCtx func(context.Context) *slog.Logger
+	LoggerFromCtx func(context.Context) *slog.Logger `yaml:"-"`
 
 	// Workers is how many background workers drain the queue. They start
 	// lazily, on the first async delivery — a webhook setup that only ever
 	// delivers synchronously spawns none. Zero means DefaultWebhookWorkers.
-	Workers int
+	Workers int `yaml:"workers"`
 
 	// QueueSize bounds the async queue. A full queue drops the newest
 	// delivery, logged. Zero means DefaultWebhookQueueSize.
-	QueueSize int
+	QueueSize int `yaml:"queue_size"`
 }
 
 // resolvedDelivery is one event's DeliveryConfig with every override applied

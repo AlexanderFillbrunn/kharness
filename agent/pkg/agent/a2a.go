@@ -42,33 +42,33 @@ import (
 // task kinds.
 type A2AConfig struct {
 	// Name identifies the remote agent in errors and log lines.
-	Name string
+	Name string `yaml:"name"`
 
 	// BaseURL is the agent's base URL; the card is resolved from
 	// {BaseURL}/.well-known/agent-card.json (then /.well-known/agent.json),
 	// and the card's url field is the JSON-RPC endpoint.
-	BaseURL string
+	BaseURL string `yaml:"base_url"`
 
 	// HTTPClient is the client for the card fetch and every RPC. When nil,
 	// one is built from the resolved AuthKey and Headers; pass one to control TLS,
 	// proxies, timeouts.
-	HTTPClient *http.Client
+	HTTPClient *http.Client `yaml:"-"`
 
 	// AuthKey names the secret the bearer token is resolved from, per actor
 	// in the context, via the SecretStore given to WithA2A. The token itself
 	// never appears in the config.
-	AuthKey string
+	AuthKey string `yaml:"auth_key"`
 
 	// Headers are sent on every request, after AuthToken.
-	Headers map[string]string
+	Headers map[string]string `yaml:"headers"`
 
 	// Timeout bounds the card fetch and each call. Zero means
 	// DefaultA2ATimeout.
-	Timeout time.Duration
+	Timeout time.Duration `yaml:"timeout"`
 
 	// Logger receives the bridge's records, tagged component=a2a. Nil means
 	// the agent's own logger.
-	Logger *slog.Logger
+	Logger *slog.Logger `yaml:"-"`
 }
 
 // DefaultA2ATimeout is how long WithA2A waits for the card and each call.
