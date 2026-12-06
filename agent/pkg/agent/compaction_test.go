@@ -56,8 +56,8 @@ func compactionConfig() *AgentConfig {
 
 // testLimits are the worker-side compaction limits the watermark tests run
 // under; the tail cap's KeepRecentTokens is set per test.
-func testLimits() CompactionLimits {
-	return CompactionLimits{KeepRecentTokens: 50, MaxToolResultChars: 1000, ArcThresholdTokens: 10000}
+func testLimits() TranscriptLimits {
+	return TranscriptLimits{KeepRecentTokens: 50, MaxToolResultChars: 1000, ArcThresholdTokens: 10000}
 }
 
 func compactionAgent(t *testing.T, llm LLM, cfg *AgentConfig) *Agent {

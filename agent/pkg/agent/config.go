@@ -52,7 +52,7 @@ type CompactionConfig struct {
 	HigherBudget int
 
 	// TranscriptLimits are the limits the run's and the compaction worker's
-	// projections of the log are drawn under; shared with CompactionLimits.
+	// projections of the log are drawn under; shared with the compaction worker.
 	TranscriptLimits
 }
 

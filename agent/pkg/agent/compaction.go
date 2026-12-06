@@ -64,7 +64,7 @@ func (c *AgentConfig) compactionEnabled() bool {
 // worker draw their transcripts of the log under. The compaction cut also
 // leaves the KeepRecentTokens tail above it, which is why the field lives
 // here rather than in history.ProjectionOptions. CompactionConfig embeds
-// them for the run; CompactionLimits is them for the worker.
+// them for the run and for the compaction worker alike.
 type TranscriptLimits struct {
 	// KeepRecentTokens is the tail of the log the cut must leave above it.
 	KeepRecentTokens int
@@ -87,12 +87,6 @@ func (l TranscriptLimits) projectionOptions() history.ProjectionOptions {
 		ArcThresholdTokens: l.ArcThresholdTokens,
 	}
 }
-
-// CompactionLimits are the worker-side compaction knobs: what the cut and the
-// summarised region's projection are drawn under, held in the compaction
-// worker's CompactionPlan. The budgets are not here: they are the run's to
-// check.
-type CompactionLimits = TranscriptLimits
 
 // projectionOptions carries the config's projection limits to the run's
 // projection of the arc it is working.
@@ -226,7 +220,7 @@ func hasResolvedSuspension(h *history.History, arc *history.Arc) bool {
 // result, because a turn boundary is where the projection keeps them
 // contiguous. The fold carries every record with its seq, so the history
 // alone is the source — the raw log is not needed.
-func computeWatermark(h *history.History, limits CompactionLimits) int {
+func computeWatermark(h *history.History, limits TranscriptLimits) int {
 	through := h.TailCap(limits.KeepRecentTokens)
 	minBound := -1
 	for _, arc := range h.Arcs {
@@ -250,7 +244,7 @@ func computeWatermark(h *history.History, limits CompactionLimits) int {
 
 // arcBound is where the line is drawn for one open arc: its opening where the
 // arc's own log fits the arc threshold, its live boundary where it does not.
-func arcBound(arc *history.Arc, h *history.History, limits CompactionLimits) int {
+func arcBound(arc *history.Arc, h *history.History, limits TranscriptLimits) int {
 	if limits.ArcThresholdTokens > 0 && h.EstimateArc(arc) > limits.ArcThresholdTokens {
 		return liveBoundary(arc)
 	}
@@ -292,7 +286,7 @@ type Compactor interface {
 // worker never depends on the parts a run needs.
 type CompactionPlan struct {
 	Compactor Compactor
-	Limits    CompactionLimits
+	Limits    TranscriptLimits
 }
 
 // CompactionResolver answers what a compaction of one agent needs. It is
