@@ -865,7 +865,6 @@ func TestArcWorkerStartsCompactionOutsideTheRun(t *testing.T) {
 // fakeTranscriptLLM answers a transcript call with a scripted reply, for the
 // LLM-summary compactor.
 type fakeTranscriptLLM struct {
-	HistoryProjector
 	reply *LLMResponse
 	err   error
 	got   *history.ModelTranscript
@@ -905,7 +904,6 @@ func TestLLMCompactorSummarisesThroughTheModel(t *testing.T) {
 
 // fakeEndpointLLM is an LLM with the provider compaction endpoint.
 type fakeEndpointLLM struct {
-	HistoryProjector
 	reply *LLMResponse
 	err   error
 }

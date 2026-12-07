@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
-	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 // API is the wire protocol a model source speaks; one LLM implementation
@@ -90,26 +89,9 @@ func LookupModel(c ModelCatalog, ref string) Model {
 	return DefaultModel(ref)
 }
 
-// Projector maps a log to the transcript shape one provider speaks. The
-// generic history projection is the default; a provider overrides it where
-// its wire format wants a different shape. The modes are the session's,
-// passed through by the agent; the limits come from the agent's config.
-type Projector interface {
-	Project(h *history.History, arcID string, modes history.Modes, opts ...history.ProjectionOptions) (*history.ModelTranscript, error)
-}
-
-// HistoryProjector is the default projector: the generic history projection.
-type HistoryProjector struct{}
-
-// Project delegates to the history's own projection.
-func (HistoryProjector) Project(h *history.History, arcID string, modes history.Modes, opts ...history.ProjectionOptions) (*history.ModelTranscript, error) {
-	return h.Project(arcID, modes, opts...)
-}
-
 // ModelFactory builds the model for one model of a source: resolves the
 // credentials for the actor in ctx via the store and constructs the client
-// (the source's base URL & co. are captured in the closure). The client
-// carries its own projection — see LLM.
+// (the source's base URL & co. are captured in the closure).
 type ModelFactory func(ctx context.Context, secrets common.SecretStore, name string) (LLM, error)
 
 // ModelResolver resolves a model ref "<source>/<name>" to a ready model.

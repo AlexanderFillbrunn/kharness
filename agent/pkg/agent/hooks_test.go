@@ -941,7 +941,6 @@ func TestBeforeInterruptAutoRejectArcWideIsIgnored(t *testing.T) {
 // capturingLLM records the prompt, tools and transcript of each request on
 // top of the scripted replies.
 type capturingLLM struct {
-	HistoryProjector
 	*scriptedLLM
 	prompts     []string
 	tools       [][]string
