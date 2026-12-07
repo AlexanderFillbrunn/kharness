@@ -70,3 +70,26 @@ A session's store is confined to that session's namespace: a key from another
 session is an error, not a miss, and a `MediaStore` has no method to mint
 another scope. The only object with scoping power is the provider, which lives
 in the wiring layer and is never handed down.
+
+Reading media back
+--------------------
+The HTTP surface serves the bytes a session's log references:
+
+    GET /api/v1/sessions/{sid}/media/{key}
+
+The handler mints the store with the bare session ID — the same namespace the
+worker uses — so a key from another session is a 404, not a leak. The route is
+covered by auth like every session route, under its own op
+`catalog.OpSessionMedia` ("session.media"), so a policy can allow session reads
+while denying media reads; a denial is a 403 and writes nothing. `MessageDTO`
+carries the refs in `attachments` (its `content` renders placeholders), never
+the bytes.
+
+Ingest is capped at the surface, before anything is stored:
+`apiproto.ValidateMediaIngest` allows `image/*` and `audio/*` only — what the
+encoder can actually show the model — and refuses items over the serving app's
+cap, `Server.MaxAttachmentBytes` (default `apiproto.DefaultMaxMediaBytes`,
+10 MiB; the limit belongs to the app, since a network-backed store may differ
+from a local one). A refused attachment is a 400 and writes no event. In devchat, `/attach <file>` stores a local file into the session's
+store (mime from the extension, sniffed from the bytes otherwise) and sends
+the ref with the next message.

@@ -5,6 +5,9 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
@@ -63,6 +66,31 @@ type AttachmentDTO struct {
 	Data string `json:"data"` // base64-encoded bytes
 }
 
+// DefaultMaxMediaBytes is the default cap for one attachment an ingress
+// accepts. The limit belongs to the app serving the files — a store reached
+// over the network may tolerate less (or more) than a local disk — so it sets
+// its own; this is only the default.
+const DefaultMaxMediaBytes = 10 << 20 // 10 MiB
+
+// ValidateMediaIngest checks one attachment at an ingress, before any byte is
+// stored: the mime must be one the model can be shown (image/*, audio/*),
+// and the size within (0, maxBytes].
+func ValidateMediaIngest(mime string, size, maxBytes int) error {
+	if mime == "" {
+		return errors.New("empty media mime")
+	}
+	if !strings.HasPrefix(mime, "image/") && !strings.HasPrefix(mime, "audio/") {
+		return fmt.Errorf("media mime %q is neither an image nor audio", mime)
+	}
+	if size <= 0 {
+		return errors.New("empty media item")
+	}
+	if size > maxBytes {
+		return fmt.Errorf("media item of %d bytes exceeds the %d byte cap", size, maxBytes)
+	}
+	return nil
+}
+
 // SendMessageResponse acknowledges a posted message: the opening event's ID,
 // the arc it opened, and the seq the work item was enqueued with.
 type SendMessageResponse struct {
@@ -80,6 +108,11 @@ type MessageDTO struct {
 	Content      string              `json:"content"`
 	Actor        users.Actor         `json:"actor"`
 	OpenedByTask string              `json:"opened_by_task,omitempty"`
+
+	// Attachments are the message's media refs; Content renders them as
+	// placeholders. The bytes are served by
+	// GET /api/v1/sessions/{sid}/media/{key}, never in this JSON.
+	Attachments []events.MediaRef `json:"attachments,omitempty"`
 }
 
 // CancelRequest withdraws an arc: Arc names it, empty means the session's

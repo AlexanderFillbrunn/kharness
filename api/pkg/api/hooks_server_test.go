@@ -212,3 +212,30 @@ func TestBeforeHookSetReplacesRecordButKeepsActor(t *testing.T) {
 		t.Errorf("modes = %+v, want the hook's mutated modes used", sess.Modes)
 	}
 }
+
+// A policy that denies session.media gets a 403 on the media download, while
+// posting the attachment itself (session.message) is allowed — the op is what
+// separates the two.
+func TestDenySessionMediaReadIs403(t *testing.T) {
+	srv, store := hooksServer(t, catalog.Hooks{
+		Authorize: func(_ context.Context, req catalog.AuthorizeRequest) (catalog.AuthorizeDecision, error) {
+			if req.Op == catalog.OpSessionMedia {
+				return catalog.AuthorizeDecision{Allow: false, Reason: "media is private"}, nil
+			}
+			return catalog.AuthorizeDecision{Allow: true}, nil
+		},
+	})
+	_, sid := createAgentAndSession(t, srv)
+	ref := postAttachment(t, srv, store, sid, "image/png", "png-bytes")
+
+	rec := do(t, srv, "GET", "/api/v1/sessions/"+sid+"/media/"+ref.Key, nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("get media: %d, want 403", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "media is private") {
+		t.Errorf("body %q does not carry the denial reason", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "png-bytes") {
+		t.Errorf("the 403 body leaks the media bytes: %s", rec.Body.String())
+	}
+}

@@ -19,6 +19,7 @@ const (
 	OpSessionDelete  Op = "session.delete"
 	OpSessionMessage Op = "session.message"
 	OpSessionCancel  Op = "session.cancel"
+	OpSessionMedia   Op = "session.media"
 	OpAgentRead      Op = "agent.read"
 	OpAgentManage    Op = "agent.manage"
 )
