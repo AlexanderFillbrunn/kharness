@@ -300,9 +300,10 @@ type Arc struct {
 
 	Seq int `json:"seq"`
 
-	// Content is what opened the arc: the user's words, or for a task-opened
-	// arc the note naming the task followed by the event's own content.
-	Content string `json:"content"`
+	// Parts is what opened the arc: the user's message as content parts
+	// (text, or media by reference), or for a task-opened arc the note
+	// naming the task followed by the event's own content.
+	Parts []events.ContentPart `json:"content"`
 
 	Timestamp time.Time `json:"timestamp"`
 
@@ -582,21 +583,22 @@ func (h *History) TasksOfArc(arcID string) []*AsyncTask {
 	return tasks
 }
 
-// OpeningContent returns what an arc's opening record says: its Content, with
-// the InResult trail of its task folded in where the arc was opened by a
-// task's result. The trail carries the task's last InResultTrail InResult
-// events, or all of them at -1, capped further at InResultTrailChars
-// characters where that is positive. Both caps keep the newest entries. Where
-// InResultTrailHeader is set, each entry carries a header line with its
-// 1-based index in the task's whole trail and its timestamp, so the caps do
-// not renumber the surviving entries.
-func (h *History) OpeningContent(arc *Arc) string {
+// OpeningParts returns what an arc's opening record says, as content parts:
+// the opening message's parts, with the InResult trail of its task folded in
+// as a trailing text part where the arc was opened by a task's result. The
+// trail carries the task's last InResultTrail InResult events, or all of them
+// at -1, capped further at InResultTrailChars characters where that is
+// positive. Both caps keep the newest entries. Where InResultTrailHeader is
+// set, each entry carries a header line with its 1-based index in the task's
+// whole trail and its timestamp, so the caps do not renumber the surviving
+// entries.
+func (h *History) OpeningParts(arc *Arc) []events.ContentPart {
 	if arc.OpenedByTask == "" {
-		return arc.Content
+		return arc.Parts
 	}
 	task, ok := h.Tasks[arc.OpenedByTask]
 	if !ok || task.ResultArc != arc.ID {
-		return arc.Content
+		return arc.Parts
 	}
 
 	var trail []string
@@ -629,9 +631,19 @@ func (h *History) OpeningContent(arc *Arc) string {
 		}
 	}
 	if len(trail) == 0 {
-		return arc.Content
+		return arc.Parts
 	}
-	return arc.Content + "\n" + strings.Join(trail, "\n")
+	parts := make([]events.ContentPart, 0, len(arc.Parts)+1)
+	parts = append(parts, arc.Parts...)
+	parts = append(parts, events.ContentPart{Text: strings.Join(trail, "\n")})
+	return parts
+}
+
+// OpeningContent returns what an arc's opening record says as text: the text
+// of its parts, with a placeholder for each media part, whose bytes live in a
+// media store rather than the log.
+func (h *History) OpeningContent(arc *Arc) string {
+	return events.PartsText(h.OpeningParts(arc))
 }
 
 // trailChars is the length of a trail's entries joined with newlines, in
@@ -764,7 +776,7 @@ func (h *History) applyUserMessage(ev *events.Event, state *FoldState) error {
 		ID:        *ev.CorrelationID,
 		Seq:       ev.Seq,
 		Timestamp: ev.Timestamp,
-		Content:   pl.Content,
+		Parts:     pl.Content,
 		Actor:     &pl.Actor,
 	}
 	h.Arcs = append(h.Arcs, arc)
@@ -1133,7 +1145,7 @@ func (h *History) mintTaskArc(ev *events.Event, state *FoldState, task *AsyncTas
 		ID:           *ev.CorrelationID,
 		Seq:          ev.Seq,
 		Timestamp:    ev.Timestamp,
-		Content:      content,
+		Parts:        events.TextContent(content),
 		OpenedByTask: task.ID,
 	}
 	actor := ev.Actor

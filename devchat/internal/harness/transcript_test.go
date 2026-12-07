@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 func arcEvent(id string, typ events.EventType, payload events.EventPayload) *events.Event {
@@ -122,11 +122,11 @@ func TestFromHistoryOpensWithTheSummaryBlock(t *testing.T) {
 	arc1, arc2 := "arc-1", "arc-2"
 	log := []*events.Event{
 		{SessionID: "session", ID: "u1", Seq: 1, Typ: events.UserMessageEventType,
-			CorrelationID: &arc1, Payload: events.UserMessagePayload{Content: "first question"}},
+			CorrelationID: &arc1, Payload: events.UserMessagePayload{Content: events.TextContent("first question")}},
 		{SessionID: "session", ID: "c1", Seq: 2, Typ: events.CompactedEventType,
 			Payload: events.CompactedPayload{ThroughSeq: 1, Method: "prune", Summary: "earlier conversation pruned"}},
 		{SessionID: "session", ID: "u2", Seq: 3, Typ: events.UserMessageEventType,
-			CorrelationID: &arc2, Payload: events.UserMessagePayload{Content: "second question"}},
+			CorrelationID: &arc2, Payload: events.UserMessagePayload{Content: events.TextContent("second question")}},
 	}
 	h, err := history.Replay(log)
 	if err != nil {

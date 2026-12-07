@@ -35,7 +35,7 @@ func TestClearStartsANewLogAndKeepsTheOld(t *testing.T) {
 	if _, err := store.Persist(context.Background(), &events.Event{
 		SessionID: "session", ID: common.NewEventID(), Timestamp: time.Now().UTC(),
 		Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-		Payload: events.UserMessagePayload{Content: "what is pending?", Actor: actor},
+		Payload: events.UserMessagePayload{Content: events.TextContent("what is pending?"), Actor: actor},
 	}); err != nil {
 		t.Fatalf("Persist: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestClearStartsANewLogAndKeepsTheOld(t *testing.T) {
 	written, err := store.Persist(context.Background(), &events.Event{
 		SessionID: "session", ID: common.NewEventID(), Timestamp: time.Now().UTC(),
 		Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-		Payload: events.UserMessagePayload{Content: "again", Actor: actor},
+		Payload: events.UserMessagePayload{Content: events.TextContent("again"), Actor: actor},
 	})
 	if err != nil {
 		t.Fatalf("Persist: %v", err)

@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )
 
 // PrintHistory writes a complete command-line view of history to w. Callers
@@ -79,7 +81,7 @@ func printArc(w io.Writer, arc *Arc) error {
 		arc.ID,
 		arc.Cancel != nil,
 		formatValue(arc.Actor),
-		indent(arc.Content, "    "),
+		indent(events.PartsText(arc.Parts), "    "),
 	); err != nil {
 		return err
 	}

@@ -5,8 +5,10 @@ import (
 )
 
 type UserMessagePayload struct {
-	Content string      `json:"content"`
-	Actor   users.Actor `json:"actor"`
+	// Content is the message as a list of parts: text, or media held in a
+	// store and carried here by reference only.
+	Content []ContentPart `json:"content"`
+	Actor   users.Actor   `json:"actor"`
 }
 
 func (UserMessagePayload) EventType() EventType {

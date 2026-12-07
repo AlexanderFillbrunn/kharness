@@ -65,7 +65,7 @@ func userArcHistory(t *testing.T) *history.History {
 	h, err := history.Replay([]*events.Event{{
 		SessionID: testSessionID, ID: arc, Seq: 0, Timestamp: time.Unix(0, 0),
 		Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-		Payload: events.UserMessagePayload{Content: "how many pods are pending?", Actor: actor},
+		Payload: events.UserMessagePayload{Content: events.TextContent("how many pods are pending?"), Actor: actor},
 	}})
 	if err != nil {
 		t.Fatalf("replay: %v", err)
@@ -201,7 +201,7 @@ func TestResponseEncodesPromptAndTools(t *testing.T) {
 	if len(captured.Messages) != 2 {
 		t.Fatalf("sent %d messages, want 2", len(captured.Messages))
 	}
-	if captured.Messages[0].Role != openAIRoleSystem || *captured.Messages[0].Content != opts.SystemPrompt {
+	if captured.Messages[0].Role != openAIRoleSystem || captured.Messages[0].Content.(string) != opts.SystemPrompt {
 		t.Errorf("first message = %+v, want the system prompt", captured.Messages[0])
 	}
 	if captured.Messages[1].Role != openAIRoleUser {
@@ -228,7 +228,7 @@ func TestEncodePairsCallsUnderVendorIDs(t *testing.T) {
 		{
 			SessionID: "session", ID: arc, Seq: 0, Timestamp: at,
 			Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "how many pods are pending?", Actor: actor},
+			Payload: events.UserMessagePayload{Content: events.TextContent("how many pods are pending?"), Actor: actor},
 		},
 		{
 			SessionID: "session", ID: "msg-1", Seq: 1, Timestamp: at,
@@ -289,7 +289,7 @@ func taskAskHistory(t *testing.T) *history.History {
 		{
 			SessionID: testSessionID, ID: arc, Seq: 0, Timestamp: at,
 			Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: actor},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: actor},
 		},
 		{
 			SessionID: testSessionID, ID: "task-1", Seq: 1, Timestamp: at,
@@ -312,7 +312,7 @@ func taskAskHistory(t *testing.T) *history.History {
 func taskOpening(captured *openAIRequest) *openAIMessage {
 	for i := range captured.Messages {
 		m := &captured.Messages[i]
-		if m.Content != nil && strings.Contains(*m.Content, "asks a question") {
+		if m.Content != nil && strings.Contains(m.Content.(string), "asks a question") {
 			return m
 		}
 	}
@@ -339,8 +339,8 @@ func TestEncodeCarriesATaskArcUnderTheConfiguredRole(t *testing.T) {
 	if opening.Role != openAIRoleUser {
 		t.Errorf("default task arc role = %q, want user", opening.Role)
 	}
-	if !strings.Contains(*opening.Content, "[background task, not the user") {
-		t.Errorf("task arc content = %q, want the background-task header", *opening.Content)
+	if !strings.Contains(opening.Content.(string), "[background task, not the user") {
+		t.Errorf("task arc content = %q, want the background-task header", opening.Content.(string))
 	}
 
 	captured = openAIRequest{}
@@ -503,7 +503,7 @@ func TestRespondToTranscriptSendsNoTools(t *testing.T) {
 	body := `{"id":"c1","model":"gpt-5","choices":[{"message":{"content":"SUMMARY"},"finish_reason":"stop"}]}`
 	llm := newTestLLM(t, newTestServer(t, body, &captured))
 	transcript := history.ModelTranscript{Messages: []history.ModelMessage{
-		history.ModelTextMessage{MessageRole: history.ModelRoleUser, Content: "what happened?"},
+		history.ModelTextMessage{MessageRole: history.ModelRoleUser, Parts: events.TextContent("what happened?")},
 	}}
 	response, err := llm.RespondToTranscript(context.Background(), transcript, "summarise")
 	if err != nil {
@@ -515,7 +515,7 @@ func TestRespondToTranscriptSendsNoTools(t *testing.T) {
 	if len(captured.Tools) != 0 {
 		t.Errorf("tools = %d, want none on a summarising call", len(captured.Tools))
 	}
-	if len(captured.Messages) != 2 || captured.Messages[0].Role != "system" || captured.Messages[0].Content == nil || *captured.Messages[0].Content != "summarise" {
+	if len(captured.Messages) != 2 || captured.Messages[0].Role != "system" || captured.Messages[0].Content == nil || captured.Messages[0].Content.(string) != "summarise" {
 		t.Errorf("messages = %+v, want the system prompt then the transcript", captured.Messages)
 	}
 }

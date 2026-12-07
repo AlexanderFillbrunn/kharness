@@ -15,6 +15,12 @@ import (
 type LLMOptions struct {
 	SystemPrompt string
 	Tools        ToolSet
+
+	// Media resolves the media references a transcript carries, for an encoder
+	// that sends content parts. It is the run's session-scoped store, minted
+	// by the worker from the MediaStoreProvider; a call with media parts and
+	// a nil Media is an error, never a silent drop.
+	Media common.MediaStore
 }
 
 // LLMError is a provider's complaint about a request, typed: the status, the
@@ -162,6 +168,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 	response, err := a.model.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
 		Tools:        toolList(tools),
+		Media:        state.sessionMedia,
 	}, sink)
 	// The stream has ended however the call ended — success, partial reply,
 	// or error — so the end mark goes out now. It says the stream ended and

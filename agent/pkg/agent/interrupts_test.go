@@ -71,7 +71,7 @@ func TestInterruptSpecBecomesATool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	if err := agent.Run(context.Background(), RunOptions{Persistor: &fakePersistor{next: 1}, History: userArcHistory(t), ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: userArcHistory(t), ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(llm.offered) != 1 {
@@ -142,7 +142,7 @@ func TestRunRaisesInterruptFromToolCall(t *testing.T) {
 	arc := testArcID
 	actor := users.Actor{UserID: "alice", TenantID: "acme"}
 	base := []*events.Event{
-		{SessionID: testSessionID, ID: arc, Seq: 0, Timestamp: time.Unix(0, 0), Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor, Payload: events.UserMessagePayload{Content: "deploy it", Actor: actor}},
+		{SessionID: testSessionID, ID: arc, Seq: 0, Timestamp: time.Unix(0, 0), Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor, Payload: events.UserMessagePayload{Content: events.TextContent("deploy it"), Actor: actor}},
 	}
 	h, err := history.Replay(base)
 	if err != nil {
@@ -151,7 +151,7 @@ func TestRunRaisesInterruptFromToolCall(t *testing.T) {
 
 	modes := history.DefaultModes()
 	modes.Interrupt = history.TreatmentNote
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: arc, Modes: modes}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: arc, Modes: modes}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if llm.calls != 1 {
@@ -210,7 +210,7 @@ func TestRunRaisesInterruptFromToolCall(t *testing.T) {
 		t.Fatalf("replay with the answer: %v", err)
 	}
 	persistor.next = result.Seq + 2
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h2, ArcID: arc, Modes: modes}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h2, ArcID: arc, Modes: modes}); err != nil {
 		t.Fatalf("Run after the answer: %v", err)
 	}
 	if llm.calls != 2 {
@@ -260,7 +260,7 @@ func TestInterruptRunsAfterTheOtherCallsOfTheStep(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if !invoked {

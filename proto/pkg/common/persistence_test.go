@@ -106,7 +106,7 @@ func TestEphemeralPersistorStampsFixedIdentities(t *testing.T) {
 	store := NewMemStore()
 	stored, err := EphemeralPersistor(store).Persist(context.Background(), &events.Event{
 		Typ:     events.UserMessageEventType,
-		Payload: events.UserMessagePayload{Content: "hi"},
+		Payload: events.UserMessagePayload{Content: events.TextContent("hi")},
 	})
 	if err != nil {
 		t.Fatalf("Persist: %v", err)

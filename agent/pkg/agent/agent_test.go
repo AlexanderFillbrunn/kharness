@@ -190,7 +190,7 @@ func TestRunCallsToolsAndClosesTheArc(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -236,7 +236,7 @@ func TestRunSettlesABrokenToolAsFailed(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -270,7 +270,7 @@ func TestRunRequiresAPersistor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	if err := agent.Run(context.Background(), RunOptions{Persistor: nil, History: userArcHistory(t), ArcID: testArcID}); err == nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: nil, History: userArcHistory(t), ArcID: testArcID}); err == nil {
 		t.Error("a run with no persistor was accepted")
 	}
 	if llm.calls != 0 {
@@ -289,7 +289,7 @@ func runFailing(t *testing.T, failure error) *history.History {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); !errors.Is(err, failure) {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); !errors.Is(err, failure) {
 		t.Fatalf("Run returned %v, want the failure it hit", err)
 	}
 	return h
@@ -327,7 +327,7 @@ func TestALaterTurnIsToldTheArcFailed(t *testing.T) {
 	if err := h.Update(&events.Event{
 		SessionID: "session", ID: next, Seq: h.LastSeq + 1, Timestamp: time.Unix(9, 0),
 		Typ: events.UserMessageEventType, CorrelationID: &next, Actor: actor,
-		Payload: events.UserMessagePayload{Content: "what about now?", Actor: actor},
+		Payload: events.UserMessagePayload{Content: events.TextContent("what about now?"), Actor: actor},
 	}, history.FoldStateFromHistory(h)); err != nil {
 		t.Fatalf("fold the next question: %v", err)
 	}
@@ -365,7 +365,7 @@ func TestACancelledRunRecordsNothing(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); !errors.Is(err, context.Canceled) {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run returned %v, want an error carrying the cancellation", err)
 	}
 
@@ -398,7 +398,7 @@ func TestAnUnrecordableFailureKeepsItsCause(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
-	err = agent.Run(context.Background(), RunOptions{Persistor: persistor, History: userArcHistory(t), ArcID: testArcID})
+	err = agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: userArcHistory(t), ArcID: testArcID})
 	if !errors.Is(err, failure) {
 		t.Errorf("Run returned %v, want the cause it started with", err)
 	}
@@ -434,7 +434,7 @@ func TestAHandlerThatReturnsUnderCancellationIsStillRecorded(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(ctx, RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); !errors.Is(err, context.Canceled) {
+	if err := agent.Run(ctx, RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run returned %v, want the cancellation", err)
 	}
 
@@ -479,7 +479,7 @@ func TestAToolResultIsWrittenAfterTheContextIsCancelled(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(ctx, RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); !errors.Is(err, context.Canceled) {
+	if err := agent.Run(ctx, RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run returned %v, want the cancellation", err)
 	}
 
@@ -585,7 +585,7 @@ func TestAReplyKeepsItsCallsWhenTheRunIsCancelled(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(ctx, RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); !errors.Is(err, context.Canceled) {
+	if err := agent.Run(ctx, RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run returned %v, want the cancellation", err)
 	}
 
@@ -605,7 +605,7 @@ func abandonedArc(t *testing.T) *history.History {
 
 	h, err := history.Replay([]*events.Event{
 		{ID: arc, Seq: 0, Timestamp: at, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "restart the ingress controller", Actor: actor}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("restart the ingress controller"), Actor: actor}},
 		{ID: "msg-1", Seq: 1, Timestamp: at, Typ: events.AssistantMessageEventType, CorrelationID: &arc,
 			Payload: events.AssistantMessagePayload{ModelID: "gpt-5", Content: "restarting"}},
 		{ID: "tc-1", Seq: 2, Timestamp: at, Typ: events.ToolCallEventType, CorrelationID: &arc,
@@ -641,7 +641,7 @@ func recoverAbandoned(t *testing.T, annotations *mcp.ToolAnnotations) (*history.
 	}
 
 	h := abandonedArc(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: &fakePersistor{next: 10}, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 10}, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	return h.Arcs[0].Responses[0].ToolCalls[0], ran
@@ -720,7 +720,7 @@ func awaitedTaskArc(t *testing.T, resultSeq int) *history.History {
 
 	log := []*events.Event{
 		{ID: arc, Seq: 0, Timestamp: at, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: actor}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: actor}},
 		{ID: "msg-1", Seq: 1, Timestamp: at, Typ: events.AssistantMessageEventType, CorrelationID: &arc,
 			Payload: events.AssistantMessagePayload{ModelID: "gpt-5", Content: "starting the audit"}},
 		{ID: "a-1", Seq: 2, Timestamp: at, Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc, Actor: actor,
@@ -764,7 +764,7 @@ func TestATaskResultAfterTheLastReplyClosesTheOriginArc(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -788,7 +788,7 @@ func TestAResultOpenedArcGetsTheModelATurn(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: "arc-result"}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: "arc-result"}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -796,7 +796,7 @@ func TestAResultOpenedArcGetsTheModelATurn(t *testing.T) {
 	if got := typesOf(persistor.persisted); got != want {
 		t.Fatalf("wrote %s, want %s", got, want)
 	}
-	content := arcByID(t, h, "arc-result").Content
+	content := arcByID(t, h, "arc-result").Parts[0].Text
 	if !strings.Contains(content, "returned results") || !strings.Contains(content, "3 findings") {
 		t.Errorf("arc content = %q, want the task note and the result", content)
 	}
@@ -815,7 +815,7 @@ func waitingTaskArc(t *testing.T, askSeq int, answered bool) *history.History {
 
 	log := []*events.Event{
 		{ID: arc, Seq: 0, Timestamp: at, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: actor}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: actor}},
 		{ID: "msg-1", Seq: 1, Timestamp: at, Typ: events.AssistantMessageEventType, CorrelationID: &arc,
 			Payload: events.AssistantMessagePayload{ModelID: "gpt-5", Content: "starting the audit"}},
 		{ID: "a-1", Seq: 2, Timestamp: at, Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc, Actor: actor,
@@ -851,7 +851,7 @@ func TestAnAskOpenedArcGetsTheModelATurn(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: "arc-ask"}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: "arc-ask"}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -859,7 +859,7 @@ func TestAnAskOpenedArcGetsTheModelATurn(t *testing.T) {
 	if got := typesOf(persistor.persisted); got != want {
 		t.Fatalf("wrote %s, want %s", got, want)
 	}
-	content := arcByID(t, h, "arc-ask").Content
+	content := arcByID(t, h, "arc-ask").Parts[0].Text
 	if !strings.Contains(content, "asks a question") || !strings.Contains(content, "which namespace?") {
 		t.Errorf("arc content = %q, want the task note and the question", content)
 	}
@@ -875,7 +875,7 @@ func TestAnAskDoesNotHoldTheOriginArcOpen(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 

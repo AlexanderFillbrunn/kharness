@@ -35,7 +35,7 @@ func fsUserMessage(arcID, content string) *events.Event {
 		Typ:           events.UserMessageEventType,
 		CorrelationID: &arcID,
 		Actor:         actor,
-		Payload:       events.UserMessagePayload{Content: content, Actor: actor},
+		Payload:       events.UserMessagePayload{Content: events.TextContent(content), Actor: actor},
 	}
 }
 
@@ -133,7 +133,7 @@ func FileOpenResumesTheSequence(t *testing.T) {
 	if len(stored) != 3 {
 		t.Fatalf("log holds %d events, want 3", len(stored))
 	}
-	if payload, ok := stored[0].Payload.(events.UserMessagePayload); !ok || payload.Content != "hello" {
+	if payload, ok := stored[0].Payload.(events.UserMessagePayload); !ok || events.PartsText(payload.Content) != "hello" {
 		t.Errorf("first event decoded as %#v", stored[0].Payload)
 	}
 }
@@ -350,8 +350,8 @@ func FileGetEventsForArcFindsATaskOpenedArc(t *testing.T) {
 	if opened.OpenedByTask != taskID {
 		t.Errorf("arc opened by %q, want task %s", opened.OpenedByTask, taskID)
 	}
-	if !strings.Contains(opened.Content, "asks a question") || !strings.Contains(opened.Content, "which namespace?") {
-		t.Errorf("arc content = %q, want the task note and the question", opened.Content)
+	if !strings.Contains(events.PartsText(opened.Parts), "asks a question") || !strings.Contains(events.PartsText(opened.Parts), "which namespace?") {
+		t.Errorf("arc content = %q, want the task note and the question", events.PartsText(opened.Parts))
 	}
 	if h.Tasks[taskID] == nil {
 		t.Error("the session task table holds no task-1")

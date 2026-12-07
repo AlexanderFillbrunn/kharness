@@ -51,6 +51,11 @@ type Server struct {
 	Agents    catalog.AgentStore
 	Sessions  catalog.SessionStore
 
+	// Media mints the session-scoped media stores messages' attachments are
+	// written to, with the bare session ID as the namespace. Required for
+	// posting messages with attachments.
+	Media common.MediaStoreProvider
+
 	// Hints wakes the stream endpoint when the log grows. Writers must go
 	// through a persistor wrapped with common.PublishEvents(p, common.HintSink(Hints)).
 	// Nil means the stream serves its initial read and token frames only —

@@ -51,6 +51,16 @@ type UpdateSessionRequest struct {
 // chosen by the client.
 type SendMessageRequest struct {
 	Content string `json:"content"`
+
+	// Attachments are media sent with the message, base64-encoded. They are
+	// stored server-side and the log carries references, never bytes.
+	Attachments []AttachmentDTO `json:"attachments,omitempty"`
+}
+
+// AttachmentDTO is one media attachment of a message: raw bytes, base64.
+type AttachmentDTO struct {
+	Mime string `json:"mime"`
+	Data string `json:"data"` // base64-encoded bytes
 }
 
 // SendMessageResponse acknowledges a posted message: the opening event's ID,

@@ -56,6 +56,7 @@ The rest are proposals rather than specifications:
     docs/RE-ENTRY.md     how an arc that already exists is worked again
     docs/CANCELLATION.md what stopping an arc reaches, and what it does not
     docs/EVENT-SINK.md   how a run is followed from outside the process running it
+    docs/MULTIMODAL.md   how media in messages and tool results is stored and sent
 
 The code follows none of them in full, and several are partly built: the log
 and the projection carry interrupts already but nothing raises one, an arc is

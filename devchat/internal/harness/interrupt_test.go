@@ -41,7 +41,7 @@ func interruptibleModel(t *testing.T, arc string) (model, *common.FileStore) {
 	}
 	if _, err := s.persistor.Persist(context.Background(), &events.Event{
 		SessionID: s.id, AgentID: localAgentID, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-		Payload: events.UserMessagePayload{Content: "deploy it", Actor: actor},
+		Payload: events.UserMessagePayload{Content: events.TextContent("deploy it"), Actor: actor},
 	}); err != nil {
 		t.Fatalf("Persist: %v", err)
 	}
@@ -395,7 +395,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{})
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -499,7 +499,7 @@ func TestPlainTextAnswersPendingInterrupt(t *testing.T) {
 		t.Error("the interrupt still reads pending right after the answer was written")
 	}
 	for _, e := range storeEvents(t, store) {
-		if e.Typ == events.UserMessageEventType && e.Payload.(events.UserMessagePayload).Content == "production, obviously" {
+		if e.Typ == events.UserMessageEventType && events.PartsText(e.Payload.(events.UserMessagePayload).Content) == "production, obviously" {
 			t.Error("the typed message also opened a new arc as a user message")
 		}
 	}
@@ -563,7 +563,7 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(chat), common.NoopLease{})
+	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -579,7 +579,7 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	var opened bool
 	for range 40 {
 		for _, e := range storeEvents(t, store) {
-			if e.Typ == events.UserMessageEventType && e.Payload.(events.UserMessagePayload).Content == "next question" {
+			if e.Typ == events.UserMessageEventType && events.PartsText(e.Payload.(events.UserMessagePayload).Content) == "next question" {
 				opened = true
 			}
 		}
@@ -654,7 +654,7 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 		nil, nil,
 	)
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NoopLease{})
+	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NoopLease{}, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -741,7 +741,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 
 	msgs := make(chan tea.Msg, 1000)
 	persistor := common.PublishEvents(common.MintIdentity(common.GuardCancellation(store, store)), queueSink{msgs})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease())
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(), common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

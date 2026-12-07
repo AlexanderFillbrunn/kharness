@@ -47,12 +47,14 @@ type ModelMessage interface {
 	modelMessage()
 }
 
-// ModelTextMessage is plain text from the user, an instruction given to the
-// model, or the opening of a task-opened arc. MessageRole says which, so the
-// three share a type.
+// ModelTextMessage is text from the user, an instruction given to the model,
+// or the opening of a task-opened arc. MessageRole says which, so the three
+// share a type. Parts is the whole content: text parts, and media parts by
+// reference where the message carries any. The text alone is
+// events.PartsText(Parts).
 type ModelTextMessage struct {
 	MessageRole ModelMessageRole // user, instruction, or task
-	Content     string
+	Parts       []events.ContentPart
 }
 
 // Role returns the role the message was constructed with.
@@ -118,9 +120,11 @@ type ModelToolMessage struct {
 	// transcript as data.
 	Outcome ModelToolOutcome
 
-	// Content is the tool's output, or what became of the call when it never
-	// ran. Either way the model is told, so it can react.
-	Content string
+	// Parts is the tool's output, or what became of the call when it never
+	// ran — text parts, and media parts by reference where the result was
+	// structured (events.ToolResult). Either way the model is told, so it
+	// can react. The bytes live in a media store; the encoder resolves them.
+	Parts []events.ContentPart
 
 	// IsError is the flag providers carry on a tool result. Every outcome
 	// other than success sets it.
@@ -600,7 +604,7 @@ func (p *projector) keepSpanningArc(arc *Arc) {
 	if arc.OpenedByTask != "" {
 		role = ModelRoleTask
 	}
-	p.emit(arc.Seq, 0, ModelTextMessage{MessageRole: role, Content: p.history.OpeningContent(arc)})
+	p.emit(arc.Seq, 0, ModelTextMessage{MessageRole: role, Parts: p.history.OpeningParts(arc)})
 
 	tasks := p.history.TasksOfArc(arc.ID)
 	for _, message := range arc.Responses {
@@ -697,7 +701,7 @@ func (p *projector) keepArc(arc *Arc) {
 		role = ModelRoleTask
 	}
 	if !p.aboveCeiling(arc.Seq) {
-		p.emit(arc.Seq, 0, ModelTextMessage{MessageRole: role, Content: p.history.OpeningContent(arc)})
+		p.emit(arc.Seq, 0, ModelTextMessage{MessageRole: role, Parts: p.history.OpeningParts(arc)})
 	}
 
 	// An arc that was cancelled or died is not coming back, which changes what
@@ -744,7 +748,7 @@ func (p *projector) projectResponse(message *AssistantMessage, tasks []*AsyncTas
 				results = append(results, ModelToolMessage{
 					ToolCallID: call.ID,
 					Outcome:    ModelToolOutcomePending,
-					Content:    pendingStandIn(call, arcStopped),
+					Parts:      events.TextContent(pendingStandIn(call, arcStopped)),
 					IsError:    false,
 				})
 			case TreatmentNote:
@@ -980,13 +984,13 @@ func (p *projector) emitArcNote(arc *Arc, plan arcPlan) {
 	case arcNoteInflight:
 		p.emitNote(plan.statusSeq, 1,
 			"[another request is still being worked on: %q. It is not yours to answer and its result is not available yet.]",
-			p.quote(arc.Content))
+			p.quote(events.PartsText(arc.Parts)))
 	case arcNoteDead:
 		p.emitNote(plan.statusSeq, 1,
-			"[an earlier request, %q, failed and was never answered.]", p.quote(arc.Content))
+			"[an earlier request, %q, failed and was never answered.]", p.quote(events.PartsText(arc.Parts)))
 	case arcNoteWithdrawn:
 		p.emitNote(plan.statusSeq, 1,
-			"[an earlier request, %q, was withdrawn before it was acted on.]", p.quote(arc.Content))
+			"[an earlier request, %q, was withdrawn before it was acted on.]", p.quote(events.PartsText(arc.Parts)))
 	case arcNoteStopped:
 		// The note must not guess at motive. Cancel.Reason is optional free
 		// text, so without it the log records that a human stopped this and
@@ -1049,13 +1053,13 @@ func (p *projector) taskStartResult(task *AsyncTask, arcStopped bool) ModelToolM
 				content = "[this task was never started: the request it belonged to ended first]"
 			}
 		}
-		return ModelToolMessage{ToolCallID: task.ID, Outcome: ModelToolOutcomePending, Content: content}
+		return ModelToolMessage{ToolCallID: task.ID, Outcome: ModelToolOutcomePending, Parts: events.TextContent(content)}
 	}
 	if task.BlockedMessage != "" {
 		return ModelToolMessage{
 			ToolCallID: task.ID,
 			Outcome:    ModelToolOutcomeBlocked,
-			Content:    refusalText("a policy refused this task start, without asking anyone", task.BlockedMessage),
+			Parts:      events.TextContent(refusalText("a policy refused this task start, without asking anyone", task.BlockedMessage)),
 		}
 	}
 	if !task.Launched {
@@ -1077,7 +1081,7 @@ func (p *projector) taskStartResult(task *AsyncTask, arcStopped bool) ModelToolM
 				ToolCallID: task.ID,
 				Outcome:    outcome,
 				IsError:    task.LaunchAnswer.IsError,
-				Content:    content,
+				Parts:      events.TextContent(content),
 			}
 		}
 		if task.LaunchResultText != "" {
@@ -1094,7 +1098,7 @@ func (p *projector) taskStartResult(task *AsyncTask, arcStopped bool) ModelToolM
 				ToolCallID: task.ID,
 				Outcome:    outcome,
 				IsError:    isErr,
-				Content:    task.LaunchResultText,
+				Parts:      events.TextContent(task.LaunchResultText),
 			}
 		}
 		if task.DispatchedSeq != nil {
@@ -1104,8 +1108,8 @@ func (p *projector) taskStartResult(task *AsyncTask, arcStopped bool) ModelToolM
 				ToolCallID: task.ID,
 				Outcome:    ModelToolOutcomeFailed,
 				IsError:    true,
-				Content: fmt.Sprintf("task %s could not be started: %s. Whether it took hold before the failure is not known, so check before starting it again.",
-					task.TaskName, resultText(task.Result)),
+				Parts: events.TextContent(fmt.Sprintf("task %s could not be started: %s. Whether it took hold before the failure is not known, so check before starting it again.",
+					task.TaskName, resultText(task.Result))),
 			}
 		}
 		// Refused before any runner was reached — a hook error or policy
@@ -1115,7 +1119,7 @@ func (p *projector) taskStartResult(task *AsyncTask, arcStopped bool) ModelToolM
 			ToolCallID: task.ID,
 			Outcome:    ModelToolOutcomeFailed,
 			IsError:    true,
-			Content:    "the task start was refused by policy",
+			Parts:      events.TextContent("the task start was refused by policy"),
 		}
 	}
 	content := fmt.Sprintf(
@@ -1134,14 +1138,18 @@ func (p *projector) taskStartResult(task *AsyncTask, arcStopped bool) ModelToolM
 	return ModelToolMessage{
 		ToolCallID: task.ID,
 		Outcome:    ModelToolOutcomeSuccess,
-		Content:    content,
+		Parts:      events.TextContent(content),
 	}
 }
 
 // toolResult renders a settled call's outcome, thinned to the configured cap.
 func (p *projector) toolResult(call *ToolCall) ModelToolMessage {
 	message := toolResult(call)
-	message.Content = p.thinToolResult(call, message.Content)
+	for i := range message.Parts {
+		if message.Parts[i].Media == nil {
+			message.Parts[i].Text = p.thinToolResult(call, message.Parts[i].Text)
+		}
+	}
 	return message
 }
 
@@ -1172,27 +1180,28 @@ func (p *projector) thinToolResult(call *ToolCall, content string) string {
 // A call that never ran says who stopped it, since a policy, a human and a
 // cancel are three different things to the model.
 func toolResult(call *ToolCall) ModelToolMessage {
+	text := resultText(call.Result)
 	message := ModelToolMessage{
 		ToolCallID: call.ID,
 		Outcome:    ModelToolOutcomeSuccess,
-		Content:    resultText(call.Result),
 	}
 	switch call.Status {
 	case ToolCallStatusFailed:
 		message.Outcome = ModelToolOutcomeFailed
 	case ToolCallStatusBlocked:
 		message.Outcome = ModelToolOutcomeBlocked
-		message.Content = refusalText("a policy refused this call, without asking anyone", message.Content)
+		text = refusalText("a policy refused this call, without asking anyone", text)
 	case ToolCallStatusRefused:
 		message.Outcome = ModelToolOutcomeRefused
-		message.Content = refusalText("a human refused this call", message.Content)
+		text = refusalText("a human refused this call", text)
 	case ToolCallStatusCancelled:
 		// A cancel only settles a call its tool never saw, so this one
 		// provably never ran. A call that was already dispatched is still
 		// pending and is reported by pendingStandIn instead.
 		message.Outcome = ModelToolOutcomeCancelled
-		message.Content = refusalText("this call was cancelled before it ran", message.Content)
+		text = refusalText("this call was cancelled before it ran", text)
 	}
+	message.Parts = toolResultParts(call.Result, text)
 	message.IsError = message.Outcome != ModelToolOutcomeSuccess
 	return message
 }
@@ -1229,6 +1238,41 @@ func resultText(value any) string {
 			return ""
 		}
 		return *typed
+	case events.ToolResult:
+		if typed.Text != "" {
+			return typed.Text
+		}
+		return events.PartsText(typed.Parts)
+	case *events.ToolResult:
+		if typed == nil {
+			return ""
+		}
+		if typed.Text != "" {
+			return typed.Text
+		}
+		return events.PartsText(typed.Parts)
 	}
 	return formatValue(value)
+}
+
+// resultParts returns the media-bearing parts of a tool result where the
+// result is structured (events.ToolResult), and nil for any other shape.
+// toolResultParts renders a settled call's result as content parts: the text
+// (already adjusted for the call's outcome) as a text part, plus the media
+// parts by reference where the result was structured (events.ToolResult).
+func toolResultParts(value any, text string) []events.ContentPart {
+	var media []events.ContentPart
+	switch typed := value.(type) {
+	case events.ToolResult:
+		media = typed.Parts
+	case *events.ToolResult:
+		if typed != nil {
+			media = typed.Parts
+		}
+	}
+	parts := make([]events.ContentPart, 0, len(media)+1)
+	if text != "" {
+		parts = append(parts, events.ContentPart{Text: text})
+	}
+	return append(parts, media...)
 }

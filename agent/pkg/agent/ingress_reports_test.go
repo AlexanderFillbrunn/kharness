@@ -173,7 +173,7 @@ func runningTaskStore(t *testing.T) *logStore {
 	store := &logStore{}
 	for _, ev := range []*events.Event{
 		{SessionID: testSessionID, AgentID: testAgentID, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: actor}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: actor}},
 		{SessionID: testSessionID, AgentID: testAgentID, ID: "msg-1", Typ: events.AssistantMessageEventType, CorrelationID: &arc,
 			Payload: events.AssistantMessagePayload{ModelID: "gpt-5", Content: "starting the audit"}},
 		{SessionID: testSessionID, AgentID: testAgentID, ID: "task-1", Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc,
@@ -201,7 +201,7 @@ func reportsFor(t *testing.T, store *logStore, enqueuer *recordingEnqueuer, repl
 	if err != nil {
 		t.Fatalf("agent.NewAgent: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), common.NoopLease{})
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}
@@ -514,7 +514,7 @@ func TestAWorkerReportsALeaseItCouldNotReach(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent.NewAgent: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), refusingLease{err: errors.New("no route to the lock service")})
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), refusingLease{err: errors.New("no route to the lock service")}, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}
@@ -536,7 +536,7 @@ func TestAWorkerRefusesAnArcFromAnotherSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent.NewAgent: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), common.NoopLease{})
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}

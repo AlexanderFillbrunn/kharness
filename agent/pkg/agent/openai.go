@@ -179,8 +179,10 @@ func (o *OpenAI) Response(ctx context.Context, t *history.ModelTranscript, opts 
 // which is what the LLM-summary compactor needs. No tools are offered: the
 // reply is a summary, not a turn.
 func (o *OpenAI) RespondToTranscript(ctx context.Context, t history.ModelTranscript, systemPrompt string) (*LLMResponse, error) {
+	// A summarizer gets no media store: media parts in the transcript are
+	// rendered as text placeholders, since the summary is prose.
 	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: o.noteRole, taskRole: o.taskRole}
-	messages, err := enc.encodeTranscript(&t, systemPrompt)
+	messages, err := enc.encodeTranscript(ctx, &t, systemPrompt)
 	if err != nil {
 		return nil, fmt.Errorf("encode transcript: %w", err)
 	}
@@ -204,7 +206,7 @@ func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *
 		opts = &LLMOptions{}
 	}
 
-	body, err := o.buildRequest(t, opts, tokSink != nil)
+	body, err := o.buildRequest(ctx, t, opts, tokSink != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -228,9 +230,9 @@ func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *
 	return lengthStop(o.asResponse(completion), completion.finishReason)
 }
 
-func (o *OpenAI) buildRequest(t *history.ModelTranscript, opts *LLMOptions, stream bool) (*openAIRequest, error) {
-	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: o.noteRole, taskRole: o.taskRole}
-	messages, err := enc.encodeTranscript(t, opts.SystemPrompt)
+func (o *OpenAI) buildRequest(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, stream bool) (*openAIRequest, error) {
+	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: o.noteRole, taskRole: o.taskRole, media: opts.Media}
+	messages, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return nil, fmt.Errorf("encode transcript: %w", err)
 	}

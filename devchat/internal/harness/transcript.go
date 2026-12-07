@@ -266,7 +266,7 @@ func (t *transcript) event(ev *events.Event) {
 		if author == "" {
 			author = "you"
 		}
-		t.blocks = append(t.blocks, &block{kind: blockUser, author: author, text: payload.Content})
+		t.blocks = append(t.blocks, &block{kind: blockUser, author: author, text: events.PartsText(payload.Content)})
 
 	case events.AssistantMessagePayload:
 		// The recorded reply settles what was said. A message with no text is

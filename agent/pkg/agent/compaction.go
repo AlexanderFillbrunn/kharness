@@ -342,7 +342,7 @@ func (PruneCompactor) Compact(_ context.Context, t history.ModelTranscript, thro
 			case history.ModelRoleUser:
 				users++
 				if firstUser == "" {
-					firstUser = m.Content
+					firstUser = events.PartsText(m.Parts)
 				}
 			case history.ModelRoleInstruction:
 				instructions++

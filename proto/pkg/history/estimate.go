@@ -19,11 +19,40 @@ func EstimateTokens(text string) int {
 	return (utf8.RuneCountInString(text) + 3) / 4
 }
 
+// MediaTokenEstimate is the flat token estimate charged for one media part
+// (an image, an audio sample) whose bytes are not in the log. Providers price
+// images by tile or resolution; a fixed figure keeps the estimate a pure
+// function of the log without decoding anything.
+const MediaTokenEstimate = 1024
+
+// EstimateParts estimates the tokens in a content part list: the text
+// heuristic over the parts' text, plus MediaTokenEstimate per media part.
+func EstimateParts(parts []events.ContentPart) int {
+	total := EstimateTokens(events.PartsText(parts))
+	for _, part := range parts {
+		if part.Media != nil {
+			total += MediaTokenEstimate
+		}
+	}
+	return total
+}
+
 // EstimateEvent estimates one event's contribution to a transcript: the
-// estimate over the event's projected text. Bookkeeping the projection never
-// emits (a dispatch, a close, a request, a suspension) estimates to zero.
+// estimate over the event's projected text, plus MediaTokenEstimate per media
+// part where the record carries structured media. Bookkeeping the projection
+// never emits (a dispatch, a close, a request, a suspension) estimates to
+// zero.
 func EstimateEvent(ev *events.Event) int {
-	return EstimateTokens(ProjectedText(ev))
+	total := EstimateTokens(ProjectedText(ev))
+	switch pl := ev.Payload.(type) {
+	case events.UserMessagePayload:
+		total += countMedia(pl.Content)
+	case events.ToolResultPayload:
+		total += mediaPartEstimate(pl.Result)
+	case events.AsyncTaskResultPayload:
+		total += mediaPartEstimate(pl.Result)
+	}
+	return total
 }
 
 // ProjectedText renders the text a projection carries for one event, standing
@@ -33,7 +62,7 @@ func EstimateEvent(ev *events.Event) int {
 func ProjectedText(ev *events.Event) string {
 	switch pl := ev.Payload.(type) {
 	case events.UserMessagePayload:
-		return pl.Content
+		return events.PartsText(pl.Content)
 	case events.AssistantMessagePayload:
 		text := pl.Content
 		if len(pl.Reasoning) > 0 {
@@ -141,7 +170,7 @@ func (h *History) records() []foldedRecord {
 		records = append(records, foldedRecord{seq: seq, estimate: estimate, turnBoundary: boundary})
 	}
 	for _, arc := range h.Arcs {
-		add(arc.Seq, EstimateTokens(h.OpeningContent(arc)), true)
+		add(arc.Seq, EstimateParts(h.OpeningParts(arc)), true)
 		for _, response := range arc.Responses {
 			text := response.Content
 			if len(response.Reasoning) > 0 {
@@ -206,6 +235,31 @@ func (h *History) records() []foldedRecord {
 	return records
 }
 
+// mediaPartEstimate charges MediaTokenEstimate per media part in a structured
+// tool result (events.ToolResult); any other result shape carries no media.
+func mediaPartEstimate(value any) int {
+	switch typed := value.(type) {
+	case events.ToolResult:
+		return countMedia(typed.Parts)
+	case *events.ToolResult:
+		if typed == nil {
+			return 0
+		}
+		return countMedia(typed.Parts)
+	}
+	return 0
+}
+
+func countMedia(parts []events.ContentPart) int {
+	n := 0
+	for _, part := range parts {
+		if part.Media != nil {
+			n++
+		}
+	}
+	return n * MediaTokenEstimate
+}
+
 // estimateTaskEvent estimates one task transcript entry the way ProjectedText
 // renders it: a notification or a result as its text, an input question or
 // answer as its message.
@@ -263,7 +317,7 @@ func (h *History) TailCap(keep int) int {
 func (h *History) estimateArcAbove(arc *Arc, watermark int) int {
 	total := 0
 	if arc.Seq > watermark {
-		total += EstimateTokens(h.OpeningContent(arc))
+		total += EstimateParts(h.OpeningParts(arc))
 	}
 	for _, response := range arc.Responses {
 		if response.Seq <= watermark {

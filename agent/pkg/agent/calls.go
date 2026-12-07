@@ -233,6 +233,12 @@ func (a Agent) invokeAndSettle(ctx context.Context, call *history.ToolCall, args
 	if herr != nil {
 		return herr
 	}
+	// Media the tool produced goes to the run's session media store and the
+	// log keeps references, before anything is written.
+	outcome, err = offloadToolMedia(ctx, state.sessionMedia, outcome)
+	if err != nil {
+		return err
+	}
 	batch := append([]*events.Event{callResult(call, outcome, state.arc.ID)}, notes...)
 
 	if _, err := a.persistAndFold(ctx, state, batch...); err != nil {
@@ -257,7 +263,11 @@ func (a Agent) recordDispatch(ctx context.Context, call *history.ToolCall, state
 
 // settleCall answers one call with what came of it.
 func (a Agent) settleCall(ctx context.Context, call *history.ToolCall, outcome ToolOutcome, state *agentState) error {
-	_, err := a.persistAndFold(ctx, state, callResult(call, outcome, state.arc.ID))
+	outcome, err := offloadToolMedia(ctx, state.sessionMedia, outcome)
+	if err != nil {
+		return err
+	}
+	_, err = a.persistAndFold(ctx, state, callResult(call, outcome, state.arc.ID))
 	return err
 }
 

@@ -2,12 +2,17 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )
 
 // ToolSet is the list of tools a request offers the model, over however many
@@ -211,6 +216,59 @@ func (r *ToolRegistry) Invoke(ctx context.Context, name string, args any) (ToolO
 	}
 
 	return ToolOutcome{Result: resultValue(result), IsError: result.IsError}, nil
+}
+
+// offloadToolMedia turns a tool outcome whose result carries media content
+// (an image, an audio sample) into a structured events.ToolResult: the media
+// bytes go into the run's session-scoped store and the log keeps references.
+// An outcome without media content is returned unchanged. A nil store is an
+// error where media is present, never a silent inline of the bytes.
+func offloadToolMedia(ctx context.Context, sessionMedia common.MediaStore, outcome ToolOutcome) (ToolOutcome, error) {
+	content, ok := outcome.Result.([]mcp.Content)
+	if !ok {
+		return outcome, nil
+	}
+	result := events.ToolResult{}
+	for _, item := range content {
+		switch typed := item.(type) {
+		case *mcp.TextContent:
+			if result.Text != "" {
+				result.Text += "\n"
+			}
+			result.Text += typed.Text
+		case *mcp.ImageContent:
+			if sessionMedia == nil {
+				return ToolOutcome{}, fmt.Errorf("tool result carries an image but the run has no media store")
+			}
+			key, err := sessionMedia.Put(ctx, typed.Data, typed.MIMEType)
+			if err != nil {
+				return ToolOutcome{}, fmt.Errorf("store tool result image: %w", err)
+			}
+			result.Parts = append(result.Parts, events.ContentPart{Media: mediaRef(key, typed.MIMEType, typed.Data)})
+		case *mcp.AudioContent:
+			if sessionMedia == nil {
+				return ToolOutcome{}, fmt.Errorf("tool result carries audio but the run has no media store")
+			}
+			key, err := sessionMedia.Put(ctx, typed.Data, typed.MIMEType)
+			if err != nil {
+				return ToolOutcome{}, fmt.Errorf("store tool result audio: %w", err)
+			}
+			result.Parts = append(result.Parts, events.ContentPart{Media: mediaRef(key, typed.MIMEType, typed.Data)})
+		}
+	}
+	outcome.Result = result
+	return outcome, nil
+}
+
+// mediaRef builds the log's reference to stored media bytes.
+func mediaRef(key, mime string, raw []byte) *events.MediaRef {
+	sum := sha256.Sum256(raw)
+	return &events.MediaRef{
+		Key:    key,
+		Mime:   mime,
+		Size:   int64(len(raw)),
+		SHA256: hex.EncodeToString(sum[:]),
+	}
 }
 
 // resultValue reduces a tool result to the one value the log keeps, preferring

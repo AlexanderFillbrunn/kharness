@@ -50,6 +50,7 @@ type Config struct {
 	Store       string `env:"KHARNESS_STORE"`
 	Migrate     bool   `env:"KHARNESS_MIGRATE" default:"true"`
 	Hooks       string `env:"KHARNESS_HOOKS"`
+	MediaDir    string `env:"KHARNESS_MEDIA_DIR" default:".kharnass-media"`
 }
 
 func main() {
@@ -146,10 +147,15 @@ func main() {
 		hooks = wh.Hooks()
 	}
 
+	mediaProvider, err := common.NewFileMediaStoreProvider(cfg.MediaDir)
+	if err != nil {
+		logger.Error("media store", "error", err)
+		os.Exit(1)
+	}
 	srv := &api.Server{
 		Persistor: persistor, Source: source, Enqueuer: enqueuer,
 		Cancels: cancels, Broker: broker, Hints: hints,
-		Agents: agents, Sessions: sessions,
+		Agents: agents, Sessions: sessions, Media: mediaProvider,
 		Token: cfg.APIToken, Hooks: hooks, Logger: logger,
 	}
 	logger.Info("api listening", "addr", cfg.Addr)

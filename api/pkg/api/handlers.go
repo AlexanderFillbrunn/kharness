@@ -389,8 +389,8 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req apiproto.SendMessageRequest
-	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.Content) == "" {
-		writeErr(w, http.StatusBadRequest, "a JSON body with content is required")
+	if err := decodeJSON(r, &req); err != nil || (strings.TrimSpace(req.Content) == "" && len(req.Attachments) == 0) {
+		writeErr(w, http.StatusBadRequest, "a JSON body with content or attachments is required")
 		return
 	}
 	if s.Hooks.BeforeMessage != nil {
@@ -400,7 +400,8 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	arc, stored, err := postMessage(r.Context(), s.Persistor, s.Enqueuer, sess, req.Content, s.logger())
+	parts := events.TextContent(req.Content)
+	arc, stored, err := postMessage(r.Context(), s.Persistor, s.Enqueuer, s.Media, sess, parts, req.Attachments, s.logger())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -441,7 +442,7 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 		var content string
 		switch pl := ev.Payload.(type) {
 		case events.UserMessagePayload:
-			role, content = history.MessageRoleUser, pl.Content
+			role, content = history.MessageRoleUser, events.PartsText(pl.Content)
 		case events.AssistantMessagePayload:
 			role, content = history.MessageRoleAssistant, pl.Content
 		default:

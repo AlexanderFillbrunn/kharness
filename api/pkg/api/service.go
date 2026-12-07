@@ -2,10 +2,14 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 
+	apiproto "fillbrunn.ai/kube-agent/proto/pkg/api"
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
@@ -81,15 +85,43 @@ func openSession(ctx context.Context, agents catalog.AgentStore, sessions catalo
 // opening USER_MESSAGE is written before the enqueue, so the log names the
 // arc before anything works it. The arc ID is minted here, never by the
 // client.
-func postMessage(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, sess *catalog.Session, content string, logger *slog.Logger) (string, []*events.Event, error) {
+//
+// Attachments are written to the session's media store — minted from the
+// provider with the bare session ID as the namespace — before the opening
+// event is persisted, so the log carries references, never bytes.
+func postMessage(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, media common.MediaStoreProvider, sess *catalog.Session, parts []events.ContentPart, attachments []apiproto.AttachmentDTO, logger *slog.Logger) (string, []*events.Event, error) {
 	arc := common.NewEventID()
+	if len(attachments) > 0 && media == nil {
+		return "", nil, errors.New("the server has no media store provider, attachments are not accepted")
+	}
+	for _, att := range attachments {
+		raw, err := base64.StdEncoding.DecodeString(att.Data)
+		if err != nil {
+			return "", nil, fmt.Errorf("decode attachment: %w", err)
+		}
+		sessionMedia, err := media.Store(sess.ID)
+		if err != nil {
+			return "", nil, fmt.Errorf("mint the session media store: %w", err)
+		}
+		key, err := sessionMedia.Put(ctx, raw, att.Mime)
+		if err != nil {
+			return "", nil, fmt.Errorf("store attachment: %w", err)
+		}
+		sum := sha256.Sum256(raw)
+		parts = append(parts, events.ContentPart{Media: &events.MediaRef{
+			Key:    key,
+			Mime:   att.Mime,
+			Size:   int64(len(raw)),
+			SHA256: hex.EncodeToString(sum[:]),
+		}})
+	}
 	opening := &events.Event{
 		SessionID:     sess.ID,
 		AgentID:       sess.Agent,
 		Typ:           events.UserMessageEventType,
 		CorrelationID: &arc,
 		Actor:         sess.Actor,
-		Payload:       events.UserMessagePayload{Content: content, Actor: sess.Actor},
+		Payload:       events.UserMessagePayload{Content: parts, Actor: sess.Actor},
 	}
 	stored, err := p.Persist(ctx, opening)
 	if err != nil {

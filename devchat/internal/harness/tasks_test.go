@@ -72,7 +72,7 @@ func newHarness(t *testing.T, replies ...*agent.LLMResponse) *harness {
 
 	persistor := common.MintIdentity(common.GuardCancellation(store, store))
 	cancels := common.NewMemCancels()
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(),
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(), common.NewMemMediaStoreProvider(),
 		agent.WithCancelWatcher(cancels),
 		agent.WithTaskController(runner))
 	if err != nil {
@@ -215,8 +215,8 @@ func TestATaskAsksTheUserAndFinishes(t *testing.T) {
 	if ask == nil {
 		t.Fatalf("no arc %s for the ask; arcs are %d", askArc, len(folded.Arcs))
 	}
-	if !strings.Contains(ask.Content, "asks a question") || !strings.Contains(ask.Content, "which of kube-system") {
-		t.Errorf("ask arc content = %q, want the task note and the question", ask.Content)
+	if !strings.Contains(events.PartsText(ask.Parts), "asks a question") || !strings.Contains(events.PartsText(ask.Parts), "which of kube-system") {
+		t.Errorf("ask arc content = %q, want the task note and the question", events.PartsText(ask.Parts))
 	}
 	if ask.OpenedByTask != task.ID {
 		t.Errorf("ask arc opened by %q, want the task %s", ask.OpenedByTask, task.ID)
@@ -296,11 +296,11 @@ func TestATaskAsksTheUserAndFinishes(t *testing.T) {
 		if arc.ID != task.ResultArc {
 			continue
 		}
-		if !strings.Contains(arc.Content, "returned results") {
-			t.Errorf("result arc content = %q, want the task note and the result", arc.Content)
+		if !strings.Contains(events.PartsText(arc.Parts), "returned results") {
+			t.Errorf("result arc content = %q, want the task note and the result", arc.Parts[0].Text)
 		}
-		if result, _ := task.Result.(string); !strings.Contains(arc.Content, result) {
-			t.Errorf("result arc content = %q, want the task's result %q carried whole", arc.Content, result)
+		if result, _ := task.Result.(string); !strings.Contains(arc.Parts[0].Text, result) {
+			t.Errorf("result arc content = %q, want the task's result %q carried whole", arc.Parts[0].Text, result)
 		}
 		if last := arc.Responses[len(arc.Responses)-1].Content; !strings.Contains(last, "two problems") {
 			t.Errorf("the result arc's last reply is %q, want it to report what the task found", last)
@@ -394,7 +394,7 @@ func TestReopeningALogSettlesAbandonedTasks(t *testing.T) {
 	arc := "arc-1"
 	for _, ev := range []*events.Event{
 		{SessionID: h.session.id, AgentID: localAgentID, Typ: events.UserMessageEventType, ID: arc, CorrelationID: &arc, Actor: h.session.actor,
-			Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: h.session.actor}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: h.session.actor}},
 		{SessionID: h.session.id, AgentID: localAgentID, Typ: events.AssistantMessageEventType, ID: "msg-1", CorrelationID: &arc,
 			Payload: events.AssistantMessagePayload{ModelID: "test", Content: "running"}},
 		{SessionID: h.session.id, AgentID: localAgentID, Typ: events.AsyncTaskInvokeEventType, ID: "task-1", CorrelationID: &arc, Actor: h.session.actor,

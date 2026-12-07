@@ -110,6 +110,13 @@ type RunOptions struct {
 	// item's session (common.InSession). Nil means the run has no controller:
 	// task tool calls are settled as errors.
 	Controller common.TaskController
+
+	// SessionMedia is the media store scoped to the run's session, minted by
+	// the worker from its MediaStoreProvider with the bare session ID as the
+	// namespace. It resolves the media references the transcript carries and
+	// receives the media tool results produce. Required: a run without one
+	// cannot encode a transcript that might carry a media part.
+	SessionMedia common.MediaStore
 }
 
 type agentState struct {
@@ -124,6 +131,10 @@ type agentState struct {
 	// RunOptions.Controller, stamped by the worker. Nil where the run has
 	// none, in which case task tool calls are settled as errors.
 	tasks common.TaskController
+
+	// sessionMedia is the run's session-scoped media store,
+	// RunOptions.SessionMedia, stamped by the worker.
+	sessionMedia common.MediaStore
 
 	// writeMu serializes persistAndFold. A wave settles its calls from
 	// several goroutines at once, and the fold demands events in seq order,
@@ -166,6 +177,9 @@ func (a Agent) Run(ctx context.Context, run RunOptions) (err error) {
 	if run.History == nil {
 		return errors.New("a run needs a history")
 	}
+	if run.SessionMedia == nil {
+		return errors.New("a run needs a session media store")
+	}
 
 	var arc *history.Arc
 	for _, candidate := range slices.Backward(run.History.Arcs) {
@@ -201,6 +215,7 @@ func (a Agent) Run(ctx context.Context, run RunOptions) (err error) {
 		persistor:       run.Persistor,
 		tokens:          run.Tokens,
 		tasks:           run.Controller,
+		sessionMedia:    run.SessionMedia,
 		onCompactionDue: run.OnCompactionDue,
 		hooks:           hooks,
 		outcome:         RunFinished,

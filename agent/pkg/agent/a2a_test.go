@@ -141,7 +141,7 @@ func TestWithA2AStartsRemoteTasks(t *testing.T) {
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
 	// No RunOptions.Controller: the agent's own task source stands in.
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -185,7 +185,7 @@ func TestWithA2AStartsRemoteTasks(t *testing.T) {
 
 	// The synthesized start result carries the launch response, so the
 	// server-generated context id reaches the model to reuse for follow-ups.
-	if text := projectedTaskResult(t, h, testArcID, invokes[0].ID).Content; !strings.Contains(text, "ctx-1") {
+	if text := events.PartsText(projectedTaskResult(t, h, testArcID, invokes[0].ID).Parts); !strings.Contains(text, "ctx-1") {
 		t.Errorf("projected start result = %q, want it to carry the launch response's context id ctx-1", text)
 	}
 }

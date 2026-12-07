@@ -20,7 +20,7 @@ func TestPrintHistoryIncludesAllHistoryRecords(t *testing.T) {
 	history := &History{
 		LastSeq: 9,
 		Arcs: []*Arc{{
-			ID: "arc-1", Seq: 1, Timestamp: now, Content: "Hello\nthere", Actor: actor,
+			ID: "arc-1", Seq: 1, Timestamp: now, Parts: events.TextContent("Hello\nthere"), Actor: actor,
 			Responses: []*AssistantMessage{{
 				ID: "message-1", Seq: 2, CorrelationID: "arc-1", Timestamp: now,
 				Content: "Looking it up.", VendorID: &vendorID,
@@ -70,7 +70,7 @@ func TestPrintHistoryOmitsEmptySectionsOfAnArc(t *testing.T) {
 	now := time.Date(2026, time.September, 16, 12, 0, 0, 0, time.UTC)
 	history := &History{
 		Arcs: []*Arc{{
-			ID: "arc-1", Seq: 0, Timestamp: now, Content: "Hello", Actor: &users.Actor{UserID: "user-1"},
+			ID: "arc-1", Seq: 0, Timestamp: now, Parts: events.TextContent("Hello"), Actor: &users.Actor{UserID: "user-1"},
 			Responses: []*AssistantMessage{{ID: "message-1", Seq: 1, CorrelationID: "arc-1", Timestamp: now, Content: "Hi."}},
 		}},
 	}
@@ -91,7 +91,7 @@ func TestRenderChatIncludesMessagesAndToolActivity(t *testing.T) {
 	now := time.Date(2026, time.September, 16, 12, 0, 0, 0, time.UTC)
 	history := &History{
 		Arcs: []*Arc{{
-			ID: "arc-1", Timestamp: now, Content: "Hello", Actor: &users.Actor{UserID: "user-1"},
+			ID: "arc-1", Timestamp: now, Parts: events.TextContent("Hello"), Actor: &users.Actor{UserID: "user-1"},
 			Responses: []*AssistantMessage{{
 				ID: "message-1", CorrelationID: "arc-1", Timestamp: now, Content: "I found it.",
 				ToolCalls: []*ToolCall{{

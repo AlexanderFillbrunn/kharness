@@ -38,7 +38,7 @@ func runningModel(t *testing.T, arc string) (model, context.Context, *common.Fil
 	// arc the fold never saw is an error, not a cancel.
 	if _, err := s.persistor.Persist(context.Background(), &events.Event{
 		SessionID: s.id, AgentID: localAgentID, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-		Payload: events.UserMessagePayload{Content: "what is pending?", Actor: actor},
+		Payload: events.UserMessagePayload{Content: events.TextContent("what is pending?"), Actor: actor},
 	}); err != nil {
 		t.Fatalf("Persist: %v", err)
 	}
