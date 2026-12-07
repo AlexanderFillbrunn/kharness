@@ -28,39 +28,39 @@ import (
 // MCPServerConfig configures one MCP server whose tools an agent offers.
 type MCPServerConfig struct {
 	// Name identifies the server in errors and log lines.
-	Name string
+	Name string `yaml:"name"`
 
 	// Endpoint is the server's streamable HTTP endpoint. Ignored when
 	// Transport is set.
-	Endpoint string
+	Endpoint string `yaml:"endpoint"`
 
 	// Transport is an optional custom transport (stdio, SSE, in-memory), for
 	// servers that are not streamable-HTTP or for tests.
-	Transport mcp.Transport
+	Transport mcp.Transport `yaml:"-"`
 
 	// Prefix is prepended to every remote tool's name as offered to the
 	// model, so a remote name can be namespaced away from local tools.
-	Prefix string
+	Prefix string `yaml:"prefix"`
 
 	// HTTPClient is the client for HTTP transports. When nil, one is built
 	// from the resolved AuthKey and Headers; pass one to control TLS, proxies, timeouts.
-	HTTPClient *http.Client
+	HTTPClient *http.Client `yaml:"-"`
 
 	// AuthKey names the secret the bearer token is resolved from, per actor
 	// in the context, via the SecretStore given to WithMCP. The token itself
 	// never appears in the config.
-	AuthKey string
+	AuthKey string `yaml:"auth_key"`
 
 	// Headers are sent on every request, after AuthToken.
-	Headers map[string]string
+	Headers map[string]string `yaml:"headers"`
 
 	// ConnectTimeout bounds the connect and the initial tool listing. Zero
 	// means DefaultMCPConnectTimeout.
-	ConnectTimeout time.Duration
+	ConnectTimeout time.Duration `yaml:"connect_timeout"`
 
 	// Logger receives the bridge's records, tagged component=mcp. Nil means
 	// slog.Default().
-	Logger *slog.Logger
+	Logger *slog.Logger `yaml:"-"`
 }
 
 // DefaultMCPConnectTimeout is how long WithMCP waits for the server to

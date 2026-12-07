@@ -144,7 +144,6 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 // that the ref travelled: the factory is where a settings file says gpt-5 and
 // a client says it back.
 type namedLLM struct {
-	HistoryProjector
 	name string
 }
 
@@ -256,7 +255,6 @@ func TestFileResolverRefusesAnUnknownModelSource(t *testing.T) {
 // roleLLM is a named model that can also carry a task role, the way an
 // encoder-backed client can.
 type roleLLM struct {
-	HistoryProjector
 	namedLLM
 	role string
 }

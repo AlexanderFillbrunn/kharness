@@ -67,17 +67,17 @@ func (c *AgentConfig) compactionEnabled() bool {
 // them for the run and for the compaction worker alike.
 type TranscriptLimits struct {
 	// KeepRecentTokens is the tail of the log the cut must leave above it.
-	KeepRecentTokens int
+	KeepRecentTokens int `yaml:"keep_recent_tokens"`
 
 	// MaxToolResultChars caps what one tool result may contribute to a
 	// transcript, in characters. The log keeps the whole result. Negative
 	// disables the cap.
-	MaxToolResultChars int
+	MaxToolResultChars int `yaml:"max_tool_result_chars"`
 
 	// ArcThresholdTokens is the size an arc's log may reach before the bound
 	// rule draws the line at its live boundary rather than its opening, and
 	// before a spanning arc renders as a skeleton. Negative disables both.
-	ArcThresholdTokens int
+	ArcThresholdTokens int `yaml:"arc_threshold_tokens"`
 }
 
 // projectionOptions carries the limits to a projection of the log.

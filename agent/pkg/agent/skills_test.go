@@ -173,7 +173,6 @@ func TestLoadSkillNameCollidesWithToolsAndTasks(t *testing.T) {
 
 // recordingLLM remembers the options one call was made with.
 type recordingLLM struct {
-	HistoryProjector
 	opts *LLMOptions
 }
 

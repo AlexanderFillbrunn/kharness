@@ -106,15 +106,12 @@ type LLMToolCall struct {
 	Args     any
 }
 
-// LLM is one model: the client that answers over a transcript, plus the
-// projection that shapes the log into that model's transcript. Projecting is
-// a pure function of the history — the generic history projection is the
-// default (HistoryProjector), and a provider overrides it where its wire
-// format wants a different shape. The calls below take an already-projected
-// transcript: an LLM encodes what it is given and calls the provider.
+// LLM is one model: the client that answers over a transcript. The transcript
+// handed in is already projected by the caller: an LLM encodes what it is
+// given into the provider's wire format and calls the provider, and never
+// sees the log. Projecting is a pure function of the history, and it lives
+// in pkg/history with the agent that runs it.
 type LLM interface {
-	Projector
-
 	// StreamResponse and Response return a *ContextOverflowError where the
 	// provider rejects the transcript as over budget. Where the signal was a
 	// final length stop, StreamResponse returns the partial reply non-nil
@@ -139,7 +136,7 @@ func (a Agent) llmStep(ctx context.Context, state *agentState) error {
 	// The projection happens here rather than inside the model client: it is
 	// a pure function of the log, and the LLM only encodes what it is handed.
 	// The arc being worked is the projection's target.
-	transcript, err := a.model.Project(state.history, state.arc.ID, state.modes, a.config.projectionOptions())
+	transcript, err := state.history.Project(state.arc.ID, state.modes, a.config.projectionOptions())
 	if err != nil {
 		return fmt.Errorf("project arc %s: %w", state.arc.ID, err)
 	}

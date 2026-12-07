@@ -10,7 +10,7 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-type stubLLM struct{ HistoryProjector }
+type stubLLM struct{}
 
 func (stubLLM) StreamResponse(context.Context, *history.ModelTranscript, *LLMOptions, common.Sink[Token]) (*LLMResponse, error) {
 	return &LLMResponse{}, nil

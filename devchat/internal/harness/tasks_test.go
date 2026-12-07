@@ -18,7 +18,6 @@ import (
 // scriptLLM answers with a canned reply per turn. The order is the order the
 // agent asks in, which is what the test is checking as much as anything.
 type scriptLLM struct {
-	agent.HistoryProjector
 	replies []*agent.LLMResponse
 	calls   int
 }

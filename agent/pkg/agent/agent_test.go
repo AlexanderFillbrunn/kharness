@@ -139,7 +139,6 @@ func TestRecordResponseNamesThePersistedMessage(t *testing.T) {
 // scripted error — a *ContextOverflowError where the script means an
 // over-budget rejection.
 type scriptedLLM struct {
-	HistoryProjector
 	replies []*LLMResponse
 	failure error
 	calls   int
@@ -546,7 +545,6 @@ func TestAReplyAndItsCallsAreOneWrite(t *testing.T) {
 // cancellingLLM answers and then cancels the run, which is the window between
 // the model having spoken and the log having heard it.
 type cancellingLLM struct {
-	HistoryProjector
 	reply  *LLMResponse
 	cancel context.CancelFunc
 }

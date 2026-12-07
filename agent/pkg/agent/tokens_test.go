@@ -14,7 +14,6 @@ import (
 
 // streamingLLM writes a reply a piece at a time, the way a provider does.
 type streamingLLM struct {
-	HistoryProjector
 	pieces []string
 	reply  *LLMResponse
 }
