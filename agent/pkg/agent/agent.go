@@ -34,9 +34,9 @@ type Agent struct {
 	config *AgentConfig
 	tools  ToolProvider
 
-	// model is the resolved model: the client the agent asks, which also
-	// carries the projection that shapes transcripts into its wire format.
-	model LLM
+	// The model is not held here: it is resolved per run by the worker, with
+	// the run's actor and session, and arrives as RunOptions.LLM. An agent
+	// built once serves many sessions, so no single client fits it.
 
 	// systemPrompt is the config's prompt with the skills catalog appended,
 	// built once at NewAgent rather than per run. See WithSkills.
@@ -117,6 +117,11 @@ type RunOptions struct {
 	// receives the media tool results produce. Required: a run without one
 	// cannot encode a transcript that might carry a media part.
 	SessionMedia common.MediaStore
+
+	// LLM is the model this run asks, resolved by the worker for this run:
+	// the credential resolved for the run's actor, the session media store
+	// built in. Required — an agent holds no client of its own.
+	LLM LLM
 }
 
 type agentState struct {
@@ -135,6 +140,10 @@ type agentState struct {
 	// sessionMedia is the run's session-scoped media store,
 	// RunOptions.SessionMedia, stamped by the worker.
 	sessionMedia common.MediaStore
+
+	// llm is the run's model, RunOptions.LLM, resolved by the worker for
+	// this run's actor and session.
+	llm LLM
 
 	// writeMu serializes persistAndFold. A wave settles its calls from
 	// several goroutines at once, and the fold demands events in seq order,
@@ -180,6 +189,9 @@ func (a Agent) Run(ctx context.Context, run RunOptions) (err error) {
 	if run.SessionMedia == nil {
 		return errors.New("a run needs a session media store")
 	}
+	if run.LLM == nil {
+		return errors.New("a run needs a model")
+	}
 
 	var arc *history.Arc
 	for _, candidate := range slices.Backward(run.History.Arcs) {
@@ -216,6 +228,7 @@ func (a Agent) Run(ctx context.Context, run RunOptions) (err error) {
 		tokens:          run.Tokens,
 		tasks:           run.Controller,
 		sessionMedia:    run.SessionMedia,
+		llm:             run.LLM,
 		onCompactionDue: run.OnCompactionDue,
 		hooks:           hooks,
 		outcome:         RunFinished,

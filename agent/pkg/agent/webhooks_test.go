@@ -75,7 +75,7 @@ func closeWebhooks(t *testing.T, w *Webhooks) {
 	}
 }
 
-func webhookAgent(t *testing.T, invoked *bool, opts ...AgentOption) *Agent {
+func webhookAgent(t *testing.T, invoked *bool, opts ...AgentOption) (*Agent, LLM) {
 	t.Helper()
 	registry := registryWith(t, "delete_pod", func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		*invoked = true
@@ -85,18 +85,18 @@ func webhookAgent(t *testing.T, invoked *bool, opts ...AgentOption) *Agent {
 		toolCallReply("call_1", "delete_pod", map[string]any{"name": "web-1"}),
 		finalReply("not deleting anything"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, registry, llm, opts...)
+	agent, err := NewAgent(&AgentConfig{}, registry, opts...)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	return agent
+	return agent, llm
 }
 
-func runWebhookAgent(t *testing.T, agent *Agent) (*fakePersistor, *history.History) {
+func runWebhookAgent(t *testing.T, agent *Agent, llm LLM) (*fakePersistor, *history.History) {
 	t.Helper()
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	return persistor, h
@@ -116,8 +116,8 @@ func TestSyncWebhookDecidesBlock(t *testing.T) {
 		t.Fatalf("NewWebhooks: %v", err)
 	}
 	invoked := false
-	agent := webhookAgent(t, &invoked, WithWebhooks(w))
-	persistor, h := runWebhookAgent(t, agent)
+	agent, llm := webhookAgent(t, &invoked, WithWebhooks(w))
+	persistor, h := runWebhookAgent(t, agent, llm)
 	closeWebhooks(t, w)
 
 	if invoked {
@@ -164,8 +164,8 @@ func TestSyncWebhookFailClosed(t *testing.T) {
 		t.Fatalf("NewWebhooks: %v", err)
 	}
 	invoked := false
-	agent := webhookAgent(t, &invoked, WithWebhooks(w))
-	persistor, _ := runWebhookAgent(t, agent)
+	agent, llm := webhookAgent(t, &invoked, WithWebhooks(w))
+	persistor, _ := runWebhookAgent(t, agent, llm)
 	closeWebhooks(t, w)
 
 	if invoked {
@@ -198,8 +198,8 @@ func TestSyncWebhookFailOpen(t *testing.T) {
 		t.Fatalf("NewWebhooks: %v", err)
 	}
 	invoked := false
-	agent := webhookAgent(t, &invoked, WithWebhooks(w))
-	_, h := runWebhookAgent(t, agent)
+	agent, llm := webhookAgent(t, &invoked, WithWebhooks(w))
+	_, h := runWebhookAgent(t, agent, llm)
 	closeWebhooks(t, w)
 
 	if !invoked {
@@ -224,7 +224,7 @@ func TestWebhooksReplaceLocalHooks(t *testing.T) {
 		t.Fatalf("NewWebhooks: %v", err)
 	}
 	invoked := false
-	agent := webhookAgent(t, &invoked,
+	agent, llm := webhookAgent(t, &invoked,
 		WithHooks(Hooks{
 			BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 				return ToolCallEffects{}, nil // would allow; must not be consulted
@@ -232,7 +232,7 @@ func TestWebhooksReplaceLocalHooks(t *testing.T) {
 		}),
 		WithWebhooks(w),
 	)
-	persistor, _ := runWebhookAgent(t, agent)
+	persistor, _ := runWebhookAgent(t, agent, llm)
 	closeWebhooks(t, w)
 
 	if invoked {
@@ -268,8 +268,8 @@ func TestAsyncBeforeIsPassThrough(t *testing.T) {
 		t.Fatalf("NewWebhooks: %v", err)
 	}
 	invoked := false
-	agent := webhookAgent(t, &invoked, WithWebhooks(w))
-	_, h := runWebhookAgent(t, agent)
+	agent, llm := webhookAgent(t, &invoked, WithWebhooks(w))
+	_, h := runWebhookAgent(t, agent, llm)
 	closeWebhooks(t, w)
 
 	if !invoked {
@@ -307,8 +307,8 @@ func TestSyncInfoHookNeverFailsRun(t *testing.T) {
 		t.Fatalf("NewWebhooks: %v", err)
 	}
 	invoked := false
-	agent := webhookAgent(t, &invoked, WithWebhooks(w))
-	_, h := runWebhookAgent(t, agent)
+	agent, llm := webhookAgent(t, &invoked, WithWebhooks(w))
+	_, h := runWebhookAgent(t, agent, llm)
 	closeWebhooks(t, w)
 
 	if !invoked || h.Arcs[0].Status() != history.ArcStatusDone {

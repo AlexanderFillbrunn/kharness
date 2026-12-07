@@ -233,5 +233,5 @@ func resolveAuth(ctx context.Context, secrets common.SecretStore, key string) (s
 	if secrets == nil {
 		return "", fmt.Errorf("auth key %q named but no secret store given", key)
 	}
-	return secrets.Get(ctx, users.ActorFrom(ctx).String(), key)
+	return secrets.Get(ctx, users.ActorFrom(ctx), key)
 }

@@ -9,6 +9,7 @@ import (
 
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
+	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
 // ArcWorker runs the agent over an arc that already exists, under the lease
@@ -45,6 +46,16 @@ type ArcWorker struct {
 	// framework imposes no key structure beyond that. Required, because a
 	// run needs a store to resolve the media a transcript may carry.
 	media common.MediaStoreProvider
+
+	// models resolves the model each work item's run asks, per run: the
+	// credential for the arc's actor, the session media store built in.
+	// Required, same rule as the media provider.
+	models ModelResolver
+
+	// secrets resolves the model credential for the arc's actor, under the
+	// model ref as the opaque key. Nil resolves an empty credential, for
+	// processes whose models need none.
+	secrets common.SecretStore
 
 	// modes is how much of the log the worker's runs disclose in their
 	// projections.
@@ -131,11 +142,11 @@ func WithSnapshotPolicy(policy SnapshotPolicy) ArcWorkerOption {
 // worker without a provider cannot mint one. Where the same backend serves
 // other concerns too, the provider passed here is already decorated
 // (common.PrefixMediaStoreProvider); the framework adds no prefix of its own.
-func NewArcWorker(persistor common.EventPersistor, source common.EventSource, resolver AgentResolver, lease ArcLease, media common.MediaStoreProvider, options ...ArcWorkerOption) (*ArcWorker, error) {
-	if persistor == nil || source == nil || resolver == nil || lease == nil || media == nil {
-		return nil, errors.New("an arc worker needs a persistor, a source, a resolver, a lease and a media store provider")
+func NewArcWorker(persistor common.EventPersistor, source common.EventSource, resolver AgentResolver, lease ArcLease, media common.MediaStoreProvider, models ModelResolver, secrets common.SecretStore, options ...ArcWorkerOption) (*ArcWorker, error) {
+	if persistor == nil || source == nil || resolver == nil || lease == nil || media == nil || models == nil {
+		return nil, errors.New("an arc worker needs a persistor, a source, a resolver, a lease, a media store provider and a model resolver")
 	}
-	worker := &ArcWorker{persistor: persistor, source: source, resolver: resolver, lease: lease, media: media, modes: history.DefaultModes()}
+	worker := &ArcWorker{persistor: persistor, source: source, resolver: resolver, lease: lease, media: media, models: models, secrets: secrets, modes: history.DefaultModes()}
 	for _, option := range options {
 		option(worker)
 	}
@@ -209,6 +220,24 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 	if err != nil {
 		return false, fmt.Errorf("mint the session media store for %s: %w", ref.SessionID, err)
 	}
+	// The model is resolved for this run, through the worker's model
+	// resolver: the credential for the arc's actor under the model ref as the
+	// opaque key, the session media store built in. The actor is passed
+	// explicitly — the worker knows whose arc this is; nothing reads it from
+	// the context.
+	actor := arcActor(h, ref.ArcID)
+	modelRef := agent.config.Model.Ref
+	var credential string
+	if w.secrets != nil {
+		credential, err = w.secrets.Get(ctx, actor, modelRef)
+		if err != nil {
+			return false, fmt.Errorf("resolve the credential for %s as %s: %w", modelRef, actor.String(), err)
+		}
+	}
+	runLLM, err := w.models.ResolveModel(ctx, modelRef, credential, sessionMedia, agent.config.Model.DefaultTaskRole)
+	if err != nil {
+		return false, fmt.Errorf("resolve the model for arc %s: %w", ref, err)
+	}
 	runOpts := RunOptions{
 		Persistor:    common.AsSession(ref.SessionID, common.AsAgent(agentID, w.persistor)),
 		History:      h,
@@ -216,6 +245,7 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 		Modes:        w.modes,
 		Tokens:       w.tokenSink(ctx, ref),
 		SessionMedia: sessionMedia,
+		LLM:          runLLM,
 		OnCompactionDue: func(notifyCtx context.Context, requestID string) {
 			w.notifyCompactionDue(notifyCtx, ref.SessionID, requestID, agentID)
 		},
@@ -231,6 +261,28 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 	// more, so it does not touch the run's result.
 	saveSnapshot(ctx, log, w.persistor, ref.SessionID, h, snapInfo, w.snapshots)
 	return true, runErr
+}
+
+// arcActor returns the actor that opened the arc, for per-actor resolution:
+// the credential and the media store of a run belong to whoever asked. A
+// task-opened arc carries the task event's actor; an arc with none resolves
+// as the empty actor, which a store reads as the shared credential.
+func arcActor(h *history.History, arcID string) users.Actor {
+	for _, arc := range h.Arcs {
+		if arc.ID == arcID && arc.Actor != nil {
+			return *arc.Actor
+		}
+	}
+	return users.Actor{}
+}
+
+// sessionActor returns the actor of the session's first arc, for a compaction
+// item, which names a session rather than an arc.
+func sessionActor(h *history.History) users.Actor {
+	if len(h.Arcs) > 0 && h.Arcs[0].Actor != nil {
+		return *h.Arcs[0].Actor
+	}
+	return users.Actor{}
 }
 
 // notifyCompactionDue hands a run's compaction notification to the starter.

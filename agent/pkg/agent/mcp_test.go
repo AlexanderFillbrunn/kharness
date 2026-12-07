@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
 // testSecrets is a SecretStore over a fixed map, for tests.
 type testSecrets map[string]string
 
-func (s testSecrets) Get(_ context.Context, _, key string) (string, error) {
+func (s testSecrets) Get(_ context.Context, _ users.Actor, key string) (string, error) {
 	if v, ok := s[key]; ok {
 		return v, nil
 	}
@@ -52,7 +54,8 @@ func TestWithMCPBridgesRemoteTools(t *testing.T) {
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
-	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	_ = &scriptedLLM{}
+	agent, err := NewAgent(nil, NewToolRegistry(), WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name:      "test",
 		Transport: clientTransport,
 	}))
@@ -86,7 +89,8 @@ func TestWithMCPPrefix(t *testing.T) {
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
-	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	_ = &scriptedLLM{}
+	agent, err := NewAgent(nil, NewToolRegistry(), WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "test", Transport: clientTransport, Prefix: "fs_",
 	}))
 	if err != nil {
@@ -115,7 +119,8 @@ func TestWithMCPNameCollisionFailsBuild(t *testing.T) {
 	if err := local.RegisterTool(&mcp.Tool{Name: "echo"}, nil); err != nil {
 		t.Fatalf("RegisterTool: %v", err)
 	}
-	_, err := NewAgent(nil, local, &scriptedLLM{}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	_ = &scriptedLLM{}
+	_, err := NewAgent(nil, local, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "test", Transport: clientTransport,
 	}))
 	if err == nil || !strings.Contains(err.Error(), "echo") {
@@ -137,7 +142,8 @@ func TestWithMCPAuthHeaders(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	_ = &scriptedLLM{}
+	agent, err := NewAgent(nil, NewToolRegistry(), WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "auth", Endpoint: srv.URL,
 		AuthKey: "fs_mcp_token", Headers: map[string]string{"X-Tenant": "acme"},
 	}))
@@ -156,7 +162,8 @@ func TestWithMCPAuthHeaders(t *testing.T) {
 func TestWithMCPUnreachableFailsBuild(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
-	_, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	_ = &scriptedLLM{}
+	_, err := NewAgent(nil, NewToolRegistry(), WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "down", Endpoint: srv.URL, ConnectTimeout: 0,
 	}))
 	if err == nil {
@@ -183,7 +190,8 @@ func TestWithMCPCallCancellation(t *testing.T) {
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
-	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	_ = &scriptedLLM{}
+	agent, err := NewAgent(nil, NewToolRegistry(), WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "test", Transport: clientTransport,
 	}))
 	if err != nil {

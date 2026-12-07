@@ -10,6 +10,7 @@ import (
 
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
+	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
 // This file holds compaction in the agent: the loop's budget checks and the
@@ -294,7 +295,10 @@ type CompactionPlan struct {
 // equipping a worker to compact a session are two decisions: a process that
 // only ever compacts never builds the former.
 type CompactionResolver interface {
-	ResolveCompaction(ctx context.Context, agentID string) (*CompactionPlan, error)
+	// ResolveCompaction answers what a compaction of one agent needs, for the
+	// session being compacted: the model is resolved with the actor given
+	// and the session's media store, the way a run's is.
+	ResolveCompaction(ctx context.Context, agentID string, actor users.Actor, sessionMedia common.MediaStore) (*CompactionPlan, error)
 }
 
 // TranscriptLLM is an LLM that can be called over an already-projected
@@ -409,6 +413,11 @@ type CompactionWorker struct {
 	enqueuer  common.WorkEnqueuer
 	modes     history.Modes
 
+	// media mints the session-scoped media store the compaction's model is
+	// built with, called with the bare session ID as the namespace.
+	// Required, same rule as the arc worker's.
+	media common.MediaStoreProvider
+
 	// snapshots is when the worker reads through a stored fold snapshot and
 	// saves one. The zero value reads the whole log and never saves.
 	snapshots SnapshotPolicy
@@ -439,9 +448,9 @@ func WithCompactionSnapshotPolicy(policy SnapshotPolicy) CompactionWorkerOption 
 // is made of. The lease is required, same rule as the arc worker's: a nil
 // lease is refused rather than defaulted. A nil enqueuer leaves the
 // completion scan with nowhere to send resumed arcs.
-func NewCompactionWorker(persistor common.EventPersistor, source common.EventSource, resolver CompactionResolver, lease SessionLease, enqueuer common.WorkEnqueuer, modes history.Modes, options ...CompactionWorkerOption) (*CompactionWorker, error) {
-	if persistor == nil || source == nil || resolver == nil || lease == nil {
-		return nil, errors.New("a compaction worker needs a persistor, a source, a resolver and a lease")
+func NewCompactionWorker(persistor common.EventPersistor, source common.EventSource, resolver CompactionResolver, lease SessionLease, enqueuer common.WorkEnqueuer, modes history.Modes, media common.MediaStoreProvider, options ...CompactionWorkerOption) (*CompactionWorker, error) {
+	if persistor == nil || source == nil || resolver == nil || lease == nil || media == nil {
+		return nil, errors.New("a compaction worker needs a persistor, a source, a resolver, a lease and a media store provider")
 	}
 	worker := &CompactionWorker{
 		persistor: persistor,
@@ -450,6 +459,7 @@ func NewCompactionWorker(persistor common.EventPersistor, source common.EventSou
 		lease:     lease,
 		enqueuer:  enqueuer,
 		modes:     modes,
+		media:     media,
 	}
 	for _, option := range options {
 		option(worker)
@@ -500,7 +510,11 @@ func (w *CompactionWorker) Work(ctx context.Context, sessionID, requestID, agent
 		return true, nil
 	}
 
-	plan, err := w.resolver.ResolveCompaction(ctx, agentID)
+	sessionMedia, err := w.media.Store(sessionID)
+	if err != nil {
+		return false, fmt.Errorf("mint the session media store for %s: %w", sessionID, err)
+	}
+	plan, err := w.resolver.ResolveCompaction(ctx, agentID, sessionActor(h), sessionMedia)
 	if err != nil {
 		return false, fmt.Errorf("resolve the compaction of %s under agent %s: %w", sessionID, agentID, err)
 	}

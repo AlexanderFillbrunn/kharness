@@ -17,7 +17,7 @@ import (
 func TestRunWaitsOutAnArcWideInterrupt(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "deployed to production"}}}
 	persistor := &fakePersistor{next: 3}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), llm)
+	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry())
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestRunWaitsOutAnArcWideInterrupt(t *testing.T) {
 	if h.Arcs[0].Status() != history.ArcStatusInterrupted {
 		t.Fatalf("arc status = %s, want INTERRUPTED before the run", h.Arcs[0].Status())
 	}
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: arc}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: arc}); err != nil {
 		t.Fatalf("Run on an interrupted arc: %v", err)
 	}
 	if llm.calls != 0 {
@@ -57,7 +57,7 @@ func TestRunWaitsOutAnArcWideInterrupt(t *testing.T) {
 	if h2.Arcs[0].Status() != history.ArcStatusPending {
 		t.Fatalf("arc status = %s, want PENDING once the interrupt is answered", h2.Arcs[0].Status())
 	}
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h2, ArcID: arc}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h2, ArcID: arc}); err != nil {
 		t.Fatalf("Run after the answer: %v", err)
 	}
 	if llm.calls != 1 {

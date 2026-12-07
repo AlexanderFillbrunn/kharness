@@ -101,7 +101,8 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 // the server's task ID comes back as the launch result's external ref.
 func TestWithA2AStartsRemoteTasks(t *testing.T) {
 	fx := newA2AFixture(t)
-	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
+	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
+	agent, err := NewAgent(nil, NewToolRegistry(), WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -141,7 +142,7 @@ func TestWithA2AStartsRemoteTasks(t *testing.T) {
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
 	// No RunOptions.Controller: the agent's own task source stands in.
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -194,7 +195,8 @@ func TestWithA2AStartsRemoteTasks(t *testing.T) {
 // returned, not by ours.
 func TestWithA2ACancelAndInputUseVendorID(t *testing.T) {
 	fx := newA2AFixture(t)
-	agent, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
+	_ = &scriptedLLM{}
+	agent, err := NewAgent(nil, NewToolRegistry(), WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
 		Name: "remote", BaseURL: fx.server.URL, AuthKey: "a2a_token", Headers: map[string]string{"X-Tenant": "acme"},
 	}))
 	if err != nil {
@@ -258,7 +260,8 @@ func TestWithA2ACancelAndInputUseVendorID(t *testing.T) {
 func TestWithA2AUnreachableFailsBuild(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
-	_, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{}, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
+	_ = &scriptedLLM{}
+	_, err := NewAgent(nil, NewToolRegistry(), WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
 		Name: "down", BaseURL: srv.URL,
 	}))
 	if err == nil || !strings.Contains(err.Error(), "fetch card") {
@@ -273,8 +276,8 @@ func TestWithA2ATaskNameCollisionFailsBuild(t *testing.T) {
 	if err := local.RegisterTask(common.TaskMetadata{Name: "research"}); err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}
-	_, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{},
-		WithTasks(local), WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
+	_ = &scriptedLLM{}
+	_, err := NewAgent(nil, NewToolRegistry(), WithTasks(local), WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
 	if err == nil || !strings.Contains(err.Error(), "research") {
 		t.Errorf("NewAgent error = %v, want the collision named", err)
 	}

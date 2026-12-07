@@ -21,7 +21,7 @@ func (stubLLM) Response(ctx context.Context, t *history.ModelTranscript, o *LLMO
 
 func testModelResolver() MapModelResolvers {
 	return MapModelResolvers{
-		"test": func(ctx context.Context, secrets common.SecretStore, name string) (LLM, error) {
+		"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (LLM, error) {
 			return stubLLM{}, nil
 		},
 	}

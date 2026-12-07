@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/users"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -51,6 +52,51 @@ func (f *FixedResolver) ResolveAgent(_ context.Context, _ string) (*Agent, error
 	return f.agent, nil
 }
 
+// fixedLLMResolver answers every model ref with the one model given: the
+// ModelResolver a process with a single ready client has, and the one a
+// Local wraps its model in — a Local stays free of resolvers.
+type fixedLLMResolver struct{ llm LLM }
+
+// FixedLLMResolver returns the ModelResolver that answers every ref with the
+// model given, ignoring credential and session.
+func FixedLLMResolver(llm LLM) ModelResolver { return fixedLLMResolver{llm: llm} }
+
+// ResolveModel returns the model, whatever the ref, actor and session.
+func (r fixedLLMResolver) ResolveModel(context.Context, string, string, common.MediaStore, string) (LLM, error) {
+	return r.llm, nil
+}
+
+// resolveRunModel resolves one run's model from a definition: the credential
+// is read for the actor given, under the model ref as the opaque secret key,
+// and the session media store is built into the client. The catalog's task
+// role is applied where the model declares one.
+func resolveRunModel(ctx context.Context, def common.AgentDefinition, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, actor users.Actor, sessionMedia common.MediaStore) (LLM, error) {
+	if def.Model == "" {
+		return nil, errors.New("the definition names no model to ask")
+	}
+	return resolveModelRef(ctx, def.Model, models, modelCatalog, secrets, actor, sessionMedia)
+}
+
+// resolveModelRef resolves one model ref for one run: the credential is read
+// for the actor given, under the ref as the opaque secret key, and the
+// session media store is built into the client. The catalog's task role is
+// applied where the model declares one.
+func resolveModelRef(ctx context.Context, ref string, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, actor users.Actor, sessionMedia common.MediaStore) (LLM, error) {
+	var credential string
+	if secrets != nil {
+		var err error
+		credential, err = secrets.Get(ctx, actor, ref)
+		if err != nil {
+			return nil, fmt.Errorf("resolve the credential for %s as %s: %w", ref, actor.String(), err)
+		}
+	}
+	// The task role travels into construction: the factory applies it as an
+	// option, so a client that cannot carry the role fails to build rather
+	// than being mutated after the fact.
+	role := LookupModel(modelCatalog, ref).DefaultTaskRole
+	return models.ResolveModel(ctx, ref, credential, sessionMedia, role)
+}
+
 // ChainResolvers answers with the first resolver that resolves the id: file
 // agents and catalog agents coexist, and the first hit wins. An id no
 // resolver knows is an error, never a guess.
@@ -87,18 +133,12 @@ func NewFixedCompactionResolver(plan *CompactionPlan) *FixedCompactionResolver {
 	return &FixedCompactionResolver{plan: plan}
 }
 
-// ResolveCompaction returns the plan, whatever the id.
-func (f *FixedCompactionResolver) ResolveCompaction(_ context.Context, _ string) (*CompactionPlan, error) {
+// ResolveCompaction returns the plan, whatever the id, actor and session.
+func (f *FixedCompactionResolver) ResolveCompaction(_ context.Context, _ string, _ users.Actor, _ common.MediaStore) (*CompactionPlan, error) {
 	if f.plan == nil {
 		return nil, errors.New("no compaction plan was given to resolve")
 	}
 	return f.plan, nil
-}
-
-// TaskRoleSetter is implemented by an LLM client whose encoder can carry a
-// task-opened arc under a chosen provider role.
-type TaskRoleSetter interface {
-	SetTaskRole(role string) error
 }
 
 // FileResolver builds an agent from a settings file. It ignores the agent id:
@@ -180,7 +220,7 @@ func (f *FileResolver) loadDefinition() (common.AgentDefinition, error) {
 // and never builds the agent, so a process that only compacts pays for
 // neither its tools nor its prompt — only a compactor's model client, when
 // the method is "llm".
-func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string) (*CompactionPlan, error) {
+func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, actor users.Actor, sessionMedia common.MediaStore) (*CompactionPlan, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -188,24 +228,21 @@ func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string) (*Compac
 	if err != nil {
 		return nil, err
 	}
-	return compactionPlan(ctx, def, f.models, f.catalog, f.secrets)
+	return compactionPlan(ctx, def, f.models, f.catalog, f.secrets, actor, sessionMedia)
 }
 
 // compactionPlan resolves a definition's compaction block into the worker's
 // plan: the compactor the method names and the limits from the enriched
 // config, which is built without instantiating any agent.
-func compactionPlan(ctx context.Context, def common.AgentDefinition, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore) (*CompactionPlan, error) {
+func compactionPlan(ctx context.Context, def common.AgentDefinition, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, actor users.Actor, sessionMedia common.MediaStore) (*CompactionPlan, error) {
 	if def.Compaction.Method == "" {
 		return nil, errors.New("the definition names no compaction method")
 	}
-	if def.Model == "" {
-		return nil, errors.New("the definition names no model to ask")
-	}
-	provider, err := models.ResolveModel(ctx, def.Model, secrets)
+	provider, err := resolveRunModel(ctx, def, models, modelCatalog, secrets, actor, sessionMedia)
 	if err != nil {
 		return nil, err
 	}
-	compactor, err := buildCompactor(ctx, def.Compaction, provider, models, secrets)
+	compactor, err := buildCompactor(ctx, def.Compaction, provider, models, modelCatalog, secrets, actor, sessionMedia)
 	if err != nil {
 		return nil, err
 	}
@@ -244,26 +281,13 @@ func buildAgent(ctx context.Context, def common.AgentDefinition, toolSources map
 	if len(def.Interrupts) > 0 {
 		opts = append(slices.Clone(opts), WithInterrupts(def.Interrupts))
 	}
-	provider, err := models.ResolveModel(ctx, def.Model, secrets)
-	if err != nil {
-		return nil, err
-	}
-	model := LookupModel(modelCatalog, def.Model)
-	if model.DefaultTaskRole != "" && model.DefaultTaskRole != "user" {
-		setter, ok := provider.(TaskRoleSetter)
-		if !ok {
-			return nil, fmt.Errorf("model %s cannot carry task messages under a %q role", def.Model, model.DefaultTaskRole)
-		}
-		if err := setter.SetTaskRole(model.DefaultTaskRole); err != nil {
-			return nil, fmt.Errorf("task role %q: %w", model.DefaultTaskRole, err)
-		}
-	}
+	config := enrichConfig(def, LookupModel(modelCatalog, def.Model))
 
-	config := enrichConfig(def, model)
-
-	// The compactor the method names is not built here: the agent only checks
-	// budgets and writes records, and ResolveCompaction equips the worker.
-	return NewAgent(config, tools, provider, opts...)
+	// The model is not resolved here: the worker resolves one per run, with
+	// the run's actor and session (ResolveModel). The compactor the method
+	// names is not built here either: the agent only checks budgets and
+	// writes records, and ResolveCompaction equips the worker.
+	return NewAgent(config, tools, opts...)
 }
 
 // enrichConfig resolves a definition into the enriched AgentConfig handed to
@@ -304,14 +328,14 @@ func orDefault(value, fallback int) int {
 // buildCompactor builds the compactor a method names. The LLM method may name
 // its own model as "<source>/<name>", defaulting to the agent's; the provider
 // method uses the agent's client and needs an endpoint on it.
-func buildCompactor(ctx context.Context, compaction common.CompactionDefinition, agentLLM LLM, models ModelResolver, secrets common.SecretStore) (Compactor, error) {
+func buildCompactor(ctx context.Context, compaction common.CompactionDefinition, agentLLM LLM, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, actor users.Actor, sessionMedia common.MediaStore) (Compactor, error) {
 	switch compaction.Method {
 	case CompactionMethodPrune:
 		return PruneCompactor{}, nil
 	case CompactionMethodLLM:
 		llm := agentLLM
 		if compaction.Model != "" {
-			provider, err := models.ResolveModel(ctx, compaction.Model, secrets)
+			provider, err := resolveModelRef(ctx, compaction.Model, models, modelCatalog, secrets, actor, sessionMedia)
 			if err != nil {
 				return nil, err
 			}

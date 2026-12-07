@@ -34,13 +34,28 @@ type Sources struct {
 	Tasks  map[string]TaskSource
 }
 
-// providerResolver answers every model ref with the one model given: a
-// Local has exactly one model, so there is nothing to resolve.
-type providerResolver struct{ model LLM }
+// localCompactionResolver equips the Local's compaction worker per session:
+// the plan's model is resolved with the session's actor and media store, the
+// way a run's model is.
+type localCompactionResolver struct {
+	def common.AgentDefinition
+	llm LLM
+}
 
-// ResolveModel returns the model, whatever the ref.
-func (r providerResolver) ResolveModel(context.Context, string, common.SecretStore) (LLM, error) {
-	return r.model, nil
+// ResolveCompaction returns the plan for the session's actor and media store,
+// with the Local's one model.
+func (r localCompactionResolver) ResolveCompaction(ctx context.Context, _ string, actor users.Actor, sessionMedia common.MediaStore) (*CompactionPlan, error) {
+	return compactionPlan(ctx, r.def, fixedLLMResolver{llm: r.llm}, nil, nil, actor, sessionMedia)
+}
+
+// localResolver answers every agent id with the one agent a Local built.
+type localResolver struct {
+	agent *Agent
+}
+
+// ResolveAgent returns the agent, whatever the id.
+func (r localResolver) ResolveAgent(context.Context, string) (*Agent, error) {
+	return r.agent, nil
 }
 
 // Local is a ready-to-use single agent in one process: the agent built from
@@ -97,13 +112,14 @@ func WithLocalTaskController(tasks common.TaskController) LocalOption {
 
 // NewLocal builds the agent the definition describes and wires it into a
 // ready-to-use local agent over the store given. The definition is the one
-// agent this Local runs and the model is its one model — there is no
-// resolver to choose between several, and the ID everything is stamped with
-// is LocalAgentID. The media provider is the Local's worker's: every run
-// mints its session-scoped media store from it, so it is required like the
-// worker's. Compaction is served when the definition names a compaction
-// method. A nil store, an empty definition name, a nil model or a nil media
-// provider is refused.
+// agent this Local runs and the model is its one model — a plain LLM, no
+// resolvers, as easy to construct as possible; the worker wraps it in a
+// fixed model resolver. The ID everything is stamped with is LocalAgentID.
+// The media provider is the Local's worker's: every run mints its
+// session-scoped media store from it, so it is required like the worker's.
+// Compaction is served when the definition names a compaction method. A nil
+// store, an empty definition name, a nil model or a nil media provider is
+// refused.
 func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, model LLM, sources Sources, media common.MediaStoreProvider, opts ...LocalOption) (*Local, error) {
 	if store == nil || def.Name == "" {
 		return nil, errors.New("a local agent needs a store and a named definition")
@@ -124,12 +140,12 @@ func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, mode
 	for _, opt := range opts {
 		opt(l)
 	}
-	models := providerResolver{model: model}
-	ag, err := buildAgent(ctx, def, sources.Tools, sources.Skills, sources.Tasks, models, nil, nil)
+	ag, err := buildAgent(ctx, def, sources.Tools, sources.Skills, sources.Tasks, nil, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("the definition does not build: %w", err)
 	}
-	resolver := NewFixedResolver(ag)
+	resolver := localResolver{agent: ag}
+	models := FixedLLMResolver(model)
 	// The write path every producer shares: cancels guarded, IDs and
 	// timestamps minted. Session and agent are stamped by the worker per run.
 	l.persistor = common.MintIdentity(common.GuardCancellation(store, store))
@@ -150,7 +166,7 @@ func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, mode
 	if l.tasks != nil {
 		workerOpts = append(workerOpts, WithTaskController(l.tasks))
 	}
-	worker, err := NewArcWorker(l.persistor, store, resolver, common.NewMemArcLease(), l.media, workerOpts...)
+	worker, err := NewArcWorker(l.persistor, store, resolver, common.NewMemArcLease(), l.media, models, nil, workerOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -158,15 +174,11 @@ func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, mode
 
 	var compactor *CompactionWorker
 	if def.Compaction.Method != "" {
-		plan, err := compactionPlan(ctx, def, models, nil, nil)
-		if err != nil {
-			return nil, fmt.Errorf("the definition's compaction does not resolve: %w", err)
-		}
 		modes := l.modes
 		if modes == (history.Modes{}) {
 			modes = history.DefaultModes()
 		}
-		compactor, err = NewCompactionWorker(l.persistor, store, NewFixedCompactionResolver(plan), common.NewMemSessionLease(), l.queue, modes)
+		compactor, err = NewCompactionWorker(l.persistor, store, localCompactionResolver{def: def, llm: model}, common.NewMemSessionLease(), l.queue, modes, l.media)
 		if err != nil {
 			return nil, err
 		}

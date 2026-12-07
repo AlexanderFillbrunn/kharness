@@ -45,6 +45,12 @@ type OpenAI struct {
 	// the user speaking. `user` by default, which every provider accepts;
 	// `developer` or `system` where the provider has an operator role.
 	taskRole string
+
+	// media is the session-scoped store the encoder resolves media
+	// references through. Required: a client built without one cannot send a
+	// transcript that carries a media part (the encoder falls back to text
+	// placeholders only for a nil store, which a run never has).
+	media common.MediaStore
 }
 
 // OpenAIOption configures an OpenAI client.
@@ -81,17 +87,6 @@ func WithTaskRole(role string) OpenAIOption {
 	}
 }
 
-// SetTaskRole sets the role a task-opened arc's opening message is carried
-// under, for a definition that names one. It is WithTaskRole as a method, so
-// a resolver can apply a settings file to a client it did not build.
-func (o *OpenAI) SetTaskRole(role string) error {
-	if err := validateOpenAIRole(role); err != nil {
-		return err
-	}
-	o.taskRole = role
-	return nil
-}
-
 // validateOpenAIRole accepts the roles the Chat Completions API defines for
 // messages in the array.
 func validateOpenAIRole(role string) error {
@@ -102,8 +97,13 @@ func validateOpenAIRole(role string) error {
 	return fmt.Errorf("not an OpenAI message role: %q", role)
 }
 
-// NewOpenAI returns a client for one model.
-func NewOpenAI(apiKey, model string, opts ...OpenAIOption) *OpenAI {
+// NewOpenAI returns a client for one model. The media store is required:
+// every client is built for one run, and that run's session store is what
+// the encoder resolves media references through.
+func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...OpenAIOption) *OpenAI {
+	if media == nil {
+		panic("NewOpenAI: a model client needs a media store")
+	}
 	llm := &OpenAI{
 		Model:    model,
 		BaseURL:  openAIDefaultBaseURL,
@@ -111,6 +111,7 @@ func NewOpenAI(apiKey, model string, opts ...OpenAIOption) *OpenAI {
 		client:   http.DefaultClient,
 		noteRole: openAIRoleDeveloper,
 		taskRole: openAIRoleUser,
+		media:    media,
 	}
 	for _, opt := range opts {
 		opt(llm)
@@ -173,9 +174,7 @@ func (o *OpenAI) Response(ctx context.Context, t *history.ModelTranscript, opts 
 // which is what the LLM-summary compactor needs. No tools are offered: the
 // reply is a summary, not a turn.
 func (o *OpenAI) RespondToTranscript(ctx context.Context, t history.ModelTranscript, systemPrompt string) (*LLMResponse, error) {
-	// A summarizer gets no media store: media parts in the transcript are
-	// rendered as text placeholders, since the summary is prose.
-	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: o.noteRole, taskRole: o.taskRole}
+	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media}
 	messages, err := enc.encodeTranscript(ctx, &t, systemPrompt)
 	if err != nil {
 		return nil, fmt.Errorf("encode transcript: %w", err)
@@ -225,7 +224,7 @@ func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *
 }
 
 func (o *OpenAI) buildRequest(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, stream bool) (*openAIRequest, error) {
-	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: o.noteRole, taskRole: o.taskRole, media: opts.Media}
+	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media}
 	messages, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return nil, fmt.Errorf("encode transcript: %w", err)

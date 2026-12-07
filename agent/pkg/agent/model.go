@@ -89,14 +89,17 @@ func LookupModel(c ModelCatalog, ref string) Model {
 	return DefaultModel(ref)
 }
 
-// ModelFactory builds the model for one model of a source: resolves the
-// credentials for the actor in ctx via the store and constructs the client
-// (the source's base URL & co. are captured in the closure).
-type ModelFactory func(ctx context.Context, secrets common.SecretStore, name string) (LLM, error)
+// ModelFactory builds the model for one model of a source from an
+// already-resolved credential: the source's base URL & co. are captured in
+// the closure, and the credential, the session-scoped media store and the
+// task role arrive as plain values, applied at construction. Resolving the
+// credential is the caller's job — the worker, per run and per actor; a
+// factory is a pure constructor of (name, credential, media, taskRole).
+type ModelFactory func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (LLM, error)
 
 // ModelResolver resolves a model ref "<source>/<name>" to a ready model.
 type ModelResolver interface {
-	ResolveModel(ctx context.Context, ref string, secrets common.SecretStore) (LLM, error)
+	ResolveModel(ctx context.Context, ref, credential string, media common.MediaStore, taskRole string) (LLM, error)
 }
 
 // MapModelResolvers is the default resolver: factories keyed by source; the
@@ -105,7 +108,7 @@ type ModelResolver interface {
 type MapModelResolvers map[string]ModelFactory
 
 // ResolveModel resolves the ref through the source's factory.
-func (m MapModelResolvers) ResolveModel(ctx context.Context, ref string, secrets common.SecretStore) (LLM, error) {
+func (m MapModelResolvers) ResolveModel(ctx context.Context, ref, credential string, media common.MediaStore, taskRole string) (LLM, error) {
 	source, name, err := common.SplitRef(ref)
 	if err != nil {
 		return nil, err
@@ -114,5 +117,5 @@ func (m MapModelResolvers) ResolveModel(ctx context.Context, ref string, secrets
 	if !ok {
 		return nil, fmt.Errorf("no model source %q", source)
 	}
-	return factory(ctx, secrets, name)
+	return factory(ctx, name, credential, media, taskRole)
 }

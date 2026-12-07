@@ -120,18 +120,27 @@ func TestOffloadToolMediaPassesTextThrough(t *testing.T) {
 // mediaCapturingLLM records the transcript and the options of each call, so a
 // test can see what the run projected and which media store it carried.
 type mediaCapturingLLM struct {
-	HistoryProjector
 	replies     []*LLMResponse
 	transcripts []*history.ModelTranscript
-	medias      []common.MediaStore
 }
 
 func (l *mediaCapturingLLM) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, _ common.Sink[Token]) (*LLMResponse, error) {
 	l.transcripts = append(l.transcripts, t)
-	l.medias = append(l.medias, opts.Media)
 	reply := l.replies[0]
 	l.replies = l.replies[1:]
 	return reply, nil
+}
+
+// mediaCapturingModels resolves every model ref with the session media store
+// recorded, so a test can see which store the run's model was built with.
+type mediaCapturingModels struct {
+	llm      LLM
+	gotMedia common.MediaStore
+}
+
+func (r *mediaCapturingModels) ResolveModel(_ context.Context, _ string, _ string, sessionMedia common.MediaStore, _ string) (LLM, error) {
+	r.gotMedia = sessionMedia
+	return r.llm, nil
 }
 
 func (l *mediaCapturingLLM) Response(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
@@ -162,11 +171,12 @@ func TestRunCarriesSessionMediaToTheModel(t *testing.T) {
 	}
 
 	llm := &mediaCapturingLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "a chart"}}}
-	ag, err := NewAgent(&AgentConfig{}, NewToolRegistry(), llm)
+	ag, err := NewAgent(&AgentConfig{}, NewToolRegistry())
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, mediaProvider)
+	models := &mediaCapturingModels{llm: llm}
+	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, mediaProvider, models, nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -184,10 +194,10 @@ func TestRunCarriesSessionMediaToTheModel(t *testing.T) {
 	if len(opening.Parts) != 2 || opening.Parts[1].Media == nil || opening.Parts[1].Media.Key != key {
 		t.Fatalf("opening parts = %+v, want the media ref", opening.Parts)
 	}
-	if llm.medias[0] == nil {
-		t.Fatal("the run carried no media store to the model call")
+	if models.gotMedia == nil {
+		t.Fatal("the run's model was built with no media store")
 	}
-	data, _, err := llm.medias[0].Get(context.Background(), key)
+	data, _, err := models.gotMedia.Get(context.Background(), key)
 	if err != nil || string(data) != "png-bytes" {
 		t.Errorf("the run's session store holds %q %v, want the image bytes", data, err)
 	}
