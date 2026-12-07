@@ -16,17 +16,19 @@ import (
 
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
+	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
 // A work item that cannot say who works the arc is refused before anything is
 // taken or read: there is no default agent to fall back on.
 func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
-	agent, err := NewAgent(nil, nil, &scriptedLLM{})
+	llm := &scriptedLLM{}
+	agent, err := NewAgent(nil, nil)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	lease := common.NewMemArcLease()
-	worker, err := NewArcWorker(&logStore{}, &logStore{}, NewFixedResolver(agent), lease, common.NewMemMediaStoreProvider())
+	worker, err := NewArcWorker(&logStore{}, &logStore{}, NewFixedResolver(agent), lease, common.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -47,11 +49,12 @@ func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
 // whole of how the log learns who added what: the agent itself never knows.
 func TestARunStampsItsEventsWithTheWorkItemsAgent(t *testing.T) {
 	store := runningTaskStore(t)
-	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}})
+	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
+	agent, err := NewAgent(nil, nil)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider())
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -76,12 +79,16 @@ func TestARunStampsItsEventsWithTheWorkItemsAgent(t *testing.T) {
 // somebody else.
 type refusingResolver struct{ err error }
 
+func (r refusingResolver) ResolveModel(context.Context, string, users.Actor, common.MediaStore) (LLM, error) {
+	return nil, r.err
+}
+
 func (r refusingResolver) ResolveAgent(context.Context, string) (*Agent, error) {
 	return nil, r.err
 }
 
 func TestAnUnresolvableAgentFailsTheWork(t *testing.T) {
-	worker, err := NewArcWorker(&logStore{}, &logStore{}, refusingResolver{err: errors.New("no such definition")}, common.NoopLease{}, common.NewMemMediaStoreProvider())
+	worker, err := NewArcWorker(&logStore{}, &logStore{}, refusingResolver{err: errors.New("no such definition")}, common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(&scriptedLLM{}), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -132,10 +139,11 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 	if fresh == first || fresh.config.SystemPrompt != "second" {
 		t.Errorf("a changed file resolved to %+v, want a fresh agent on the new prompt", fresh.config)
 	}
-	if fresh.model == first.model {
-		t.Error("the model did not change with the file")
+	freshLLM, err := resolveModelRef(context.Background(), fresh.config.Model.Ref, scriptedModels, nil, nil, users.Actor{}, common.NewMemMediaStore())
+	if err != nil {
+		t.Fatalf("ResolveModel: %v", err)
 	}
-	if name := fresh.model.(*namedLLM).name; name != "gpt-5-mini" {
+	if name := freshLLM.(*namedLLM).name; name != "gpt-5-mini" {
 		t.Errorf("the factory built %q, want the model the file names", name)
 	}
 }
@@ -158,7 +166,7 @@ func (l *namedLLM) Response(context.Context, *history.ModelTranscript, *LLMOptio
 // The model a definition names is the model the agent asks, through the
 // factory the process supplied: the ref travels, the credentials do not.
 var scriptedModels = MapModelResolvers{
-	"test": func(ctx context.Context, secrets common.SecretStore, name string) (LLM, error) {
+	"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (LLM, error) {
 		return &namedLLM{name: name}, nil
 	},
 }
@@ -246,25 +254,16 @@ func TestFileResolverRefusesAnUnknownModelSource(t *testing.T) {
 	if err := os.WriteFile(path, []byte(settings), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, nil, nil)
-	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
+	if _, err := resolveModelRef(context.Background(), "nowhere/gpt-5", scriptedModels, nil, nil, users.Actor{}, common.NewMemMediaStore()); err == nil {
 		t.Error("settings naming a model source nothing holds resolved")
 	}
 }
 
-// roleLLM is a named model that can also carry a task role, the way an
-// encoder-backed client can.
+// roleLLM is a named model that carries the task role it was built with, the
+// way an encoder-backed client takes it as a construction option.
 type roleLLM struct {
 	namedLLM
 	role string
-}
-
-func (l *roleLLM) SetTaskRole(role string) error {
-	if role != "user" && role != "developer" && role != "system" {
-		return fmt.Errorf("unknown role %q", role)
-	}
-	l.role = role
-	return nil
 }
 
 // A definition's task_role travels to the model client that can carry it, so
@@ -273,8 +272,14 @@ func (l *roleLLM) SetTaskRole(role string) error {
 // silent fallback to user.
 func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	roleModels := MapModelResolvers{
-		"test": func(ctx context.Context, secrets common.SecretStore, name string) (LLM, error) {
-			return &roleLLM{namedLLM: namedLLM{name: name}}, nil
+		"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (LLM, error) {
+			if taskRole != "" && taskRole != "user" && taskRole != "developer" && taskRole != "system" {
+				return nil, fmt.Errorf("unknown role %q", taskRole)
+			}
+			if taskRole == "user" {
+				taskRole = ""
+			}
+			return &roleLLM{namedLLM: namedLLM{name: name}, role: taskRole}, nil
 		},
 	}
 	roleCatalog := MapModelCatalog{
@@ -291,21 +296,29 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 
 	path := write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
 	resolver := NewFileResolver(path, nil, nil, nil, roleModels, roleCatalog, nil)
-	agent, err := resolver.ResolveAgent(context.Background(), testAgentID)
+	_, err := resolver.ResolveAgent(context.Background(), testAgentID)
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if role := agent.model.(*roleLLM).role; role != "developer" {
+	llm, err := resolveModelRef(context.Background(), "test/gpt-5", roleModels, roleCatalog, nil, users.Actor{}, common.NewMemMediaStore())
+	if err != nil {
+		t.Fatalf("ResolveModel: %v", err)
+	}
+	if role := llm.(*roleLLM).role; role != "developer" {
 		t.Errorf("task role = %q, want developer", role)
 	}
 
 	// No role in the catalog: the client keeps its default.
 	path = write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
 	resolver = NewFileResolver(path, nil, nil, nil, roleModels, nil, nil)
-	if agent, err = resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
+	if _, err = resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if role := agent.model.(*roleLLM).role; role != "" {
+	llm, err = resolveModelRef(context.Background(), "test/gpt-5", roleModels, nil, nil, users.Actor{}, common.NewMemMediaStore())
+	if err != nil {
+		t.Fatalf("ResolveModel: %v", err)
+	}
+	if role := llm.(*roleLLM).role; role != "" {
 		t.Errorf("task role = %q, want unset when the catalog names none", role)
 	}
 
@@ -313,15 +326,22 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	path = write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
 	bogusCatalog := MapModelCatalog{"test/gpt-5": {Ref: "test/gpt-5", ContextWindow: 90000, DefaultTaskRole: "bogus"}}
 	resolver = NewFileResolver(path, nil, nil, nil, roleModels, bogusCatalog, nil)
-	if _, err = resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
+	if _, err = resolveModelRef(context.Background(), "test/gpt-5", roleModels, bogusCatalog, nil, users.Actor{}, common.NewMemMediaStore()); err == nil {
 		t.Error("an unknown default task role resolved")
 	}
 
-	// A client that cannot carry a task role at all is a resolution error too.
+	// A factory that ignores the role builds a client with the default role.
 	path = write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
 	resolver = NewFileResolver(path, nil, nil, nil, scriptedModels, roleCatalog, nil)
-	if _, err = resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
-		t.Error("a default task role against a model without a setter resolved")
+	if _, err = resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
+		t.Fatalf("ResolveAgent: %v", err)
+	}
+	llm, err = resolveModelRef(context.Background(), "test/gpt-5", scriptedModels, roleCatalog, nil, users.Actor{}, common.NewMemMediaStore())
+	if err != nil {
+		t.Fatalf("ResolveModel: %v", err)
+	}
+	if _, isNamed := llm.(*namedLLM); !isNamed {
+		t.Errorf("client = %T, want the factory's namedLLM", llm)
 	}
 }
 
@@ -367,7 +387,7 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 	}
 	// The compactor is not on the agent anymore; the resolver equips a
 	// compaction worker with a plan instead.
-	plan, err := resolver.ResolveCompaction(context.Background(), testAgentID)
+	plan, err := resolver.ResolveCompaction(context.Background(), testAgentID, users.Actor{}, common.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveCompaction: %v", err)
 	}
@@ -391,7 +411,7 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 	if agent.config.Compaction.Enabled || agent.config.compactionEnabled() {
 		t.Errorf("compaction is on without a block: %+v", agent.config)
 	}
-	if _, err := resolver.ResolveCompaction(context.Background(), testAgentID); err == nil {
+	if _, err := resolver.ResolveCompaction(context.Background(), testAgentID, users.Actor{}, common.NewMemMediaStore()); err == nil {
 		t.Error("ResolveCompaction succeeded without a compaction block")
 	}
 	if agent.config.Model.ContextWindow != DefaultContextWindow {
@@ -665,11 +685,57 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 // across processes.
 func TestNewArcWorkerRefusesANilLease(t *testing.T) {
 	store := &logStore{}
-	ag, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}})
+	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
+	ag, err := NewAgent(nil, nil)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	if _, err := NewArcWorker(store, store, NewFixedResolver(ag), nil, common.NewMemMediaStoreProvider()); err == nil {
+	if _, err := NewArcWorker(store, store, NewFixedResolver(ag), nil, common.NewMemMediaStoreProvider(), fixedModels(llm), nil); err == nil {
 		t.Fatal("NewArcWorker with a nil lease succeeded, want a refusal")
+	}
+}
+
+// recordingSecrets records the actor and key of every Get, so a test can see
+// whose credential a resolution asked for and under what key.
+type recordingSecrets struct {
+	gotActor users.Actor
+	gotKey   string
+}
+
+func (r *recordingSecrets) Get(_ context.Context, actor users.Actor, key string) (string, error) {
+	r.gotActor, r.gotKey = actor, key
+	return "cred-for-" + actor.UserID, nil
+}
+
+func TestResolveModelResolvesCredentialPerActorUnderTheRef(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agents.json")
+	if err := os.WriteFile(path, []byte(`{"system_prompt":"p","model":"test/gpt-5"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var gotCredential string
+	models := MapModelResolvers{
+		"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (LLM, error) {
+			gotCredential = credential
+			return &namedLLM{name: name}, nil
+		},
+	}
+	secrets := &recordingSecrets{}
+
+	alice := users.Actor{UserID: "alice", TenantID: "acme"}
+	llm, err := resolveModelRef(context.Background(), "test/gpt-5", models, nil, secrets, alice, common.NewMemMediaStore())
+	if err != nil {
+		t.Fatalf("ResolveModel: %v", err)
+	}
+	if llm.(*namedLLM).name != "gpt-5" {
+		t.Errorf("factory built %q, want gpt-5", llm.(*namedLLM).name)
+	}
+	if secrets.gotActor != alice {
+		t.Errorf("credential resolved for actor %+v, want the full struct %+v (tenant included)", secrets.gotActor, alice)
+	}
+	if secrets.gotKey != "test/gpt-5" {
+		t.Errorf("secret key = %q, want the model ref verbatim", secrets.gotKey)
+	}
+	if gotCredential != "cred-for-"+secrets.gotActor.UserID {
+		t.Errorf("factory got credential %q, want the one resolved for the actor", gotCredential)
 	}
 }

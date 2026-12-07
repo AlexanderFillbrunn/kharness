@@ -192,13 +192,14 @@ func TestPublishEventsSaysNothingAboutAFailedWrite(t *testing.T) {
 func TestARunPublishesEverythingItWrites(t *testing.T) {
 	sink := &recordingSink{}
 	store := &fakePersistor{next: 1}
-	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "two are pending"}}})
+	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "two are pending"}}}
+	agent, err := NewAgent(nil, nil)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(),
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(),
 		Persistor: common.PublishEvents(store, sink),
 		History:   h,
 		ArcID:     testArcID,

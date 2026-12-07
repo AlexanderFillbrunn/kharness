@@ -122,13 +122,11 @@ func WithSkills(skills SkillSet) AgentOption {
 }
 
 // NewAgent builds an agent from the parts it runs on. A nil config or tool
-// provider means no system prompt and an empty registry. The model is
-// required: the client the agent asks, which carries the projection that
-// shapes transcripts into its wire format.
-func NewAgent(config *AgentConfig, tools ToolProvider, model LLM, options ...AgentOption) (*Agent, error) {
-	if model == nil {
-		return nil, errors.New("an agent needs a model")
-	}
+// provider means no system prompt and an empty registry. The agent holds no
+// model: the worker resolves one per run — the credential for the run's
+// actor, the run's session media store built in — and hands it over as
+// RunOptions.LLM.
+func NewAgent(config *AgentConfig, tools ToolProvider, options ...AgentOption) (*Agent, error) {
 	if config == nil {
 		config = &AgentConfig{}
 	}
@@ -136,7 +134,7 @@ func NewAgent(config *AgentConfig, tools ToolProvider, model LLM, options ...Age
 		tools = NewToolRegistry()
 	}
 
-	agent := &Agent{config: config, tools: tools, model: model, systemPrompt: config.SystemPrompt}
+	agent := &Agent{config: config, tools: tools, systemPrompt: config.SystemPrompt}
 	for _, option := range options {
 		if err := option(agent); err != nil {
 			return nil, err

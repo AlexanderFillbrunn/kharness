@@ -36,12 +36,12 @@ func TestRunLogsItsLifecycle(t *testing.T) {
 	}}
 
 	var buf bytes.Buffer
-	agent, err := NewAgent(nil, registry, llm, WithLogging(bufferLogger(&buf)))
+	agent, err := NewAgent(nil, registry, WithLogging(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -65,12 +65,13 @@ func TestRunLogsItsLifecycle(t *testing.T) {
 // recorded in the log.
 func TestAFailedRunLogsTheFailure(t *testing.T) {
 	var buf bytes.Buffer
-	agent, err := NewAgent(nil, nil, &scriptedLLM{failure: errors.New("boom")}, WithLogging(bufferLogger(&buf)))
+	llm := &scriptedLLM{failure: errors.New("boom")}
+	agent, err := NewAgent(nil, nil, WithLogging(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err == nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err == nil {
 		t.Fatal("Run succeeded, want the scripted failure")
 	}
 	out := buf.String()
@@ -94,12 +95,12 @@ func TestAToolCanLogThroughTheRunLogger(t *testing.T) {
 	}}
 
 	var buf bytes.Buffer
-	agent, err := NewAgent(nil, registry, llm, WithLogging(bufferLogger(&buf)))
+	agent, err := NewAgent(nil, registry, WithLogging(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	out := buf.String()
@@ -117,13 +118,13 @@ func TestHooksReceiveTheRunLogger(t *testing.T) {
 	hooks := Hooks{AfterRun: func(ctx context.Context, sum RunSummary) {
 		fromHook = LoggerFrom(ctx)
 	}}
-	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}},
-		WithLogging(bufferLogger(&buf)), WithHooks(hooks))
+	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
+	agent, err := NewAgent(nil, nil, WithLogging(bufferLogger(&buf)), WithHooks(hooks))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if fromHook == nil {
@@ -155,8 +156,8 @@ func TestWebhooksPluggedInAsHooksLogToTheRunLogger(t *testing.T) {
 	}
 	invoked := false
 	// Attached through WithHooks alone: the agent holds no webhook reference.
-	agent := webhookAgent(t, &invoked, WithLogging(bufferLogger(&runBuf)), WithHooks(Compose(w)))
-	runWebhookAgent(t, agent)
+	agent, llm := webhookAgent(t, &invoked, WithLogging(bufferLogger(&runBuf)), WithHooks(Compose(w)))
+	runWebhookAgent(t, agent, llm)
 	closeWebhooks(t, w)
 
 	out := runBuf.String()
@@ -175,8 +176,8 @@ func TestWebhooksPluggedInAsHooksLogToTheRunLogger(t *testing.T) {
 		t.Fatalf("NewWebhooks: %v", err)
 	}
 	var runBuf2 bytes.Buffer
-	agent2 := webhookAgent(t, &invoked, WithLogging(bufferLogger(&runBuf2)), WithHooks(Compose(w2)))
-	runWebhookAgent(t, agent2)
+	agent2, llm := webhookAgent(t, &invoked, WithLogging(bufferLogger(&runBuf2)), WithHooks(Compose(w2)))
+	runWebhookAgent(t, agent2, llm)
 	closeWebhooks(t, w2)
 
 	if !strings.Contains(ownBuf.String(), "giving up on delivery") || strings.Contains(runBuf2.String(), "giving up on delivery") {
@@ -205,12 +206,13 @@ func TestAnAgentInheritsTheWorkersLogger(t *testing.T) {
 	store := &logStore{}
 	seedWorkedArc(t, store)
 
-	ag, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{replies: []*LLMResponse{finalReply("done")}})
+	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}
+	ag, err := NewAgent(nil, NewToolRegistry())
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	var buf bytes.Buffer
-	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider(), WithLogger(bufferLogger(&buf)))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithLogger(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -234,13 +236,13 @@ func TestAnExplicitAgentLoggerWinsOverTheWorkers(t *testing.T) {
 	seedWorkedArc(t, store)
 
 	var agentBuf bytes.Buffer
-	ag, err := NewAgent(nil, NewToolRegistry(), &scriptedLLM{replies: []*LLMResponse{finalReply("done")}},
-		WithLogging(bufferLogger(&agentBuf)))
+	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}
+	ag, err := NewAgent(nil, NewToolRegistry(), WithLogging(bufferLogger(&agentBuf)))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	var workerBuf bytes.Buffer
-	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider(), WithLogger(bufferLogger(&workerBuf)))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithLogger(bufferLogger(&workerBuf)))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

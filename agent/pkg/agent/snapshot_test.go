@@ -61,7 +61,7 @@ func TestArcWorkerSavesASnapshotAtTheEndOfAWorkItem(t *testing.T) {
 
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "model-1", Content: "there are two"}}}
 	source := &countingSource{logStore: store}
-	worker, err := NewArcWorker(store, source, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{}, common.NewMemMediaStoreProvider(),
+	worker, err := NewArcWorker(store, source, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil,
 		WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -110,7 +110,7 @@ func TestArcWorkerWithoutThePolicyNeverTouchesSnapshots(t *testing.T) {
 
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "model-1", Content: "there are two"}}}
 	source := &countingSource{logStore: store}
-	worker, err := NewArcWorker(store, source, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{}, common.NewMemMediaStoreProvider())
+	worker, err := NewArcWorker(store, source, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestSnapshotPolicyMinEventsThrottlesSaving(t *testing.T) {
 		{ModelID: "model-1", Content: "first answer"},
 		{ModelID: "model-1", Content: "second answer"},
 	}}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{}, common.NewMemMediaStoreProvider(),
+	worker, err := NewArcWorker(store, store, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil,
 		WithSnapshotPolicy(SnapshotPolicy{Enabled: true, MinEvents: 1000}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -178,7 +178,7 @@ func TestCompactionWorkerSavesASnapshotAfterTheCompacted(t *testing.T) {
 		suspendEvent(6, "a1", "req-1"),
 	)
 	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(prunePlan()),
-		common.NewMemSessionLease(), &fakeArcEnqueuer{}, history.DefaultModes(),
+		common.NewMemSessionLease(), &fakeArcEnqueuer{}, history.DefaultModes(), common.NewMemMediaStoreProvider(),
 		WithCompactionSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
@@ -234,7 +234,7 @@ func TestSnapshotPolicyDueReadsTheInfo(t *testing.T) {
 
 func mustAgent(t *testing.T, llm LLM) *Agent {
 	t.Helper()
-	agent, err := NewAgent(nil, nil, llm)
+	agent, err := NewAgent(nil, nil)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}

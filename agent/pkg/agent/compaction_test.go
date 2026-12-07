@@ -65,7 +65,7 @@ func compactionAgent(t *testing.T, llm LLM, cfg *AgentConfig) *Agent {
 	if cfg == nil {
 		cfg = compactionConfig()
 	}
-	agent, err := NewAgent(cfg, nil, llm)
+	agent, err := NewAgent(cfg, nil)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -291,7 +291,7 @@ func TestLoopWritesOneRequestWhenDue(t *testing.T) {
 	}}}
 	agent := compactionAgent(t, llm, nil)
 
-	err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(),
+	err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(),
 		Persistor: persistor, History: h, ArcID: testArcID,
 		OnCompactionDue: notifier.notify,
 	})
@@ -331,7 +331,7 @@ func TestLoopDoesNotDuplicateAStandingRequest(t *testing.T) {
 		ModelID: "model-1", Content: "two", Usage: &events.TokenUsage{Input: 500},
 	}}}
 	agent := compactionAgent(t, llm, nil)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(),
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(),
 		Persistor: persistor, History: h, ArcID: testArcID, OnCompactionDue: notifier.notify,
 	}); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -359,7 +359,7 @@ func TestAdmissionSuspendsOverHigherBudget(t *testing.T) {
 	cfg := compactionConfig()
 	agent := compactionAgent(t, llm, cfg)
 
-	err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID})
+	err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -406,12 +406,12 @@ func TestRunSuspendsOntoItsOwnRequest(t *testing.T) {
 		{ModelID: "model-1", Content: "done", Usage: &events.TokenUsage{Input: 130}},
 	}}
 	cfg := compactionConfig()
-	agent, err := NewAgent(cfg, registry, llm)
+	agent, err := NewAgent(cfg, registry)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
-	runErr := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(),
+	runErr := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(),
 		Persistor: persistor, History: h, ArcID: testArcID, OnCompactionDue: notifier.notify,
 	})
 	if runErr != nil {
@@ -449,7 +449,7 @@ func TestOverflowRecoveryWritesErrorRequestSuspension(t *testing.T) {
 	llm := &scriptedLLM{failure: overflow}
 	agent := compactionAgent(t, llm, nil)
 
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	var failure *events.Event
@@ -500,7 +500,7 @@ func TestSecondOverflowAfterResolvedSuspensionIsFatal(t *testing.T) {
 	llm := &scriptedLLM{failure: overflow}
 	agent := compactionAgent(t, llm, nil)
 
-	err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID})
+	err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID})
 	if err == nil {
 		t.Fatal("the second rejection must fail the run")
 	}
@@ -541,7 +541,7 @@ func TestCompactionWorkerComputesAndScans(t *testing.T) {
 	)
 	enqueuer := &fakeArcEnqueuer{}
 	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(prunePlan()),
-		common.NewMemSessionLease(), enqueuer, history.DefaultModes())
+		common.NewMemSessionLease(), enqueuer, history.DefaultModes(), common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
 	}
@@ -591,7 +591,7 @@ func TestCompactionWorkerDiscardsCoveredAndHeld(t *testing.T) {
 		compactedEvent(2, "c1", 5, "already covers req-1"),
 	)
 	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(prunePlan()),
-		common.NewMemSessionLease(), nil, history.DefaultModes())
+		common.NewMemSessionLease(), nil, history.DefaultModes(), common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
 	}
@@ -614,7 +614,7 @@ func TestCompactionWorkerDiscardsCoveredAndHeld(t *testing.T) {
 		t.Fatal("could not take the lease")
 	}
 	worker2, err := NewCompactionWorker(store2, store2, NewFixedCompactionResolver(prunePlan()),
-		lease, nil, history.DefaultModes())
+		lease, nil, history.DefaultModes(), common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
 	}
@@ -644,7 +644,7 @@ func TestInFlightRunKeepsItsTranscript(t *testing.T) {
 
 	runErr := make(chan error, 1)
 	go func() {
-		runErr <- agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID})
+		runErr <- agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID})
 	}()
 	// The compaction lands while the run is in flight.
 	if _, err := store.Persist(context.Background(), &events.Event{
@@ -831,7 +831,7 @@ func TestArcWorkerStartsCompactionOutsideTheRun(t *testing.T) {
 		ModelID: "model-1", Content: "there are two", Usage: &events.TokenUsage{Input: 500},
 	}}}
 	starter := &fakeCompactionStarter{}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{}, common.NewMemMediaStoreProvider(),
+	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil,
 		WithCompactionStarter(starter))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -944,7 +944,7 @@ func (f failingCompactor) Compact(context.Context, history.ModelTranscript, int)
 
 type failingCompactionResolver struct{ err error }
 
-func (f failingCompactionResolver) ResolveCompaction(context.Context, string) (*CompactionPlan, error) {
+func (f failingCompactionResolver) ResolveCompaction(context.Context, string, users.Actor, common.MediaStore) (*CompactionPlan, error) {
 	return nil, f.err
 }
 
@@ -954,7 +954,7 @@ func TestCompactionWorkerPropagatesCompactorFailure(t *testing.T) {
 	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(&CompactionPlan{
 		Compactor: failingCompactor{err: errors.New("the summariser is down")},
 		Limits:    testLimits(),
-	}), common.NewMemSessionLease(), nil, history.DefaultModes())
+	}), common.NewMemSessionLease(), nil, history.DefaultModes(), common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
 	}
@@ -974,7 +974,7 @@ func TestCompactionWorkerPropagatesResolverFailure(t *testing.T) {
 	store := &logStore{}
 	arcHistoryWith(t, store, userEvent(0, "a1", "q"), requestEvent(1, "a1", "req-1", -1))
 	worker, err := NewCompactionWorker(store, store, failingCompactionResolver{err: errors.New("no such agent")},
-		common.NewMemSessionLease(), nil, history.DefaultModes())
+		common.NewMemSessionLease(), nil, history.DefaultModes(), common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
 	}
@@ -1003,7 +1003,7 @@ func TestAdmissionLeavesASuspendedArcUnworked(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "model-1", Content: "never called"}}}
 	agent := compactionAgent(t, llm, nil)
 
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if llm.calls != 0 {
@@ -1028,7 +1028,7 @@ func TestClosedArcWritesRequestButNeverSuspends(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "model-1", Content: "never called"}}}
 	agent := compactionAgent(t, llm, nil)
 
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if llm.calls != 0 {
@@ -1060,7 +1060,7 @@ func TestArcWorkerWithoutStarterLeavesTheRequestStanding(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{
 		ModelID: "model-1", Content: "there are two", Usage: &events.TokenUsage{Input: 500},
 	}}}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{}, common.NewMemMediaStoreProvider(),
+	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil,
 		WithModes(history.DefaultModes()))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

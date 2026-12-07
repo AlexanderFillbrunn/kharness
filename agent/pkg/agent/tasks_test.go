@@ -136,7 +136,8 @@ func TestATaskCannotTakeTheNameOfTheToolsThatAddressTasks(t *testing.T) {
 // A source with no controller could start tasks nobody could stop or answer,
 // so the agent refuses it.
 func TestTasksNeedASource(t *testing.T) {
-	if _, err := NewAgent(nil, nil, &scriptedLLM{}, WithTasks(nil)); err == nil {
+	_ = &scriptedLLM{replies: nil}
+	if _, err := NewAgent(nil, nil, WithTasks(nil)); err == nil {
 		t.Fatal("an agent was built with no task source")
 	}
 }
@@ -147,7 +148,8 @@ func TestANameCannotBeBothAToolAndATask(t *testing.T) {
 	tools := registryWith(t, "auditor", nil)
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
-	_, err := NewAgent(nil, tools, &scriptedLLM{}, WithTasks(tasks))
+	_ = &scriptedLLM{replies: nil}
+	_, err := NewAgent(nil, tools, WithTasks(tasks))
 	if err == nil {
 		t.Fatal("an agent was built with one name registered as both")
 	}
@@ -159,7 +161,8 @@ func TestTheModelIsOfferedToolsAndTasksTogether(t *testing.T) {
 	tools := registryWith(t, "list_pods", nil)
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
-	agent, err := NewAgent(nil, tools, &scriptedLLM{}, WithTasks(tasks))
+	_ = &scriptedLLM{replies: nil}
+	agent, err := NewAgent(nil, tools, WithTasks(tasks))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -184,14 +187,14 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 		toolCallReply("call_1", "auditor", map[string]any{"scope": "cluster"}),
 		finalReply("cannot"),
 	}}
-	agent, err := NewAgent(nil, NewToolRegistry(), llm, WithTasks(tasks))
+	agent, err := NewAgent(nil, NewToolRegistry(), WithTasks(tasks))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if calls := persistedOfType(persistor, events.ToolCallEventType); len(calls) != 0 {
@@ -216,7 +219,8 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 
 func TestAnAgentWithoutTasksIsUnchanged(t *testing.T) {
 	tools := registryWith(t, "list_pods", nil)
-	agent, err := NewAgent(nil, tools, &scriptedLLM{})
+	_ = &scriptedLLM{replies: nil}
+	agent, err := NewAgent(nil, tools)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -297,14 +301,15 @@ func runCallInArc(t *testing.T, h *history.History, arcID string, tasks TaskSour
 func runCallInArcWithHooks(t *testing.T, h *history.History, arcID string, tasks TaskSource, call LLMToolCall, hooks Hooks) *fakePersistor {
 	t.Helper()
 	persistor := &fakePersistor{next: 10}
-	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{call}}, {ModelID: "gpt-5", Content: "done"}}}, WithTasks(tasks), WithHooks(hooks))
+	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{call}}, {ModelID: "gpt-5", Content: "done"}}}
+	agent, err := NewAgent(nil, nil, WithTasks(tasks), WithHooks(hooks))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	// The worker hands the run the controller bound to the work item's
 	// session, so the controller sees full refs even though the agent only
 	// names the task ID.
-	runOpts := RunOptions{SessionMedia: common.NewMemMediaStore(),
+	runOpts := RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(),
 		Persistor: persistor, History: h, ArcID: arcID,
 		Controller: common.InSession(testSessionID, tasks),
 	}
@@ -801,11 +806,12 @@ func TestAHandedOffLaunchIsNotRetried(t *testing.T) {
 		}
 	}
 
-	agent, err := NewAgent(nil, nil, &scriptedLLM{replies: []*LLMResponse{finalReply("noted")}}, WithTasks(tasks))
+	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("noted")}}
+	agent, err := NewAgent(nil, nil, WithTasks(tasks))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: arc, Controller: common.InSession(testSessionID, tasks)}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: arc, Controller: common.InSession(testSessionID, tasks)}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 

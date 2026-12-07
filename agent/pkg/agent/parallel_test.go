@@ -126,13 +126,14 @@ func TestReadOnlyCallsRunInOneParallelWave(t *testing.T) {
 		{VendorID: "call_3", ToolName: "read_c"},
 	}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgent(&AgentConfig{}, parallelRegistry(t, true, tools), scriptedCalls(calls))
+	llm := scriptedCalls(calls)
+	agent, err := NewAgent(&AgentConfig{}, parallelRegistry(t, true, tools))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -231,13 +232,14 @@ func TestWritesStaySequentialAroundReadWaves(t *testing.T) {
 		calls = append(calls, LLMToolCall{VendorID: fmt.Sprintf("call_%d", i), ToolName: name})
 	}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgent(&AgentConfig{}, registry, scriptedCalls(calls))
+	llm := scriptedCalls(calls)
+	agent, err := NewAgent(&AgentConfig{}, registry)
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -275,13 +277,14 @@ func TestWaveCapChunksAReadRun(t *testing.T) {
 	for i := 0; i < total; i++ {
 		calls = append(calls, LLMToolCall{VendorID: fmt.Sprintf("call_%d", i), ToolName: fmt.Sprintf("read_%d", i)})
 	}
-	agent, err := NewAgent(&AgentConfig{MaxParallelToolCalls: 2}, parallelRegistry(t, true, tools), scriptedCalls(calls))
+	llm := scriptedCalls(calls)
+	agent, err := NewAgent(&AgentConfig{MaxParallelToolCalls: 2}, parallelRegistry(t, true, tools))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -309,13 +312,14 @@ func TestAParallelWaveSurvivesOneCallFailing(t *testing.T) {
 		{VendorID: "call_1", ToolName: "read_ok"},
 		{VendorID: "call_2", ToolName: "read_bad"},
 	}
-	agent, err := NewAgent(&AgentConfig{}, parallelRegistry(t, true, tools), scriptedCalls(calls))
+	llm := scriptedCalls(calls)
+	agent, err := NewAgent(&AgentConfig{}, parallelRegistry(t, true, tools))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -411,7 +415,8 @@ func TestConcurrentSettlementsFoldInSeqOrder(t *testing.T) {
 	for i := 0; i < total; i++ {
 		calls = append(calls, LLMToolCall{VendorID: fmt.Sprintf("call_%d", i), ToolName: fmt.Sprintf("read_%d", i)})
 	}
-	agent, err := NewAgent(&AgentConfig{MaxParallelToolCalls: -1}, parallelRegistry(t, true, tools), scriptedCalls(calls))
+	llm := scriptedCalls(calls)
+	agent, err := NewAgent(&AgentConfig{MaxParallelToolCalls: -1}, parallelRegistry(t, true, tools))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
@@ -420,7 +425,7 @@ func TestConcurrentSettlementsFoldInSeqOrder(t *testing.T) {
 	persistor := &fakePersistor{next: 1}
 	// The run races the wave against itself here; a fold out of seq order
 	// would fail the run.
-	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	for i, call := range h.Arcs[0].Responses[0].ToolCalls {

@@ -382,20 +382,17 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	chat, err := agent.NewAgent(
-		&agent.AgentConfig{SystemPrompt: "be terse"},
-		registry, agent.NewOpenAI("test-key", "gpt-5", agent.WithBaseURL(model.URL)),
-		agent.WithInterrupts([]common.InterruptSpec{{
-			Name:          "ask_user",
-			Description:   "Ask the user one or more questions",
-			RequestSchema: questionsContext()["questions"],
-		}}),
-	)
+	llm := agent.NewOpenAI("test-key", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(model.URL))
+	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
+		Name:          "ask_user",
+		Description:   "Ask the user one or more questions",
+		RequestSchema: questionsContext()["questions"],
+	}}))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider())
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -559,11 +556,12 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	}
 	// A turn needs a worker; the stub model answers one reply.
 	server := stubModel(t, sse(`data: {"id":"c1","model":"gpt-5","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`))
-	chat, err := agent.NewAgent(&agent.AgentConfig{}, agent.NewToolRegistry(), agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)))
+	llm := agent.NewOpenAI("k", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(server.URL))
+	chat, err := agent.NewAgent(&agent.AgentConfig{}, agent.NewToolRegistry())
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider())
+	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -648,13 +646,15 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 	resolver := agent.NewFileResolver(settingsPath,
 		map[string]agent.ToolProvider{"local": registry},
 		nil, nil,
-		agent.MapModelResolvers{"test": func(ctx context.Context, secrets common.SecretStore, name string) (agent.LLM, error) {
-			return agent.NewOpenAI("test-key", name, agent.WithBaseURL(recorder.URL)), nil
+		agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (agent.LLM, error) {
+			return agent.NewOpenAI(credential, name, media, agent.WithBaseURL(recorder.URL)), nil
 		}},
 		nil, nil,
 	)
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NoopLease{}, common.NewMemMediaStoreProvider())
+	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (agent.LLM, error) {
+		return agent.NewOpenAI(credential, name, media, agent.WithBaseURL(recorder.URL)), nil
+	}}, nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -729,19 +729,19 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)),
-		agent.WithInterrupts([]common.InterruptSpec{{
-			Name:          "ask_user",
-			Description:   "Ask the user",
-			RequestSchema: map[string]any{"type": "object"},
-		}}))
+	llm := agent.NewOpenAI("k", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(server.URL))
+	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
+		Name:          "ask_user",
+		Description:   "Ask the user",
+		RequestSchema: map[string]any{"type": "object"},
+	}}))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
 	msgs := make(chan tea.Msg, 1000)
 	persistor := common.PublishEvents(common.MintIdentity(common.GuardCancellation(store, store)), queueSink{msgs})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(), common.NewMemMediaStoreProvider())
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(), common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

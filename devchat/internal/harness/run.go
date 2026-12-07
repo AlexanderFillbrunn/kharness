@@ -59,22 +59,22 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// exist and how to reach them. "openai" is the vendor's own, and "local"
 	// is any OpenAI-compatible endpoint this process is pointed at, so a
 	// definition asks a source and never says where the source lives.
-	// Credentials are resolved per actor from the environment at resolve
-	// time: <USER>_OPENAI_API_KEY wins over the shared OPENAI_API_KEY.
+	// Credentials are resolved per run and per actor by the resolver, from
+	// the environment, under the model ref as the key: "openai/gpt-5" reads
+	// <USER>_OPENAI_GPT_5, falling back to the shared OPENAI_GPT_5.
 	secrets := common.EnvSecretStore{}
-	provider := func(key, name string, opts ...agent.OpenAIOption) agent.ModelFactory {
-		return func(ctx context.Context, store common.SecretStore, model string) (agent.LLM, error) {
-			k, err := store.Get(ctx, userID, key)
-			if err != nil {
-				return nil, err
-			}
+	provider := func(opts ...agent.OpenAIOption) agent.ModelFactory {
+		return func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (agent.LLM, error) {
 			all := append([]agent.OpenAIOption(nil), opts...)
-			return agent.NewOpenAI(k, model, all...), nil
+			if taskRole != "" && taskRole != "user" {
+				all = append(all, agent.WithTaskRole(taskRole))
+			}
+			return agent.NewOpenAI(credential, name, media, all...), nil
 		}
 	}
-	models := agent.MapModelResolvers{"openai": provider("openai_api_key", "")}
+	models := agent.MapModelResolvers{"openai": provider()}
 	if baseURL := os.Getenv("OPENAI_BASE_URL"); baseURL != "" {
-		models["local"] = provider("local_api_key", "", agent.WithBaseURL(baseURL))
+		models["local"] = provider(agent.WithBaseURL(baseURL))
 	}
 
 	// The settings file is what the resolver reads, so the prompt, the model
@@ -147,7 +147,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NewMemArcLease(), mediaProvider,
+	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NewMemArcLease(), mediaProvider, models, secrets,
 		agent.WithTokenSink(screenTokens{relay: relay}),
 		agent.WithCancelWatcher(cancels),
 		agent.WithCompactionStarter(queue),
@@ -163,7 +163,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// a lease scoped to the session rather than to an arc, since a compaction
 	// names no arc.
 	compactionWorker, err := agent.NewCompactionWorker(persistor, store, resolver,
-		common.NewMemSessionLease(), queue, history.DefaultModes(),
+		common.NewMemSessionLease(), queue, history.DefaultModes(), mediaProvider,
 		agent.WithCompactionSnapshotPolicy(agent.SnapshotPolicy{Enabled: true}),
 		agent.WithCompactionLogger(logger))
 	if err != nil {

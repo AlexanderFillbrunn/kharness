@@ -73,19 +73,19 @@ func TestProgramAnswerFormSubmitSticks(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.NewOpenAI("k", "gpt-5", agent.WithBaseURL(server.URL)),
-		agent.WithInterrupts([]common.InterruptSpec{{
-			Name:          "ask_user",
-			Description:   "Ask the user",
-			RequestSchema: map[string]any{"type": "object"},
-		}}))
+	llm := agent.NewOpenAI("k", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(server.URL))
+	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
+		Name:          "ask_user",
+		Description:   "Ask the user",
+		RequestSchema: map[string]any{"type": "object"},
+	}}))
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
 
 	relay := &sender{}
 	persistor := common.PublishEvents(common.MintIdentity(common.GuardCancellation(store, store)), screenEvents{relay: relay})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(), common.NewMemMediaStoreProvider(),
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(), common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
 		agent.WithTokenSink(screenTokens{relay: relay}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
