@@ -2,13 +2,21 @@ package harness
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	apiproto "fillbrunn.ai/kube-agent/proto/pkg/api"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
@@ -64,6 +72,12 @@ var commands = []slashCommand{
 		arg:     "<name>",
 		summary: "switch model",
 		run:     switchModel,
+	},
+	{
+		name:    "/attach",
+		arg:     "<file>",
+		summary: "attach an image or audio file to the next message",
+		run:     attachFile,
 	},
 	{
 		name:    "/clear",
@@ -216,6 +230,55 @@ func switchModel(m model, name string) (model, tea.Cmd) {
 		return m.refresh(), nil
 	}
 	m.transcript.note(fmt.Sprintf("switched from %s to %s, from the next turn", was, target))
+	return m.refresh(), nil
+}
+
+// attachFile reads a file, stores the bytes in the session's media store, and
+// holds the ref as a pending attachment for the next message. The store is
+// minted from the provider with the bare session ID, the same scoping the
+// worker mints per run, so the log only ever carries the ref. The mime comes
+// from the extension, sniffed from the bytes when the extension says nothing,
+// and the ingest checks (allowlist, size cap) are the API's.
+func attachFile(m model, path string) (model, tea.Cmd) {
+	if path == "" {
+		m.transcript.note("usage: /attach <file>")
+		return m.refresh(), nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		m.transcript.note(fmt.Sprintf("cannot read %s: %v", path, err))
+		return m.refresh(), nil
+	}
+	mimeType := mime.TypeByExtension(filepath.Ext(path))
+	if mimeType == "" {
+		mimeType = http.DetectContentType(raw)
+	}
+	if err := apiproto.ValidateMediaIngest(mimeType, len(raw), apiproto.DefaultMaxMediaBytes); err != nil {
+		m.transcript.note(fmt.Sprintf("cannot attach %s: %v", filepath.Base(path), err))
+		return m.refresh(), nil
+	}
+	if m.session.media == nil {
+		m.transcript.note("this session has no media store")
+		return m.refresh(), nil
+	}
+	sessionMedia, err := m.session.media.Store(m.session.id)
+	if err != nil {
+		m.transcript.fail(err)
+		return m.refresh(), nil
+	}
+	key, err := sessionMedia.Put(context.Background(), raw, mimeType)
+	if err != nil {
+		m.transcript.fail(err)
+		return m.refresh(), nil
+	}
+	sum := sha256.Sum256(raw)
+	m.pending = append(m.pending, events.ContentPart{Media: &events.MediaRef{
+		Key:    key,
+		Mime:   mimeType,
+		Size:   int64(len(raw)),
+		SHA256: hex.EncodeToString(sum[:]),
+	}})
+	m.transcript.note(fmt.Sprintf("attached %s (%s, %d bytes) — sent with the next message", filepath.Base(path), mimeType, len(raw)))
 	return m.refresh(), nil
 }
 

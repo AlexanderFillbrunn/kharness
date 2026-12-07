@@ -187,6 +187,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 		worker:     worker,
 		cancels:    cancels,
 		controller: runner,
+		media:      mediaProvider,
 		// No answering-side policy hooks in the harness itself; the session's
 		// hooks field is where a policy layer would plug in.
 		hooks: agent.Hooks{},

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
@@ -18,6 +19,102 @@ func modelOver(t *testing.T, store *common.FileStore) model {
 	s := &session{id: "session", store: store, actor: users.Actor{UserID: "dev"}}
 	settings := common.AgentDefinition{Model: "openai/gpt-5"}
 	return newModel(s, &sender{}, settings, filepath.Join(t.TempDir(), "agents.json"), newTranscript()).resize(80, 24)
+}
+
+// /attach stores the file in the session's media store and holds the ref as a
+// pending attachment; the next turn's opening event carries the ref, never
+// the bytes.
+func TestAttachStoresTheFileAndTheNextTurnCarriesTheRef(t *testing.T) {
+	png := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, []byte("fake-image-body")...)
+	path := filepath.Join(t.TempDir(), "shot.png")
+	if err := os.WriteFile(path, png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	logPath := filepath.Join(t.TempDir(), "log.jsonl")
+	store, err := common.OpenFile(logPath)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer store.Close()
+
+	provider := common.NewMemMediaStoreProvider()
+	persistor := common.MintIdentity(store)
+	m := modelOver(t, store)
+	m.session.media = provider
+	m.session.persistor = persistor
+
+	// A worker, so the turn after the attach can run to its end.
+	srv := stubModel(t, sse(`data: {"id":"c1","choices":[{"delta":{"content":"nice picture"},"finish_reason":"stop"}]}`))
+	// The model resolves media refs through the session-scoped store the
+	// worker mints per run, so the fixed LLM is given that same store.
+	sessionMedia, err := provider.Store("session")
+	if err != nil {
+		t.Fatalf("Store: %v", err)
+	}
+	llm := agent.NewOpenAI("test-key", "gpt-5", sessionMedia, agent.WithBaseURL(srv.URL))
+	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, agent.NewToolRegistry())
+	if err != nil {
+		t.Fatalf("NewAgent: %v", err)
+	}
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, provider, agent.FixedLLMResolver(llm), nil)
+	if err != nil {
+		t.Fatalf("NewArcWorker: %v", err)
+	}
+	m.session.worker = worker
+
+	m, _ = attachFile(m, path)
+	if len(m.pending) != 1 || m.pending[0].Media == nil {
+		t.Fatalf("pending = %+v, want one media part", m.pending)
+	}
+	ref := m.pending[0].Media
+	if ref.Mime != "image/png" || ref.Size != int64(len(png)) || ref.SHA256 == "" {
+		t.Errorf("ref = %+v, want mime, size and digest", ref)
+	}
+	data, mime, err := sessionMedia.Get(context.Background(), ref.Key)
+	if err != nil || string(data) != string(png) || mime != "image/png" {
+		t.Errorf("session store holds %q %q %v, want the file bytes", data, mime, err)
+	}
+
+	// The next turn goes out with the text and the pending ref, the same way
+	// start builds it.
+	parts := append(events.TextContent("what is on it?"), m.pending...)
+	if err := m.session.turnParts(context.Background(), m.session.newArcID(), parts); err != nil {
+		t.Fatalf("turnParts: %v", err)
+	}
+	stored, err := store.Events(context.Background())
+	if err != nil {
+		t.Fatalf("Events: %v", err)
+	}
+	pl, ok := stored[0].Payload.(events.UserMessagePayload)
+	if !ok || len(pl.Content) != 2 || pl.Content[0].Text != "what is on it?" || pl.Content[1].Media == nil {
+		t.Fatalf("opening payload = %#v, want text then the media ref", stored[0].Payload)
+	}
+	if pl.Content[1].Media.Key != ref.Key {
+		t.Errorf("opening media key = %q, want the attached %q", pl.Content[1].Media.Key, ref.Key)
+	}
+}
+
+// A file the ingest rules refuse (here: a PDF, which the model cannot be
+// shown) is not stored and not pended.
+func TestAttachRejectsANonMediaFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "notes.pdf")
+	if err := os.WriteFile(path, []byte("%PDF-1.4 fake"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(t.TempDir(), "log.jsonl")
+	store, err := common.OpenFile(logPath)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer store.Close()
+
+	m := modelOver(t, store)
+	m.session.media = common.NewMemMediaStoreProvider()
+	m, _ = attachFile(m, path)
+	if len(m.pending) != 0 {
+		t.Errorf("pending = %+v, want none for a refused file", m.pending)
+	}
 }
 
 // Clearing has to reach the log, or the next turn replays a conversation the

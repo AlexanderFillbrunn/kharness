@@ -56,6 +56,12 @@ type Server struct {
 	// posting messages with attachments.
 	Media common.MediaStoreProvider
 
+	// MaxAttachmentBytes caps one attachment posted to a session, enforced
+	// before anything is stored. Zero uses apiproto.DefaultMaxMediaBytes. The
+	// limit belongs to this app: a media backend reached over the network may
+	// tolerate less (or more) than a local disk.
+	MaxAttachmentBytes int
+
 	// Hints wakes the stream endpoint when the log grows. Writers must go
 	// through a persistor wrapped with common.PublishEvents(p, common.HintSink(Hints)).
 	// Nil means the stream serves its initial read and token frames only —
@@ -84,6 +90,14 @@ type Server struct {
 	Hooks catalog.Hooks
 
 	Logger *slog.Logger
+}
+
+// maxAttachmentBytes is the ingest cap for attachments, defaulted when unset.
+func (s *Server) maxAttachmentBytes() int {
+	if s.MaxAttachmentBytes > 0 {
+		return s.MaxAttachmentBytes
+	}
+	return apiproto.DefaultMaxMediaBytes
 }
 
 // identity returns the server's extractor, defaulting to header identity.
@@ -127,6 +141,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /api/v1/sessions/{sid}/messages", s.postMessage)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/messages", s.listMessages)
+	mux.HandleFunc("GET /api/v1/sessions/{sid}/media/{key}", s.getMedia)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/transcript", s.transcript)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/fold", s.getFold)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/events", s.listEvents)

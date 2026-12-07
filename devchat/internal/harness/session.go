@@ -43,6 +43,11 @@ type session struct {
 	// the seam a policy layer plugs into.
 	hooks agent.Hooks
 
+	// media mints the session-scoped media store a /attach writes into, with
+	// the bare session ID as the namespace, the same scoping the worker
+	// mints per run.
+	media common.MediaStoreProvider
+
 	actor users.Actor
 }
 
@@ -61,13 +66,19 @@ func (s *session) ref(arcID string) common.ArcRef {
 // turn opens an arc with what the user said and runs the agent to the end of
 // it.
 func (s *session) turn(ctx context.Context, arcID, message string) error {
+	return s.turnParts(ctx, arcID, events.TextContent(message))
+}
+
+// turnParts opens an arc with the given content parts — text plus any media
+// refs a /attach stored — and runs the agent to the end of it.
+func (s *session) turnParts(ctx context.Context, arcID string, parts []events.ContentPart) error {
 	opening := &events.Event{
 		SessionID:     s.id,
 		AgentID:       localAgentID,
 		Typ:           events.UserMessageEventType,
 		CorrelationID: &arcID,
 		Actor:         s.actor,
-		Payload:       events.UserMessagePayload{Content: events.TextContent(message), Actor: s.actor},
+		Payload:       events.UserMessagePayload{Content: parts, Actor: s.actor},
 	}
 	stored, err := s.persistor.Persist(ctx, opening)
 	if err != nil {

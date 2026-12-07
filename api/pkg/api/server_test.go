@@ -604,3 +604,156 @@ func TestPostMessageAttachmentWithoutMediaProviderIsRefused(t *testing.T) {
 		t.Fatalf("post: %d, want 500 with the no-media-store error", rec.Code)
 	}
 }
+
+// postAttachment posts one message with one attachment and returns the media
+// ref the log now carries.
+func postAttachment(t *testing.T, srv *Server, store *common.MemStore, sid, mime, data string) events.MediaRef {
+	t.Helper()
+	rec := do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{
+		Content:     "what is this?",
+		Attachments: []apiproto.AttachmentDTO{{Mime: mime, Data: base64.StdEncoding.EncodeToString([]byte(data))}},
+	})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("post: %d %s", rec.Code, rec.Body)
+	}
+	_, evs, err := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	if err != nil || len(evs) != 1 {
+		t.Fatalf("log holds %d events (%v), want 1", len(evs), err)
+	}
+	pl, ok := evs[0].Payload.(events.UserMessagePayload)
+	if !ok || len(pl.Content) != 2 || pl.Content[1].Media == nil {
+		t.Fatalf("payload = %#v, want text then a media ref", evs[0].Payload)
+	}
+	return *pl.Content[1].Media
+}
+
+func TestGetMediaServesTheStoredBytes(t *testing.T) {
+	srv, store, _, _, _ := newTestServer(t)
+	_, sid := createAgentAndSession(t, srv)
+	ref := postAttachment(t, srv, store, sid, "image/png", "png-bytes")
+
+	rec := do(t, srv, "GET", "/api/v1/sessions/"+sid+"/media/"+ref.Key, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get media: %d %s", rec.Code, rec.Body)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
+		t.Errorf("Content-Type = %q, want image/png", ct)
+	}
+	if rec.Body.String() != "png-bytes" {
+		t.Errorf("body = %q, want the stored bytes", rec.Body.String())
+	}
+
+	// The message list carries the ref, never the bytes.
+	rec = do(t, srv, "GET", "/api/v1/sessions/"+sid+"/messages", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list messages: %d %s", rec.Code, rec.Body)
+	}
+	var msgs struct {
+		Messages []apiproto.MessageDTO `json:"messages"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &msgs); err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs.Messages) != 1 || len(msgs.Messages[0].Attachments) != 1 || msgs.Messages[0].Attachments[0].Key != ref.Key {
+		t.Errorf("messages = %s, want one message with the attachment ref", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "png-bytes") {
+		t.Errorf("the message JSON leaks the media bytes: %s", rec.Body.String())
+	}
+}
+
+// A key minted in one session's store is not in another's, so asking for it
+// through the other session's URL is a 404, not a leak.
+func TestGetMediaFromAnotherSessionIs404(t *testing.T) {
+	srv, store, _, _, _ := newTestServer(t)
+	if rec := do(t, srv, "POST", "/api/v1/agents", apiproto.AgentRequest{Name: "helper"}); rec.Code != http.StatusCreated {
+		t.Fatalf("create agent: %d %s", rec.Code, rec.Body)
+	}
+	var sids []string
+	for i := 0; i < 2; i++ {
+		rec := do(t, srv, "POST", "/api/v1/sessions", apiproto.CreateSessionRequest{Agent: "helper"})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create session: %d %s", rec.Code, rec.Body)
+		}
+		var sess apiproto.SessionDTO
+		if err := json.Unmarshal(rec.Body.Bytes(), &sess); err != nil {
+			t.Fatal(err)
+		}
+		sids = append(sids, sess.ID)
+	}
+	ref := postAttachment(t, srv, store, sids[0], "image/png", "png-bytes")
+
+	rec := do(t, srv, "GET", "/api/v1/sessions/"+sids[1]+"/media/"+ref.Key, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("get via the other session: %d %s, want 404", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), "png-bytes") {
+		t.Errorf("the 404 body leaks the media bytes: %s", rec.Body.String())
+	}
+}
+
+func TestGetMediaWithoutProviderIs500(t *testing.T) {
+	srv, _, _, _, _ := newTestServer(t)
+	srv.Media = nil
+	_, sid := createAgentAndSession(t, srv)
+	rec := do(t, srv, "GET", "/api/v1/sessions/"+sid+"/media/somekey", nil)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("get media: %d, want 500 with the no-media-store error", rec.Code)
+	}
+}
+
+// The ingest checks refuse a mime the model cannot be shown and an item over
+// the size cap, and a refused attachment writes no event at all.
+func TestPostMessageRejectsBadAttachments(t *testing.T) {
+	srv, store, _, _, _ := newTestServer(t)
+	_, sid := createAgentAndSession(t, srv)
+
+	rec := do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{
+		Content:     "see this",
+		Attachments: []apiproto.AttachmentDTO{{Mime: "application/pdf", Data: base64.StdEncoding.EncodeToString([]byte("pdf"))}},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("pdf attachment: %d, want 400", rec.Code)
+	}
+
+	big := make([]byte, apiproto.DefaultMaxMediaBytes+1)
+	rec = do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{
+		Content:     "see this",
+		Attachments: []apiproto.AttachmentDTO{{Mime: "image/png", Data: base64.StdEncoding.EncodeToString(big)}},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("oversized attachment: %d, want 400", rec.Code)
+	}
+
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	if len(evs) != 0 {
+		t.Errorf("log holds %d events, want none — a refused attachment wrote nothing", len(evs))
+	}
+}
+
+// The size cap is the serving app's configuration, not a constant: a server
+// with a smaller MaxAttachmentBytes refuses what the default would accept.
+func TestPostMessageHonorsTheServersAttachmentCap(t *testing.T) {
+	srv, store, _, _, _ := newTestServer(t)
+	srv.MaxAttachmentBytes = 4
+	_, sid := createAgentAndSession(t, srv)
+
+	rec := do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{
+		Content:     "see this",
+		Attachments: []apiproto.AttachmentDTO{{Mime: "image/png", Data: base64.StdEncoding.EncodeToString([]byte("12345"))}},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("5 bytes against a 4 byte cap: %d, want 400", rec.Code)
+	}
+	rec = do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{
+		Content:     "see this",
+		Attachments: []apiproto.AttachmentDTO{{Mime: "image/png", Data: base64.StdEncoding.EncodeToString([]byte("1234"))}},
+	})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("4 bytes against a 4 byte cap: %d %s, want 202", rec.Code, rec.Body)
+	}
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	if len(evs) != 1 {
+		t.Errorf("log holds %d events, want exactly the accepted one", len(evs))
+	}
+}

@@ -35,6 +35,11 @@ var ErrTaskNotWaiting = errors.New("task is not waiting for input")
 // question's event ID.
 var ErrRequestIDMismatch = errors.New("request_id does not match the task's pending question")
 
+// ErrBadAttachment is returned when an attachment fails the ingest check
+// (mime allowlist, size cap); the handler maps it to a 400, since nothing was
+// stored.
+var ErrBadAttachment = errors.New("invalid attachment")
+
 // fold loads a session's log into a History.
 func fold(ctx context.Context, src common.EventSource, sessionID string) (*history.History, error) {
 	snap, evs, err := src.GetEventsForSession(ctx, sessionID, common.ReadOptions{})
@@ -88,8 +93,10 @@ func openSession(ctx context.Context, agents catalog.AgentStore, sessions catalo
 //
 // Attachments are written to the session's media store — minted from the
 // provider with the bare session ID as the namespace — before the opening
-// event is persisted, so the log carries references, never bytes.
-func postMessage(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, media common.MediaStoreProvider, sess *catalog.Session, parts []events.ContentPart, attachments []apiproto.AttachmentDTO, logger *slog.Logger) (string, []*events.Event, error) {
+// event is persisted, so the log carries references, never bytes. Each
+// attachment is checked against maxAttachmentBytes first; a refusal writes
+// nothing.
+func postMessage(ctx context.Context, p common.EventPersistor, q common.WorkEnqueuer, media common.MediaStoreProvider, sess *catalog.Session, parts []events.ContentPart, attachments []apiproto.AttachmentDTO, maxAttachmentBytes int, logger *slog.Logger) (string, []*events.Event, error) {
 	arc := common.NewEventID()
 	if len(attachments) > 0 && media == nil {
 		return "", nil, errors.New("the server has no media store provider, attachments are not accepted")
@@ -97,7 +104,10 @@ func postMessage(ctx context.Context, p common.EventPersistor, q common.WorkEnqu
 	for _, att := range attachments {
 		raw, err := base64.StdEncoding.DecodeString(att.Data)
 		if err != nil {
-			return "", nil, fmt.Errorf("decode attachment: %w", err)
+			return "", nil, fmt.Errorf("%w: decode: %v", ErrBadAttachment, err)
+		}
+		if err := apiproto.ValidateMediaIngest(att.Mime, len(raw), maxAttachmentBytes); err != nil {
+			return "", nil, fmt.Errorf("%w: %v", ErrBadAttachment, err)
 		}
 		sessionMedia, err := media.Store(sess.ID)
 		if err != nil {

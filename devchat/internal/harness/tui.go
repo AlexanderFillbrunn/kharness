@@ -124,6 +124,11 @@ type model struct {
 	// to be to hand before the run has written anything to read it from.
 	arc string
 
+	// pending holds the media refs a /attach stored, waiting to go out with
+	// the next message. They are refs, never bytes: the bytes are already in
+	// the session's media store.
+	pending []events.ContentPart
+
 	// answering is the questions form being filled, or nil when the input is
 	// a message. The form's answers are mirrored into its block's response so
 	// the render shows them as they are entered.
@@ -470,17 +475,22 @@ func (m model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // start runs one turn on its own goroutine. Everything it produces comes back
 // as a message, so the update loop stays the only thing touching the model.
+// Media attached with /attach goes out with this message and the pending list
+// is cleared.
 func (m model) start(message string) (tea.Model, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.arc = m.session.newArcID()
+
+	parts := append(events.TextContent(message), m.pending...)
+	m.pending = nil
 
 	session := m.session
 	sender := m.sender
 	arc := m.arc
 	go func() {
 		defer cancel()
-		sender.send(turnDoneMsg{err: session.turn(ctx, arc, message)})
+		sender.send(turnDoneMsg{err: session.turnParts(ctx, arc, parts)})
 	}()
 
 	// Nothing is put on the screen here. The message is written to the log

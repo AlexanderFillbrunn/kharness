@@ -401,7 +401,11 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	parts := events.TextContent(req.Content)
-	arc, stored, err := postMessage(r.Context(), s.Persistor, s.Enqueuer, s.Media, sess, parts, req.Attachments, s.logger())
+	arc, stored, err := postMessage(r.Context(), s.Persistor, s.Enqueuer, s.Media, sess, parts, req.Attachments, s.maxAttachmentBytes(), s.logger())
+	if errors.Is(err, ErrBadAttachment) {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -414,6 +418,45 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, apiproto.SendMessageResponse{
 		MessageID: stored[0].ID, ArcID: arc, TriggerSeq: stored[0].Seq,
 	})
+}
+
+// getMedia serves one media item of a session: the bytes out of the
+// session-scoped store minted from the provider with the bare session ID.
+// It is authorized like every other session route, but under its own op, so
+// a policy can treat media reads separately; a key from another session is a
+// 404, because the scoped store does not have it.
+func (s *Server) getMedia(w http.ResponseWriter, r *http.Request) {
+	sess := s.sessionOr404(w, r, r.PathValue("sid"))
+	if sess == nil {
+		return
+	}
+	actor, ok := s.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authorize(r.Context(), actor, catalog.OpSessionMedia, sess); err != nil {
+		writeHookErr(w, err)
+		return
+	}
+	if s.Media == nil {
+		writeErr(w, http.StatusInternalServerError, "the server has no media store provider")
+		return
+	}
+	sessionMedia, err := s.Media.Store(sess.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	data, mime, err := sessionMedia.Get(r.Context(), r.PathValue("key"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "no media under that key")
+		return
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 // listMessages returns the session's user and assistant messages in log order.
@@ -440,9 +483,15 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	for _, ev := range evs {
 		var role history.MessageRole
 		var content string
+		var attachments []events.MediaRef
 		switch pl := ev.Payload.(type) {
 		case events.UserMessagePayload:
 			role, content = history.MessageRoleUser, events.PartsText(pl.Content)
+			for _, part := range pl.Content {
+				if part.Media != nil {
+					attachments = append(attachments, *part.Media)
+				}
+			}
 		case events.AssistantMessagePayload:
 			role, content = history.MessageRoleAssistant, pl.Content
 		default:
@@ -452,7 +501,7 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 		if ev.CorrelationID != nil {
 			arcID = *ev.CorrelationID
 		}
-		dto := apiproto.MessageDTO{ID: ev.ID, ArcID: arcID, Seq: ev.Seq, Role: role, Content: content, Actor: ev.Actor}
+		dto := apiproto.MessageDTO{ID: ev.ID, ArcID: arcID, Seq: ev.Seq, Role: role, Content: content, Actor: ev.Actor, Attachments: attachments}
 		if a := byArc[arcID]; a != nil && a.OpenedByTask != "" {
 			dto.OpenedByTask = a.OpenedByTask
 		}
