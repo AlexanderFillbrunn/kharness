@@ -43,13 +43,13 @@ import (
 // Config is the service configuration, resolved from environment variables by
 // envconfig.
 type Config struct {
-	Addr        string `env:"ADDR" default:":8080"`
-	DatabaseURL string `env:"DATABASE_URL"`
-	RedisURL    string `env:"REDIS_URL" required:"true"`
-	APIToken    string `env:"API_TOKEN"`
-	Store       string `env:"KHARNESS_STORE"`
-	Migrate     bool   `env:"KHARNESS_MIGRATE" default:"true"`
-	Hooks       string `env:"KHARNESS_HOOKS"`
+	Addr        string `env:"ADDR" default:":8080" yaml:"addr"`
+	DatabaseURL string `env:"DATABASE_URL" yaml:"database_url"`
+	RedisURL    string `env:"REDIS_URL" required:"true" yaml:"redis_url"`
+	APIToken    string `env:"API_TOKEN" yaml:"api_token"`
+	Store       string `env:"KHARNESS_STORE" yaml:"store"`
+	Migrate     bool   `env:"KHARNESS_MIGRATE" default:"true" yaml:"migrate"`
+	Hooks       string `env:"KHARNESS_HOOKS" yaml:"hooks"`
 }
 
 func main() {

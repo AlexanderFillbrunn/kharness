@@ -23,13 +23,13 @@ const (
 // Model is one model resolved from a "<source>/<name>" reference: the catalog
 // facts the agent and the worker reason about. It holds no credentials.
 type Model struct {
-	Ref           string // "<source>/<name>"
-	API           API
-	ContextWindow int
-	Reasoning     bool
+	Ref           string `yaml:"ref"` // "<source>/<name>"
+	API           API    `yaml:"api"`
+	ContextWindow int    `yaml:"context_window"`
+	Reasoning     bool   `yaml:"reasoning"`
 	// DefaultTaskRole is the provider role a task-opened arc's opening
 	// message is carried under where the API has an operator role.
-	DefaultTaskRole string
+	DefaultTaskRole string `yaml:"default_task_role"`
 }
 
 // DefaultContextWindow is the context window a model unknown to the catalog
