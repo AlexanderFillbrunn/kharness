@@ -47,7 +47,6 @@ var askUserSpec = common.InterruptSpec{
 
 // offeredLLM records the tool names each request offered.
 type offeredLLM struct {
-	HistoryProjector
 	*scriptedLLM
 	offered [][]string
 }

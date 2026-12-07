@@ -158,14 +158,8 @@ func (u *openAIUsage) tokenUsage() *events.TokenUsage {
 }
 
 // StreamResponse asks the model for one response and streams its text to
-// Project shapes the log into this model's transcript with the generic
-// history projection; the OpenAI wire formats take the generic shape.
-func (o *OpenAI) Project(h *history.History, arcID string, modes history.Modes, opts ...history.ProjectionOptions) (*history.ModelTranscript, error) {
-	return HistoryProjector{}.Project(h, arcID, modes, opts...)
-}
-
-// tokSink as it arrives. The reply itself is returned whole. The transcript is
-// already projected; this client only encodes it.
+// the tokSink as it arrives. The reply itself is returned whole. The
+// transcript is already projected; this client only encodes it.
 func (o *OpenAI) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
 	return o.respond(ctx, t, opts, tokSink)
 }

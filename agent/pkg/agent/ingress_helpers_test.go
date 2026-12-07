@@ -20,7 +20,6 @@ const (
 // fakeLLM replies with a canned response per turn, the way the agent's own
 // scripted model does.
 type fakeLLM struct {
-	agent.HistoryProjector
 	replies []*agent.LLMResponse
 	calls   int
 }

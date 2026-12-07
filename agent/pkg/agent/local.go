@@ -100,7 +100,7 @@ func WithLocalTaskController(tasks common.TaskController) LocalOption {
 // resolver to choose between several, and the ID everything is stamped with
 // is LocalAgentID. Compaction is served when the definition names a
 // compaction method. A nil store, an empty definition name, or a provider
-// without a model or a projector is refused.
+// without a model is refused.
 func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, model LLM, sources Sources, opts ...LocalOption) (*Local, error) {
 	if store == nil || def.Name == "" {
 		return nil, errors.New("a local agent needs a store and a named definition")
