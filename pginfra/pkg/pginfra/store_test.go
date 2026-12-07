@@ -40,7 +40,7 @@ func TestPersistAssignsSeqAtomically(t *testing.T) {
 	stored, err := s.Persist(ctx, &events.Event{
 		SessionID: "s1", AgentID: "a1", Typ: events.UserMessageEventType,
 		CorrelationID: &arc, Actor: actor,
-		Payload: events.UserMessagePayload{Content: "hi", Actor: actor},
+		Payload: events.UserMessagePayload{Content: events.TextContent("hi"), Actor: actor},
 	})
 	if err != nil {
 		t.Fatalf("Persist: %v", err)
@@ -56,7 +56,7 @@ func TestPersistAssignsSeqAtomically(t *testing.T) {
 	if len(all) != 1 || all[0].Typ != events.UserMessageEventType {
 		t.Fatalf("read back %d events, want the one user message", len(all))
 	}
-	if pl, ok := all[0].Payload.(events.UserMessagePayload); !ok || pl.Content != "hi" {
+	if pl, ok := all[0].Payload.(events.UserMessagePayload); !ok || events.PartsText(pl.Content) != "hi" {
 		t.Fatalf("payload decoded as %T %+v, want UserMessagePayload hi", all[0].Payload, all[0].Payload)
 	}
 
@@ -93,7 +93,7 @@ func TestGetEventsForSessionPagesWithAfterAndLimit(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		if _, err := s.Persist(ctx, &events.Event{
 			SessionID: "s1", AgentID: "a", Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "m", Actor: actor},
+			Payload: events.UserMessagePayload{Content: events.TextContent("m"), Actor: actor},
 		}); err != nil {
 			t.Fatal(err)
 		}

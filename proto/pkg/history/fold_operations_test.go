@@ -15,7 +15,7 @@ func TestHistoryFoldAppliesEveryNonCancellationEvent(t *testing.T) {
 	vendorID := "vendor-1"
 
 	log := []*events.Event{
-		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: "Check status", Actor: user}},
+		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("Check status"), Actor: user}},
 		{ID: "assistant-message-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AssistantMessageEventType, CorrelationID: &arc, Payload: events.AssistantMessagePayload{VendorID: &vendorID, ModelID: "model-1", Content: "Checking.", Reasoning: []byte("opaque-provider-bytes")}},
 		{ID: "tool-call-1", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.ToolCallEventType, CorrelationID: &arc, Payload: events.ToolCallPayload{MessageID: "assistant-message-1", VendorID: "tool-vendor-1", ToolName: "lookup", Args: "status"}},
 		{ID: "tool-dispatched-1", Seq: 3, Timestamp: start.Add(3 * time.Second), Typ: events.ToolDispatchedEventType, CorrelationID: &arc, Payload: events.ToolDispatchedPayload{CausationID: "tool-call-1"}},
@@ -43,7 +43,7 @@ func TestHistoryFoldAppliesEveryNonCancellationEvent(t *testing.T) {
 		t.Fatalf("arcs = %d, want the origin arc plus the ask and result arcs the task opened", len(history.Arcs))
 	}
 	got := history.Arcs[0]
-	if got.ID != arc || got.Content != "Check status" || got.Actor == nil || got.Actor.UserID != user.UserID {
+	if got.ID != arc || events.PartsText(got.Parts) != "Check status" || got.Actor == nil || got.Actor.UserID != user.UserID {
 		t.Errorf("arc = %#v, want the user message that opened it", got)
 	}
 	if got.Cancel != nil {
@@ -60,11 +60,11 @@ func TestHistoryFoldAppliesEveryNonCancellationEvent(t *testing.T) {
 	wantAsk := "Task researcher with id task-1 (asks a question)\n" +
 		"[background task, not the user — answer it with provide_task_input, " +
 		"or ask the user first and then call provide_task_input with their answer]\nWhich cluster?"
-	if askArc.ID != "ask-arc-1" || askArc.OpenedByTask != "task-1" || askArc.Content != wantAsk {
+	if askArc.ID != "ask-arc-1" || askArc.OpenedByTask != "task-1" || events.PartsText(askArc.Parts) != wantAsk {
 		t.Errorf("ask arc = %#v, want the note naming the task, the background-task header, and the question", askArc)
 	}
 	if resultArc.ID != "result-arc-1" || resultArc.OpenedByTask != "task-1" ||
-		resultArc.Content != "Task researcher with id task-1 (returned results)\nhealthy" {
+		events.PartsText(resultArc.Parts) != "Task researcher with id task-1 (returned results)\nhealthy" {
 		t.Errorf("result arc = %#v, want the note naming the task followed by the result", resultArc)
 	}
 
@@ -147,7 +147,7 @@ func TestHistoryFoldAppliesGuardrailAndCancel(t *testing.T) {
 	arc := "user-message-1"
 	user := users.Actor{UserID: "user-1"}
 	log := []*events.Event{
-		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: "Start", Actor: user}},
+		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("Start"), Actor: user}},
 		{ID: "assistant-message-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AssistantMessageEventType, CorrelationID: &arc, Payload: events.AssistantMessagePayload{ModelID: "model-1", Content: "Working."}},
 		{ID: "blocked-tool", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.ToolCallEventType, CorrelationID: &arc, Payload: events.ToolCallPayload{MessageID: "assistant-message-1", ToolName: "blocked", VendorID: "vendor"}},
 		{ID: "guardrail-1", Seq: 3, Timestamp: start.Add(3 * time.Second), Typ: events.GuardrailBlockedEventType, CorrelationID: &arc, Payload: events.GuardrailBlockedPayload{CausationID: "blocked-tool", Message: "not allowed"}},
@@ -201,7 +201,7 @@ func TestHistoryFoldRetainsAsyncTaskNotificationsAndInputInteractions(t *testing
 	eventLog := []*events.Event{
 		{
 			ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user,
-			Payload: events.UserMessagePayload{Content: "Research this", Actor: user},
+			Payload: events.UserMessagePayload{Content: events.TextContent("Research this"), Actor: user},
 		},
 		{
 			ID: taskID, Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc,
@@ -291,9 +291,9 @@ func TestHistoryFoldNestsEachUserMessageInItsOwnArc(t *testing.T) {
 	user := users.Actor{UserID: "user-1"}
 
 	history := foldEvents(t, []*events.Event{
-		{ID: first, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &first, Actor: user, Payload: events.UserMessagePayload{Content: "First", Actor: user}},
+		{ID: first, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &first, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("First"), Actor: user}},
 		{ID: "assistant-message-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AssistantMessageEventType, CorrelationID: &first, Payload: events.AssistantMessagePayload{ModelID: "model-1", Content: "Answering first."}},
-		{ID: second, Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.UserMessageEventType, CorrelationID: &second, Actor: user, Payload: events.UserMessagePayload{Content: "Second", Actor: user}},
+		{ID: second, Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.UserMessageEventType, CorrelationID: &second, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("Second"), Actor: user}},
 		{ID: "assistant-message-2", Seq: 3, Timestamp: start.Add(3 * time.Second), Typ: events.AssistantMessageEventType, CorrelationID: &second, Payload: events.AssistantMessagePayload{ModelID: "model-1", Content: "Answering second."}},
 		{ID: "task-1", Seq: 4, Timestamp: start.Add(4 * time.Second), Typ: events.AsyncTaskInvokeEventType, CorrelationID: &first, Payload: events.AsyncTaskInvokePayload{TaskName: "researcher"}},
 	})
@@ -301,8 +301,8 @@ func TestHistoryFoldNestsEachUserMessageInItsOwnArc(t *testing.T) {
 	if len(history.Arcs) != 2 {
 		t.Fatalf("arcs = %#v, want one arc per user message", history.Arcs)
 	}
-	if history.Arcs[0].Content != "First" || history.Arcs[1].Content != "Second" {
-		t.Errorf("arcs = %q, %q, want them in the order the user sent them", history.Arcs[0].Content, history.Arcs[1].Content)
+	if events.PartsText(history.Arcs[0].Parts) != "First" || events.PartsText(history.Arcs[1].Parts) != "Second" {
+		t.Errorf("arcs = %q, %q, want them in the order the user sent them", history.Arcs[0].Parts[0].Text, history.Arcs[1].Parts[0].Text)
 	}
 	if len(history.Arcs[0].Responses) != 1 || history.Arcs[0].Responses[0].Content != "Answering first." {
 		t.Errorf("first arc responses = %#v, want only the reply to the first message", history.Arcs[0].Responses)
@@ -324,7 +324,7 @@ func TestFoldStateFromHistoryIndexesExistingRecords(t *testing.T) {
 		LastSeq: 0,
 		Tasks:   map[string]*AsyncTask{"task-1": {ID: "task-1", CorrelationID: arc, Status: events.TaskStatusPending}},
 		Arcs: []*Arc{{
-			ID: "arc-1", Seq: 0, Content: "Check status", Timestamp: now, Actor: &user,
+			ID: "arc-1", Seq: 0, Parts: events.TextContent("Check status"), Timestamp: now, Actor: &user,
 			Responses: []*AssistantMessage{{
 				ID: "assistant-message-1", Seq: 0, CorrelationID: arc, Timestamp: now,
 				ToolCalls: []*ToolCall{{
@@ -375,7 +375,7 @@ func TestToolDispatchRecordsEveryAttemptAndKeepsTheFirst(t *testing.T) {
 	arc := "arc-1"
 	user := users.Actor{UserID: "user-1"}
 	log := []*events.Event{
-		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: "Restart it", Actor: user}},
+		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("Restart it"), Actor: user}},
 		{ID: "assistant-message-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AssistantMessageEventType, CorrelationID: &arc, Payload: events.AssistantMessagePayload{Content: "Restarting."}},
 		{ID: "tool-call-1", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.ToolCallEventType, CorrelationID: &arc, Payload: events.ToolCallPayload{MessageID: "assistant-message-1", ToolName: "restart"}},
 		{ID: "tool-dispatched-1", Seq: 3, Timestamp: start.Add(3 * time.Second), Typ: events.ToolDispatchedEventType, CorrelationID: &arc, Payload: events.ToolDispatchedPayload{CausationID: "tool-call-1"}},
@@ -408,7 +408,7 @@ func TestToolDispatchIsRecordedAfterTheCallWasSettled(t *testing.T) {
 	arc := "arc-1"
 	user := users.Actor{UserID: "user-1"}
 	log := []*events.Event{
-		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: "Restart it", Actor: user}},
+		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("Restart it"), Actor: user}},
 		{ID: "assistant-message-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AssistantMessageEventType, CorrelationID: &arc, Payload: events.AssistantMessagePayload{Content: "Restarting."}},
 		{ID: "tool-call-1", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.ToolCallEventType, CorrelationID: &arc, Payload: events.ToolCallPayload{MessageID: "assistant-message-1", ToolName: "restart"}},
 		{ID: "cancel-1", Seq: 3, Timestamp: start.Add(3 * time.Second), Typ: events.CancelEventType, CorrelationID: &arc, Actor: user, Payload: events.CancelPayload{}},
@@ -473,7 +473,7 @@ func TestArcClosedRecordsWhatClosedTheArc(t *testing.T) {
 	user := users.Actor{UserID: "user-1"}
 
 	log := []*events.Event{
-		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: "how many pods are pending?", Actor: user}},
+		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("how many pods are pending?"), Actor: user}},
 		{ID: "message-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AssistantMessageEventType, CorrelationID: &arc, Payload: events.AssistantMessagePayload{ModelID: "model-1", Content: "six"}},
 		{ID: "closed-1", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.ArcClosedEventType, CorrelationID: &arc, Payload: events.ArcClosedPayload{CausationID: "message-1"}},
 		// A second close is dropped, so the first one sticks.
@@ -499,7 +499,7 @@ func TestArcClosedNeedsAnArcAndAMessageItCanName(t *testing.T) {
 	user := users.Actor{UserID: "user-1"}
 
 	opening := []*events.Event{
-		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: "how many pods are pending?", Actor: user}},
+		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("how many pods are pending?"), Actor: user}},
 		{ID: "message-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AssistantMessageEventType, CorrelationID: &arc, Payload: events.AssistantMessagePayload{ModelID: "model-1", Content: "six"}},
 	}
 
@@ -578,7 +578,7 @@ func TestCancelTerminatedWorkFollowsTheClose(t *testing.T) {
 		t.Helper()
 		arc := "arc-1"
 		log := []*events.Event{
-			{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: user}},
+			{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: user}},
 			{ID: "message-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AssistantMessageEventType, CorrelationID: &arc, Payload: events.AssistantMessagePayload{ModelID: "model-1", Content: "started the audit"}},
 		}
 		next := 2
@@ -606,7 +606,7 @@ func TestCancelForAnUnknownArcIsRejected(t *testing.T) {
 
 	known, unknown := "arc-1", "arc-2"
 	log := []*events.Event{
-		{ID: known, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &known, Actor: user, Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: user}},
+		{ID: known, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &known, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: user}},
 		{ID: "cancel-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.CancelEventType, CorrelationID: &unknown, Actor: user, Payload: events.CancelPayload{}},
 	}
 
@@ -625,7 +625,7 @@ func TestAnAsyncTaskResultWithoutAnOutcomeIsRefused(t *testing.T) {
 
 	log := []*events.Event{
 		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: actor}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: actor}},
 		{ID: "task-1", Seq: 1, Timestamp: start, Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc,
 			Payload: events.AsyncTaskInvokePayload{TaskName: "auditor"}},
 		{ID: "task-result-1", Seq: 2, Timestamp: start, Typ: events.AsyncTaskResultEventType, CorrelationID: &arc,
@@ -649,7 +649,7 @@ func TestFoldRefusesAnEventItCannotAttach(t *testing.T) {
 
 	opening := events.Event{
 		ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc,
-		Actor: user, Payload: events.UserMessagePayload{Content: "how many pods are pending?", Actor: user},
+		Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("how many pods are pending?"), Actor: user},
 	}
 
 	cases := []struct {
@@ -671,7 +671,7 @@ func TestFoldRefusesAnEventItCannotAttach(t *testing.T) {
 		{"error with no correlation ID", nil, events.ErrorEventType,
 			events.ErrorPayload{Message: "recorded failure"}},
 		{"user message with no correlation ID", nil, events.UserMessageEventType,
-			events.UserMessagePayload{Content: "and the nodes?", Actor: user}},
+			events.UserMessagePayload{Content: events.TextContent("and the nodes?"), Actor: user}},
 	}
 
 	for _, tc := range cases {
@@ -712,7 +712,7 @@ func TestATaskEventCorrelatesToTheTaskNotItsOriginArc(t *testing.T) {
 	taskID := "task-1"
 	log := []*events.Event{
 		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user,
-			Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: user}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: user}},
 		{ID: taskID, Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc,
 			Actor: user, Payload: events.AsyncTaskInvokePayload{TaskName: "auditor", Actor: user}},
 		{ID: "ae-1", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.AsyncTaskEventEventType, CorrelationID: &taskID,
@@ -750,7 +750,7 @@ func TestATaskEventForAnUnknownTaskIsRejected(t *testing.T) {
 	unknown := "task-nobody-started"
 	log := []*events.Event{
 		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user,
-			Payload: events.UserMessagePayload{Content: "audit", Actor: user}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit"), Actor: user}},
 		{ID: "ae-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AsyncTaskEventEventType, CorrelationID: &unknown,
 			Payload: events.AsyncTaskEventPayload{CausationID: unknown, Payload: "news", LLMVisibility: events.LLMVisibilityNone}},
 	}
@@ -768,7 +768,7 @@ func TestTheFoldRejectsAVisibilityCorrelationMismatch(t *testing.T) {
 	user := users.Actor{UserID: "user-1"}
 	opening := []*events.Event{
 		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user,
-			Payload: events.UserMessagePayload{Content: "audit", Actor: user}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit"), Actor: user}},
 		{ID: taskID, Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc,
 			Payload: events.AsyncTaskInvokePayload{TaskName: "auditor"}},
 	}
@@ -810,7 +810,7 @@ func TestATaskAddressedCancelSettlesTheTask(t *testing.T) {
 	reason := "no longer needed"
 	log := []*events.Event{
 		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user,
-			Payload: events.UserMessagePayload{Content: "audit", Actor: user}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit"), Actor: user}},
 		{ID: taskID, Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc,
 			Payload: events.AsyncTaskInvokePayload{TaskName: "auditor"}},
 		{ID: "c-1", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.CancelEventType, CorrelationID: &taskID,
@@ -842,7 +842,7 @@ func TestATaskCancelForAnUnknownTaskIsRejected(t *testing.T) {
 	unknown := "task-nobody-started"
 	opening := []*events.Event{
 		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user,
-			Payload: events.UserMessagePayload{Content: "audit", Actor: user}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit"), Actor: user}},
 	}
 	h := foldEvents(t, opening)
 	bad := events.Event{ID: "c-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.CancelEventType,
@@ -861,7 +861,7 @@ func TestFoldCarriesTheInvokeTrailCapsOnTheTask(t *testing.T) {
 	user := users.Actor{UserID: "user-1"}
 
 	log := []*events.Event{
-		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: "go", Actor: user}},
+		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("go"), Actor: user}},
 		{ID: "task-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc, Actor: user,
 			Payload: events.AsyncTaskInvokePayload{TaskName: "auditor", Actor: user, InResultTrail: 2, InResultTrailChars: 200, InResultTrailHeader: true}},
 		{ID: "task-2", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc, Actor: user,

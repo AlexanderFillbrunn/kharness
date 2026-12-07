@@ -14,7 +14,7 @@ import (
 func arcInterruptLog(arc string) []*events.Event {
 	start := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 	return []*events.Event{
-		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: testActor, Payload: events.UserMessagePayload{Content: "deploy it", Actor: testActor}},
+		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: testActor, Payload: events.UserMessagePayload{Content: events.TextContent("deploy it"), Actor: testActor}},
 	}
 }
 

@@ -70,7 +70,7 @@ func runGuarded(t *testing.T, cancels *cancelledArcs) (*history.History, *fakePe
 	}
 
 	h := userArcHistory(t)
-	runErr := agent.Run(context.Background(), RunOptions{Persistor: guarded, History: h, ArcID: testArcID})
+	runErr := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: guarded, History: h, ArcID: testArcID})
 	if ran && cancels.arcs[testArcID] != nil {
 		t.Error("the tool ran for a cancelled arc")
 	}
@@ -264,7 +264,7 @@ func workerOver(t *testing.T, store *logStore, controller common.TaskController,
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, append(options, WithTaskController(tasks))...)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), append(options, WithTaskController(tasks))...)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -372,7 +372,7 @@ func openArcStore(t *testing.T) *logStore {
 	store := &logStore{}
 	if _, err := store.Persist(context.Background(), &events.Event{
 		SessionID: testSessionID, Typ: events.UserMessageEventType, CorrelationID: ptr(testArcID),
-		Payload: events.UserMessagePayload{Content: "wait for the rollout"},
+		Payload: events.UserMessagePayload{Content: events.TextContent("wait for the rollout")},
 	}); err != nil {
 		t.Fatalf("persist: %v", err)
 	}
@@ -400,7 +400,7 @@ func TestTheWatcherStopsAToolAlreadyRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(chat), common.NoopLease{}, WithCancelWatcher(cancels))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider(), WithCancelWatcher(cancels))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

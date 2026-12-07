@@ -43,13 +43,14 @@ import (
 // Config is the service configuration, resolved from environment variables by
 // envconfig.
 type Config struct {
-	Addr        string `env:"ADDR" default:":8080" yaml:"addr"`
+  Addr        string `env:"ADDR" default:":8080" yaml:"addr"`
 	DatabaseURL string `env:"DATABASE_URL" yaml:"database_url"`
 	RedisURL    string `env:"REDIS_URL" required:"true" yaml:"redis_url"`
 	APIToken    string `env:"API_TOKEN" yaml:"api_token"`
 	Store       string `env:"KHARNESS_STORE" yaml:"store"`
 	Migrate     bool   `env:"KHARNESS_MIGRATE" default:"true" yaml:"migrate"`
 	Hooks       string `env:"KHARNESS_HOOKS" yaml:"hooks"`
+	MediaDir    string `env:"KHARNESS_MEDIA_DIR" default:".kharnass-media" yaml:"media_dir"`
 }
 
 func main() {
@@ -146,10 +147,15 @@ func main() {
 		hooks = wh.Hooks()
 	}
 
+	mediaProvider, err := common.NewFileMediaStoreProvider(cfg.MediaDir)
+	if err != nil {
+		logger.Error("media store", "error", err)
+		os.Exit(1)
+	}
 	srv := &api.Server{
 		Persistor: persistor, Source: source, Enqueuer: enqueuer,
 		Cancels: cancels, Broker: broker, Hints: hints,
-		Agents: agents, Sessions: sessions,
+		Agents: agents, Sessions: sessions, Media: mediaProvider,
 		Token: cfg.APIToken, Hooks: hooks, Logger: logger,
 	}
 	logger.Info("api listening", "addr", cfg.Addr)

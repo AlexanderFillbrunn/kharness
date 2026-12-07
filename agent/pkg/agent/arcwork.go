@@ -40,6 +40,12 @@ type ArcWorker struct {
 	// arrives, and handed to the run. Nil for a worker that runs no tasks.
 	tasks common.TaskController
 
+	// media mints the session-scoped media store each work item's run gets:
+	// Store is called with the bare session ID as the namespace, and the
+	// framework imposes no key structure beyond that. Required, because a
+	// run needs a store to resolve the media a transcript may carry.
+	media common.MediaStoreProvider
+
 	// modes is how much of the log the worker's runs disclose in their
 	// projections.
 	modes history.Modes
@@ -120,12 +126,16 @@ func WithSnapshotPolicy(policy SnapshotPolicy) ArcWorkerOption {
 // one-shot process that calls Work one at a time takes common.NoopLease, an
 // in-process queue takes common.MemArcLease, a multi-process tier takes a
 // real one (redisinfra.NewRedisLease). A nil lease is refused rather than
-// defaulted, since a wrong default runs an arc twice.
-func NewArcWorker(persistor common.EventPersistor, source common.EventSource, resolver AgentResolver, lease ArcLease, options ...ArcWorkerOption) (*ArcWorker, error) {
-	if persistor == nil || source == nil || resolver == nil || lease == nil {
-		return nil, errors.New("an arc worker needs a persistor, a source, a resolver and a lease")
+// defaulted, since a wrong default runs an arc twice. The media provider is
+// required for the same reason: every run needs a session media store, and a
+// worker without a provider cannot mint one. Where the same backend serves
+// other concerns too, the provider passed here is already decorated
+// (common.PrefixMediaStoreProvider); the framework adds no prefix of its own.
+func NewArcWorker(persistor common.EventPersistor, source common.EventSource, resolver AgentResolver, lease ArcLease, media common.MediaStoreProvider, options ...ArcWorkerOption) (*ArcWorker, error) {
+	if persistor == nil || source == nil || resolver == nil || lease == nil || media == nil {
+		return nil, errors.New("an arc worker needs a persistor, a source, a resolver, a lease and a media store provider")
 	}
-	worker := &ArcWorker{persistor: persistor, source: source, resolver: resolver, lease: lease, modes: history.DefaultModes()}
+	worker := &ArcWorker{persistor: persistor, source: source, resolver: resolver, lease: lease, media: media, modes: history.DefaultModes()}
 	for _, option := range options {
 		option(worker)
 	}
@@ -192,13 +202,20 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 	}
 	// The session the work item names is stamped onto everything the run
 	// writes and every task ref it hands out, here where the session is
-	// known: the run itself never sees it.
+	// known: the run itself never sees it. The run's media store is minted
+	// the same way, scoped to the bare session ID as the namespace — the
+	// framework adds no prefix of its own.
+	sessionMedia, err := w.media.Store(ref.SessionID)
+	if err != nil {
+		return false, fmt.Errorf("mint the session media store for %s: %w", ref.SessionID, err)
+	}
 	runOpts := RunOptions{
-		Persistor: common.AsSession(ref.SessionID, common.AsAgent(agentID, w.persistor)),
-		History:   h,
-		ArcID:     ref.ArcID,
-		Modes:     w.modes,
-		Tokens:    w.tokenSink(ctx, ref),
+		Persistor:    common.AsSession(ref.SessionID, common.AsAgent(agentID, w.persistor)),
+		History:      h,
+		ArcID:        ref.ArcID,
+		Modes:        w.modes,
+		Tokens:       w.tokenSink(ctx, ref),
+		SessionMedia: sessionMedia,
 		OnCompactionDue: func(notifyCtx context.Context, requestID string) {
 			w.notifyCompactionDue(notifyCtx, ref.SessionID, requestID, agentID)
 		},

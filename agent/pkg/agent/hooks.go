@@ -284,7 +284,7 @@ func runView(state *agentState) RunView {
 	arc := state.arc
 	return RunView{
 		ArcID:           arc.ID,
-		Content:         arc.Content,
+		Parts:           arc.Parts,
 		OpenedByTask:    arc.OpenedByTask,
 		Actor:           arc.Actor,
 		EstimatedTokens: state.history.EstimateArc(arc),
@@ -597,8 +597,10 @@ func (a Agent) raiseApprovals(ctx context.Context, asks []approvalAsk, state *ag
 // RunView is the snapshot of the arc a run is about to work, handed to
 // BeforeRun.
 type RunView struct {
-	ArcID           string
-	Content         string
+	ArcID string
+	// Parts is the opening message's content as parts: text, and media by
+	// reference where anything is attached, so a hook can see attachments.
+	Parts           []events.ContentPart
 	OpenedByTask    string
 	Actor           *users.Actor
 	EstimatedTokens int

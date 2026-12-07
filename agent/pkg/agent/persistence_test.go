@@ -20,7 +20,7 @@ func TestMintIdentityRefusesAnEventWithNoSession(t *testing.T) {
 	_, err := persistor.Persist(context.Background(), &events.Event{
 		Typ:           events.UserMessageEventType,
 		CorrelationID: &arcID,
-		Payload:       events.UserMessagePayload{Content: "what is running?"},
+		Payload:       events.UserMessagePayload{Content: events.TextContent("what is running?")},
 	})
 	if err == nil {
 		t.Fatal("an event naming no session was accepted")
@@ -41,7 +41,7 @@ func TestMintIdentityKeepsTheWritersSession(t *testing.T) {
 		AgentID:       testAgentID,
 		Typ:           events.UserMessageEventType,
 		CorrelationID: &arcID,
-		Payload:       events.UserMessagePayload{Content: "what is running?"},
+		Payload:       events.UserMessagePayload{Content: events.TextContent("what is running?")},
 	})
 	if err != nil {
 		t.Fatalf("Persist: %v", err)
@@ -65,7 +65,7 @@ func TestMintIdentityMintsAnIDAndATime(t *testing.T) {
 		SessionID: testSessionID,
 		AgentID:   testAgentID,
 		Typ:       events.UserMessageEventType,
-		Payload:   events.UserMessagePayload{Content: "what is running?"},
+		Payload:   events.UserMessagePayload{Content: events.TextContent("what is running?")},
 	})
 	if err != nil {
 		t.Fatalf("Persist: %v", err)
@@ -75,7 +75,7 @@ func TestMintIdentityMintsAnIDAndATime(t *testing.T) {
 		SessionID: testSessionID,
 		AgentID:   testAgentID,
 		Typ:       events.UserMessageEventType,
-		Payload:   events.UserMessagePayload{Content: "and now?"},
+		Payload:   events.UserMessagePayload{Content: events.TextContent("and now?")},
 	})
 	if err != nil {
 		t.Fatalf("Persist: %v", err)
@@ -103,7 +103,7 @@ func TestMintIdentityKeepsWhatTheCallerSet(t *testing.T) {
 		Typ:       events.UserMessageEventType,
 		ID:        "chosen-id",
 		Timestamp: at,
-		Payload:   events.UserMessagePayload{Content: "what is running?"},
+		Payload:   events.UserMessagePayload{Content: events.TextContent("what is running?")},
 	})
 	if err != nil {
 		t.Fatalf("Persist: %v", err)
@@ -123,7 +123,7 @@ func TestMintIdentityLeavesTheCallersEventAlone(t *testing.T) {
 		SessionID: testSessionID,
 		AgentID:   testAgentID,
 		Typ:       events.UserMessageEventType,
-		Payload:   events.UserMessagePayload{Content: "what is running?"},
+		Payload:   events.UserMessagePayload{Content: events.TextContent("what is running?")},
 	}
 	if _, err := persistor.Persist(context.Background(), original); err != nil {
 		t.Fatalf("Persist: %v", err)
@@ -198,7 +198,7 @@ func TestARunPublishesEverythingItWrites(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(),
 		Persistor: common.PublishEvents(store, sink),
 		History:   h,
 		ArcID:     testArcID,
@@ -224,7 +224,7 @@ func TestMintIdentityRefusesAnEventWithNoAgent(t *testing.T) {
 		SessionID:     testSessionID,
 		Typ:           events.UserMessageEventType,
 		CorrelationID: &arcID,
-		Payload:       events.UserMessagePayload{Content: "what is running?"},
+		Payload:       events.UserMessagePayload{Content: events.TextContent("what is running?")},
 	})
 	if err == nil {
 		t.Fatal("an event naming no agent was accepted")

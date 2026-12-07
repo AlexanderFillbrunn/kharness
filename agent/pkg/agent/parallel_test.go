@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -131,7 +132,7 @@ func TestReadOnlyCallsRunInOneParallelWave(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -187,8 +188,8 @@ func TestReadOnlyCallsRunInOneParallelWave(t *testing.T) {
 		if msg.ToolCallID != folded[i].ID {
 			t.Errorf("result %d answers call %q, want emission-order call %q", i, msg.ToolCallID, folded[i].ID)
 		}
-		if msg.Content != names[i] {
-			t.Errorf("result %d content = %q, want %q", i, msg.Content, names[i])
+		if events.PartsText(msg.Parts) != names[i] {
+			t.Errorf("result %d content = %q, want %q", i, events.PartsText(msg.Parts), names[i])
 		}
 	}
 }
@@ -236,7 +237,7 @@ func TestWritesStaySequentialAroundReadWaves(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -280,7 +281,7 @@ func TestWaveCapChunksAReadRun(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -314,7 +315,7 @@ func TestAParallelWaveSurvivesOneCallFailing(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -419,7 +420,7 @@ func TestConcurrentSettlementsFoldInSeqOrder(t *testing.T) {
 	persistor := &fakePersistor{next: 1}
 	// The run races the wave against itself here; a fold out of seq order
 	// would fail the run.
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	for i, call := range h.Arcs[0].Responses[0].ToolCalls {

@@ -45,7 +45,7 @@ func (l *logger) add(id, arc string, typ events.EventType, payload events.EventP
 }
 
 func (l *logger) user(arc, content string) {
-	l.add(arc, arc, events.UserMessageEventType, events.UserMessagePayload{Content: content, Actor: testActor})
+	l.add(arc, arc, events.UserMessageEventType, events.UserMessagePayload{Content: events.TextContent(content), Actor: testActor})
 }
 
 func (l *logger) assistant(arc, id, content string) {
@@ -215,10 +215,10 @@ func shape(transcript *ModelTranscript) []string {
 				continue
 			}
 			if typed.MessageRole == ModelRoleTask {
-				out = append(out, fmt.Sprintf("k(%s)", typed.Content))
+				out = append(out, fmt.Sprintf("k(%s)", events.PartsText(typed.Parts)))
 				continue
 			}
-			out = append(out, fmt.Sprintf("u(%s)", typed.Content))
+			out = append(out, fmt.Sprintf("u(%s)", events.PartsText(typed.Parts)))
 		case ModelAssistantMessage:
 			calls := make([]string, 0, len(typed.ToolCalls))
 			for _, call := range typed.ToolCalls {
@@ -273,11 +273,11 @@ func allTexts(transcript *ModelTranscript) []string {
 	for _, message := range transcript.Messages {
 		switch typed := message.(type) {
 		case ModelTextMessage:
-			out = append(out, typed.Content)
+			out = append(out, events.PartsText(typed.Parts))
 		case ModelAssistantMessage:
 			out = append(out, typed.Content)
 		case ModelToolMessage:
-			out = append(out, typed.Content)
+			out = append(out, events.PartsText(typed.Parts))
 		case ModelNoteMessage:
 			out = append(out, typed.Content)
 		}
@@ -331,7 +331,7 @@ func toolTexts(transcript *ModelTranscript) []string {
 	var out []string
 	for _, message := range transcript.Messages {
 		if tool, ok := message.(ModelToolMessage); ok {
-			out = append(out, tool.Content)
+			out = append(out, events.PartsText(tool.Parts))
 		}
 	}
 	return out
@@ -584,17 +584,17 @@ func TestSettledCallsCarryTheirOutcome(t *testing.T) {
 			results[result.ToolCallID] = result
 		}
 	}
-	if results["ok"].Content != "6 pods pending" || results["ok"].IsError {
+	if events.PartsText(results["ok"].Parts) != "6 pods pending" || results["ok"].IsError {
 		t.Errorf("successful result = %#v", results["ok"])
 	}
-	if results["bad"].Content != "connection refused" || !results["bad"].IsError {
+	if events.PartsText(results["bad"].Parts) != "connection refused" || !results["bad"].IsError {
 		t.Errorf("failed result = %#v", results["bad"])
 	}
-	if !strings.Contains(results["blocked"].Content, "deletion needs approval") || !results["blocked"].IsError {
+	if !strings.Contains(events.PartsText(results["blocked"].Parts), "deletion needs approval") || !results["blocked"].IsError {
 		t.Errorf("blocked result = %#v, want the guardrail message", results["blocked"])
 	}
-	if !strings.Contains(results["blocked"].Content, "policy") {
-		t.Errorf("blocked result = %q, want the policy named as what refused it", results["blocked"].Content)
+	if !strings.Contains(events.PartsText(results["blocked"].Parts), "policy") {
+		t.Errorf("blocked result = %q, want the policy named as what refused it", events.PartsText(results["blocked"].Parts))
 	}
 	if results["ok"].Outcome.Synthesized() {
 		t.Error("a real result must not read as synthesized")
@@ -831,7 +831,7 @@ func TestRejectedInterruptIsAlwaysDisclosed(t *testing.T) {
 	}
 
 	refusal := transcript.Messages[2].(ModelToolMessage)
-	if !strings.Contains(refusal.Content, "human") || !refusal.IsError {
+	if !strings.Contains(events.PartsText(refusal.Parts), "human") || !refusal.IsError {
 		t.Errorf("refusal = %#v, want an error result naming the human who refused", refusal)
 	}
 	if refusal.Outcome != ModelToolOutcomeRefused {
@@ -1277,7 +1277,7 @@ func TestCancelledCallWithoutAReasonStillAnswersTheCall(t *testing.T) {
 		if !isResult {
 			continue
 		}
-		if result.Content == "" {
+		if events.PartsText(result.Parts) == "" {
 			t.Errorf("result for %s has no content, want a stated outcome", result.ToolCallID)
 		}
 		if result.Outcome != ModelToolOutcomeCancelled {
@@ -1339,11 +1339,11 @@ func TestPolicyBlockAndHumanRefusalAreDifferentOutcomes(t *testing.T) {
 
 	// Both calls were refused and neither ran, but by different deciders. The
 	// model can go back to a human and cannot argue with a policy.
-	if !strings.Contains(results["blocked"].Content, "policy") {
-		t.Errorf("policy block = %q, want it named as a policy", results["blocked"].Content)
+	if !strings.Contains(events.PartsText(results["blocked"].Parts), "policy") {
+		t.Errorf("policy block = %q, want it named as a policy", events.PartsText(results["blocked"].Parts))
 	}
-	if !strings.Contains(results["refused"].Content, "human") {
-		t.Errorf("human refusal = %q, want it named as a human", results["refused"].Content)
+	if !strings.Contains(events.PartsText(results["refused"].Parts), "human") {
+		t.Errorf("human refusal = %q, want it named as a human", events.PartsText(results["refused"].Parts))
 	}
 
 	calls := log.history(t).Arcs[0].Responses[0].ToolCalls
@@ -1371,7 +1371,7 @@ func TestCallWaitingOnAHumanSaysSoInItsStandIn(t *testing.T) {
 	standIns := map[string]string{}
 	for _, message := range transcript.Messages {
 		if result, isResult := message.(ModelToolMessage); isResult && result.Outcome.Synthesized() {
-			standIns[result.ToolCallID] = result.Content
+			standIns[result.ToolCallID] = events.PartsText(result.Parts)
 		}
 	}
 
@@ -1667,7 +1667,7 @@ func TestAStoppedArcSaysWhichCallsMayHaveTakenEffect(t *testing.T) {
 	var reported []string
 	for _, message := range noted.Messages {
 		if result, ok := message.(ModelToolMessage); ok {
-			reported = append(reported, result.Content)
+			reported = append(reported, events.PartsText(result.Parts))
 		}
 	}
 	if len(reported) != 2 {
@@ -1694,8 +1694,8 @@ func TestALiveArcStillReadsAsWaiting(t *testing.T) {
 	noted := project(t, log, "u2", DefaultModes())
 	for _, message := range noted.Messages {
 		if result, ok := message.(ModelToolMessage); ok {
-			if !strings.Contains(result.Content, "not returned yet") {
-				t.Errorf("a live call reads %q, want it still waiting", result.Content)
+			if !strings.Contains(events.PartsText(result.Parts), "not returned yet") {
+				t.Errorf("a live call reads %q, want it still waiting", events.PartsText(result.Parts))
 			}
 		}
 	}
@@ -1714,8 +1714,8 @@ func TestADeadArcSaysItsCallsWereNeverMade(t *testing.T) {
 	noted := project(t, log, "u2", DefaultModes())
 	for _, message := range noted.Messages {
 		if result, ok := message.(ModelToolMessage); ok {
-			if !strings.Contains(result.Content, "never made") {
-				t.Errorf("a call under a dead arc reads %q", result.Content)
+			if !strings.Contains(events.PartsText(result.Parts), "never made") {
+				t.Errorf("a call under a dead arc reads %q", events.PartsText(result.Parts))
 			}
 		}
 	}
@@ -2058,7 +2058,7 @@ func TestTaskStartProjectsAsCallAndResult(t *testing.T) {
 	if call == nil || call.Name != "auditor" {
 		t.Fatalf("no synthesized call for the task start, got %+v", call)
 	}
-	if result.Outcome != ModelToolOutcomeSuccess || !strings.Contains(result.Content, "id task-1") {
+	if result.Outcome != ModelToolOutcomeSuccess || !strings.Contains(events.PartsText(result.Parts), "id task-1") {
 		t.Errorf("synthesized result = %+v, want success naming the task id", result)
 	}
 }
@@ -2081,7 +2081,7 @@ func TestLaunchedTaskStartResultCarriesLaunchResponse(t *testing.T) {
 	transcript := project(t, log, "arc-1", DefaultModes())
 	for _, m := range transcript.Messages {
 		if tm, ok := m.(ModelToolMessage); ok && tm.ToolCallID == "task-1" {
-			if tm.Outcome != ModelToolOutcomeSuccess || !strings.Contains(tm.Content, "ctx-1") {
+			if tm.Outcome != ModelToolOutcomeSuccess || !strings.Contains(events.PartsText(tm.Parts), "ctx-1") {
 				t.Errorf("start result = %+v, want success carrying the launch response's context id", tm)
 			}
 			return
@@ -2109,7 +2109,7 @@ func TestFailedLaunchProjectsAsErrorResult(t *testing.T) {
 	transcript := project(t, log, "arc-1", DefaultModes())
 	for _, m := range transcript.Messages {
 		if tm, ok := m.(ModelToolMessage); ok && tm.ToolCallID == "task-1" {
-			if tm.Outcome != ModelToolOutcomeFailed || !tm.IsError || !strings.Contains(tm.Content, "could not be started: no runner") {
+			if tm.Outcome != ModelToolOutcomeFailed || !tm.IsError || !strings.Contains(events.PartsText(tm.Parts), "could not be started: no runner") {
 				t.Errorf("result = %+v, want a failed error result carrying the launch error", tm)
 			}
 			return

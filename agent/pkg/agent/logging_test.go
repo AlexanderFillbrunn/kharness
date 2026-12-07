@@ -41,7 +41,7 @@ func TestRunLogsItsLifecycle(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -70,7 +70,7 @@ func TestAFailedRunLogsTheFailure(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err == nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err == nil {
 		t.Fatal("Run succeeded, want the scripted failure")
 	}
 	out := buf.String()
@@ -99,7 +99,7 @@ func TestAToolCanLogThroughTheRunLogger(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	out := buf.String()
@@ -123,7 +123,7 @@ func TestHooksReceiveTheRunLogger(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if fromHook == nil {
@@ -192,7 +192,7 @@ func seedWorkedArc(t *testing.T, store *logStore) {
 	arc := testArcID
 	if _, err := store.Persist(context.Background(), &events.Event{
 		SessionID: testSessionID, ID: arc, Typ: events.UserMessageEventType,
-		CorrelationID: &arc, Actor: actor, Payload: events.UserMessagePayload{Content: "go", Actor: actor},
+		CorrelationID: &arc, Actor: actor, Payload: events.UserMessagePayload{Content: events.TextContent("go"), Actor: actor},
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestAnAgentInheritsTheWorkersLogger(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	var buf bytes.Buffer
-	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, WithLogger(bufferLogger(&buf)))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider(), WithLogger(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -240,7 +240,7 @@ func TestAnExplicitAgentLoggerWinsOverTheWorkers(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	var workerBuf bytes.Buffer
-	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, WithLogger(bufferLogger(&workerBuf)))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider(), WithLogger(bufferLogger(&workerBuf)))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

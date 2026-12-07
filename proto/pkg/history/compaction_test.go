@@ -39,7 +39,7 @@ func (l *compactionLogger) add(seq int, id, arc string, typ events.EventType, pa
 }
 
 func (l *compactionLogger) user(seq int, arc, content string) {
-	l.add(seq, arc, arc, events.UserMessageEventType, events.UserMessagePayload{Content: content, Actor: testActor})
+	l.add(seq, arc, arc, events.UserMessageEventType, events.UserMessagePayload{Content: events.TextContent(content), Actor: testActor})
 }
 
 func (l *compactionLogger) assistant(seq int, arc, id, content string, usage *events.TokenUsage) {
@@ -272,14 +272,14 @@ func TestProjectionReadsSummaryPlusEventsAboveWatermark(t *testing.T) {
 		t.Errorf("head note = %q, want the summary", head.Content)
 	}
 	for _, m := range transcript.Messages {
-		if text, ok := m.(ModelTextMessage); ok && text.Content == "first question" {
+		if text, ok := m.(ModelTextMessage); ok && events.PartsText(text.Parts) == "first question" {
 			t.Error("the summarised arc's opening request reached the transcript")
 		}
 	}
 	// The arc above the watermark is whole.
 	var found bool
 	for _, m := range transcript.Messages {
-		if text, ok := m.(ModelTextMessage); ok && text.Content == "second question" {
+		if text, ok := m.(ModelTextMessage); ok && events.PartsText(text.Parts) == "second question" {
 			found = true
 		}
 	}
@@ -316,14 +316,14 @@ func TestProjectionSpanningArcRendersAsSkeleton(t *testing.T) {
 	for _, m := range transcript.Messages {
 		switch typed := m.(type) {
 		case ModelTextMessage:
-			texts = append(texts, "text:"+typed.Content)
+			texts = append(texts, "text:"+events.PartsText(typed.Parts))
 		case ModelAssistantMessage:
 			texts = append(texts, "assistant:"+typed.Content)
 			for _, c := range typed.ToolCalls {
 				texts = append(texts, "call:"+c.ID)
 			}
 		case ModelToolMessage:
-			texts = append(texts, "result:"+typed.ToolCallID+":"+typed.Content)
+			texts = append(texts, "result:"+typed.ToolCallID+":"+events.PartsText(typed.Parts))
 		case ModelNoteMessage:
 			texts = append(texts, "note:"+typed.Content)
 		}
@@ -400,14 +400,14 @@ func TestProjectionThinsOversizedToolResult(t *testing.T) {
 	if tool.Outcome != ModelToolOutcomeSuccess {
 		t.Errorf("outcome = %s, want SUCCESS — the harness thinned it, the tool did not fail", tool.Outcome)
 	}
-	if !strings.Contains(tool.Content, "zzzzzzzzzz") || strings.Contains(tool.Content, "zzz\n") {
+	if !strings.Contains(events.PartsText(tool.Parts), "zzzzzzzzzz") || strings.Contains(events.PartsText(tool.Parts), "zzz\n") {
 		// truncated to the cap
 	}
-	if !strings.Contains(tool.Content, "truncated by the harness") || !strings.Contains(tool.Content, "call-1") || !strings.Contains(tool.Content, "90") {
-		t.Errorf("the marker must name the call and the omitted size:\n%s", tool.Content)
+	if !strings.Contains(events.PartsText(tool.Parts), "truncated by the harness") || !strings.Contains(events.PartsText(tool.Parts), "call-1") || !strings.Contains(events.PartsText(tool.Parts), "90") {
+		t.Errorf("the marker must name the call and the omitted size:\n%s", events.PartsText(tool.Parts))
 	}
-	if strings.Count(tool.Content, "z") != 10 {
-		t.Errorf("the result was not truncated to the cap: %d z's", strings.Count(tool.Content, "z"))
+	if strings.Count(events.PartsText(tool.Parts), "z") != 10 {
+		t.Errorf("the result was not truncated to the cap: %d z's", strings.Count(events.PartsText(tool.Parts), "z"))
 	}
 
 	// With no cap the whole result reaches the transcript.
@@ -482,11 +482,11 @@ func renderAll(messages []ModelMessage) string {
 	for _, m := range messages {
 		switch typed := m.(type) {
 		case ModelTextMessage:
-			parts = append(parts, typed.Content)
+			parts = append(parts, events.PartsText(typed.Parts))
 		case ModelAssistantMessage:
 			parts = append(parts, typed.Content)
 		case ModelToolMessage:
-			parts = append(parts, typed.Content)
+			parts = append(parts, events.PartsText(typed.Parts))
 		case ModelNoteMessage:
 			parts = append(parts, typed.Content)
 		}
@@ -530,7 +530,7 @@ func TestProjectedTextPerPayload(t *testing.T) {
 		payload events.EventPayload
 		want    string
 	}{
-		{"user message", events.UserMessagePayload{Content: "hello"}, "hello"},
+		{"user message", events.UserMessagePayload{Content: events.TextContent("hello")}, "hello"},
 		{"assistant message", events.AssistantMessagePayload{Content: "hi"}, "hi"},
 		{"assistant with reasoning", events.AssistantMessagePayload{Content: "hi", Reasoning: []byte("thinking")}, "hi\nthinking"},
 		{"tool call", events.ToolCallPayload{ToolName: "list_pods", Args: map[string]any{"ns": "default"}}, `list_pods {"ns":"default"}`},

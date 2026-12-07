@@ -182,7 +182,7 @@ func runningTaskStore(t *testing.T) *logStore {
 	store := &logStore{}
 	for _, ev := range []*events.Event{
 		{SessionID: testSessionID, AgentID: testAgentID, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: actor}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: actor}},
 		{SessionID: testSessionID, AgentID: testAgentID, ID: "msg-1", Typ: events.AssistantMessageEventType, CorrelationID: &arc,
 			Payload: events.AssistantMessagePayload{ModelID: "gpt-5", Content: "starting the audit"}},
 		{SessionID: testSessionID, AgentID: testAgentID, ID: "task-1", Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc,

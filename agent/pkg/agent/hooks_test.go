@@ -70,7 +70,7 @@ func TestBeforeToolCallBlock(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -118,7 +118,7 @@ func TestBeforeToolCallAskThenApprovalRunsTheCall(t *testing.T) {
 	ctx := context.Background()
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(ctx, RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(ctx, RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -161,7 +161,7 @@ func TestBeforeToolCallAskThenApprovalRunsTheCall(t *testing.T) {
 	if err := h.Update(stored[0], history.FoldStateFromHistory(h)); err != nil {
 		t.Fatalf("fold response: %v", err)
 	}
-	if err := agent.Run(ctx, RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(ctx, RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("resumed Run: %v", err)
 	}
 	if invoked != 1 {
@@ -199,7 +199,7 @@ func TestBeforeToolCallAskThenRejectionRefusesTheCall(t *testing.T) {
 	ctx := context.Background()
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(ctx, RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(ctx, RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	interrupts := persistedOfType(persistor, events.InterruptEventType)
@@ -221,7 +221,7 @@ func TestBeforeToolCallAskThenRejectionRefusesTheCall(t *testing.T) {
 	if err := h.Update(stored[0], history.FoldStateFromHistory(h)); err != nil {
 		t.Fatalf("fold response: %v", err)
 	}
-	if err := agent.Run(ctx, RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(ctx, RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("resumed Run: %v", err)
 	}
 
@@ -269,7 +269,7 @@ func TestBeforeToolCallAsksAreRaisedTogether(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	interrupts := persistedOfType(persistor, events.InterruptEventType)
@@ -307,7 +307,7 @@ func TestBeforeToolCallAnswer(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if invoked {
@@ -353,7 +353,7 @@ func TestBeforeToolCallArgsOverride(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -397,7 +397,7 @@ func TestBeforeToolCallErrorFailsClosed(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if invoked {
@@ -438,7 +438,7 @@ func TestBeforeToolCallInvalidDecisionFailsClosed(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if invoked {
@@ -476,7 +476,7 @@ func TestAfterToolCallRedactsFailsAndNotes(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -547,7 +547,7 @@ func TestBeforeTaskStartBlock(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {
@@ -610,7 +610,7 @@ func TestBeforeTaskStartAskThenApprovalStartsTask(t *testing.T) {
 	ctx := context.Background()
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(ctx, RunOptions{Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(ctx, RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {
@@ -645,7 +645,7 @@ func TestBeforeTaskStartAskThenApprovalStartsTask(t *testing.T) {
 	if err := h.Update(stored[0], history.FoldStateFromHistory(h)); err != nil {
 		t.Fatalf("fold response: %v", err)
 	}
-	if err := agent.Run(ctx, RunOptions{Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(ctx, RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("resumed Run: %v", err)
 	}
 	if len(controller.started) != 1 || controller.started[0] != "deploy_task" {
@@ -693,7 +693,7 @@ func TestBeforeSkillLoadAnswer(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	results := persistedOfType(persistor, events.ToolResultEventType)
@@ -730,7 +730,7 @@ func TestAfterSkillLoadRedacts(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	results := persistedOfType(persistor, events.ToolResultEventType)
@@ -761,7 +761,7 @@ func TestBeforeInterruptBlock(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if interrupts := persistedOfType(persistor, events.InterruptEventType); len(interrupts) != 0 {
@@ -799,7 +799,7 @@ func TestBeforeInterruptRewritesAndAfterInterruptObserves(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	interrupts := persistedOfType(persistor, events.InterruptEventType)
@@ -845,7 +845,7 @@ func TestBeforeInterruptAutoAnswer(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	responses := persistedOfType(persistor, events.InterruptResponseEventType)
@@ -887,7 +887,7 @@ func TestBeforeInterruptAutoAnswerRejection(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if invoked {
@@ -922,7 +922,7 @@ func TestBeforeInterruptAutoRejectArcWideIsIgnored(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if interrupts := persistedOfType(persistor, events.InterruptEventType); len(interrupts) != 1 {
@@ -989,7 +989,7 @@ func TestBeforeAssistantReshapesRequest(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(llm.prompts) != 1 || llm.prompts[0] != "policy prompt" {
@@ -1018,7 +1018,7 @@ func TestBeforeAssistantShortCircuits(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if llm.calls != 0 {
@@ -1057,7 +1057,7 @@ func TestAfterAssistantRewritesReply(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	messages := persistedOfType(persistor, events.AssistantMessageEventType)
@@ -1086,7 +1086,7 @@ func TestAfterAssistantAbort(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	runErr := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID})
+	runErr := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID})
 	if runErr == nil || !strings.Contains(runErr.Error(), "reply not allowed") {
 		t.Fatalf("Run error = %v, want the abort", runErr)
 	}
@@ -1105,7 +1105,7 @@ func TestBeforeRunRefuse(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("never")}}
 	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), llm, WithHooks(Hooks{
 		BeforeRun: func(_ context.Context, view RunView) (RunDecision, error) {
-			if view.ArcID != testArcID || view.Content == "" || view.EstimatedTokens <= 0 {
+			if view.ArcID != testArcID || len(view.Parts) == 0 || view.EstimatedTokens <= 0 {
 				t.Errorf("hook saw run %+v", view)
 			}
 			return RunDecision{Refuse: &Refusal{Message: "this session is read-only"}}, nil
@@ -1116,7 +1116,7 @@ func TestBeforeRunRefuse(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if llm.calls != 0 {
@@ -1148,7 +1148,7 @@ func TestAfterRunAndAfterArcClosed(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(runSummaries) != 1 {
@@ -1186,7 +1186,7 @@ func TestAfterRunReportsInterrupted(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(outcomes) != 1 || outcomes[0] != RunInterrupted {
@@ -1211,11 +1211,11 @@ func TestEveryHookFiresTheExpectedNumberOfTimes(t *testing.T) {
 
 	seed := []*events.Event{
 		// A closed arc before the worked one, so its records are in the read.
-		{SessionID: testSessionID, ID: arc2, Typ: events.UserMessageEventType, CorrelationID: &arc2, Actor: actor, Payload: events.UserMessagePayload{Content: "old", Actor: actor}},
+		{SessionID: testSessionID, ID: arc2, Typ: events.UserMessageEventType, CorrelationID: &arc2, Actor: actor, Payload: events.UserMessagePayload{Content: events.TextContent("old"), Actor: actor}},
 		{SessionID: testSessionID, ID: msg2, Typ: events.AssistantMessageEventType, CorrelationID: &arc2, Payload: events.AssistantMessagePayload{ModelID: "gpt-5", Content: "old answer"}},
 		{SessionID: testSessionID, ID: "close-2", Typ: events.ArcClosedEventType, CorrelationID: &arc2, Payload: events.ArcClosedPayload{CausationID: msg2}},
 		// The arc under test, opened here.
-		{SessionID: testSessionID, ID: arc1, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: actor, Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: actor}},
+		{SessionID: testSessionID, ID: arc1, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: actor, Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: actor}},
 		{SessionID: testSessionID, ID: msg1, Typ: events.AssistantMessageEventType, CorrelationID: &arc1, Payload: events.AssistantMessagePayload{ModelID: "gpt-5", Content: "starting"}},
 		{SessionID: testSessionID, ID: call1, Typ: events.ToolCallEventType, CorrelationID: &arc1, Payload: events.ToolCallPayload{MessageID: msg1, VendorID: "v1", ToolName: "read_a", Args: map[string]any{"x": 1}}},
 		{SessionID: testSessionID, ID: "disp-1", Typ: events.ToolDispatchedEventType, CorrelationID: &arc1, Payload: events.ToolDispatchedPayload{CausationID: call1}},
@@ -1310,7 +1310,7 @@ func TestEveryHookFiresTheExpectedNumberOfTimes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{})
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1364,7 +1364,7 @@ func TestTriggerHookFiresForTheNamedEventNotTheTail(t *testing.T) {
 	taskID := "task-1"
 
 	seed := []*events.Event{
-		{SessionID: testSessionID, ID: arc1, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: actor, Payload: events.UserMessagePayload{Content: "go", Actor: actor}},
+		{SessionID: testSessionID, ID: arc1, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: actor, Payload: events.UserMessagePayload{Content: events.TextContent("go"), Actor: actor}},
 		{SessionID: testSessionID, ID: "int-1", Typ: events.InterruptEventType, CorrelationID: &arc1, Actor: actor, Payload: events.InterruptPayload{Reason: "first?"}},
 		{SessionID: testSessionID, ID: "ir-1", Typ: events.InterruptResponseEventType, CorrelationID: &arc1, Actor: actor, Payload: events.InterruptResponsePayload{CausationID: "int-1", Response: "one", Actor: actor}},
 		{SessionID: testSessionID, ID: "int-2", Typ: events.InterruptEventType, CorrelationID: &arc1, Actor: actor, Payload: events.InterruptPayload{Reason: "second?"}},
@@ -1393,7 +1393,7 @@ func TestTriggerHookFiresForTheNamedEventNotTheTail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{})
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1426,7 +1426,7 @@ func TestTriggerHookResolvesFromTheFoldUnderASnapshot(t *testing.T) {
 	taskID := "task-1"
 
 	seed := []*events.Event{
-		{SessionID: testSessionID, ID: arc1, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: actor, Payload: events.UserMessagePayload{Content: "go", Actor: actor}},
+		{SessionID: testSessionID, ID: arc1, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: actor, Payload: events.UserMessagePayload{Content: events.TextContent("go"), Actor: actor}},
 		{SessionID: testSessionID, ID: "int-1", Typ: events.InterruptEventType, CorrelationID: &arc1, Actor: actor, Payload: events.InterruptPayload{Reason: "which?"}},
 		{SessionID: testSessionID, ID: "ir-1", Typ: events.InterruptResponseEventType, CorrelationID: &arc1, Actor: actor, Payload: events.InterruptResponsePayload{CausationID: "int-1", Response: "prod", Actor: actor}},
 		{SessionID: testSessionID, ID: taskID, Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc1, Actor: actor, Payload: events.AsyncTaskInvokePayload{TaskName: "auditor", Actor: actor}},
@@ -1455,7 +1455,7 @@ func TestTriggerHookResolvesFromTheFoldUnderASnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1514,8 +1514,8 @@ func TestTriggerSwallowedByAnotherArcsSnapshotGetsAFullRead(t *testing.T) {
 	arc1, arc2 := testArcID, "arc-2"
 
 	seed := []*events.Event{
-		{SessionID: testSessionID, ID: arc1, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: actor, Payload: events.UserMessagePayload{Content: "first", Actor: actor}},
-		{SessionID: testSessionID, ID: arc2, Typ: events.UserMessageEventType, CorrelationID: &arc2, Actor: actor, Payload: events.UserMessagePayload{Content: "second", Actor: actor}},
+		{SessionID: testSessionID, ID: arc1, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: actor, Payload: events.UserMessagePayload{Content: events.TextContent("first"), Actor: actor}},
+		{SessionID: testSessionID, ID: arc2, Typ: events.UserMessageEventType, CorrelationID: &arc2, Actor: actor, Payload: events.UserMessagePayload{Content: events.TextContent("second"), Actor: actor}},
 		{SessionID: testSessionID, ID: "int-1", Typ: events.InterruptEventType, CorrelationID: &arc1, Actor: actor, Payload: events.InterruptPayload{Reason: "which?"}},
 		{SessionID: testSessionID, ID: "ir-1", Typ: events.InterruptResponseEventType, CorrelationID: &arc1, Actor: actor, Payload: events.InterruptResponsePayload{CausationID: "int-1", Response: "prod", Actor: actor}},
 	}
@@ -1537,7 +1537,7 @@ func TestTriggerSwallowedByAnotherArcsSnapshotGetsAFullRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1588,7 +1588,7 @@ func TestBeforeTaskStartResultRecordsTaskResult(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {
@@ -1622,7 +1622,7 @@ func TestBeforeTaskStartResultRecordsTaskResult(t *testing.T) {
 	// By default the model is told the start was intercepted, with the result.
 	result := projectedTaskResult(t, h, testArcID, task.ID)
 	if result.Outcome != history.ModelToolOutcomeSuccess || result.IsError ||
-		!strings.Contains(result.Content, "intercepted by policy") || !strings.Contains(result.Content, "not needed") {
+		!strings.Contains(events.PartsText(result.Parts), "intercepted by policy") || !strings.Contains(events.PartsText(result.Parts), "not needed") {
 		t.Errorf("projected result = %+v, want the default intercepted message carrying the result", result)
 	}
 }
@@ -1649,7 +1649,7 @@ func TestBeforeTaskStartLaunchResultOverridesModelMessage(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	meta := persistedOfType(persistor, events.AsyncTaskLaunchResultEventType)[0].Payload.(events.AsyncTaskLaunchResultPayload)
@@ -1657,8 +1657,8 @@ func TestBeforeTaskStartLaunchResultOverridesModelMessage(t *testing.T) {
 		t.Errorf("launch result = %+v, want Error empty, the result, and LaunchResult %q", meta, "not needed")
 	}
 	result := projectedTaskResult(t, h, testArcID, h.TasksInOrder()[0].ID)
-	if result.Content != "not needed" {
-		t.Errorf("projected result = %q, want exactly the override text, no interception note", result.Content)
+	if events.PartsText(result.Parts) != "not needed" {
+		t.Errorf("projected result = %q, want exactly the override text, no interception note", events.PartsText(result.Parts))
 	}
 }
 
@@ -1684,7 +1684,7 @@ func TestBeforeTaskStartLaunchResultIsError(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {
@@ -1701,7 +1701,7 @@ func TestBeforeTaskStartLaunchResultIsError(t *testing.T) {
 		t.Errorf("task status = %s, want FAILED settled by the launch error", task.Status)
 	}
 	result := projectedTaskResult(t, h, testArcID, h.TasksInOrder()[0].ID)
-	if result.Content != "quota exceeded" || result.Outcome != history.ModelToolOutcomeFailed || !result.IsError {
+	if events.PartsText(result.Parts) != "quota exceeded" || result.Outcome != history.ModelToolOutcomeFailed || !result.IsError {
 		t.Errorf("projected result = %+v, want the error text as a failed result", result)
 	}
 }
@@ -1728,7 +1728,7 @@ func TestBeforeTaskStartLaunchResultIsErrorSuppressesResult(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	meta := persistedOfType(persistor, events.AsyncTaskLaunchResultEventType)[0].Payload.(events.AsyncTaskLaunchResultPayload)
@@ -1765,7 +1765,7 @@ func TestBeforeTaskStartLaunchResultAloneLeavesEmptyResult(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {
@@ -1783,7 +1783,7 @@ func TestBeforeTaskStartLaunchResultAloneLeavesEmptyResult(t *testing.T) {
 		t.Errorf("task = status %s result %v, want FAILED with an empty result", task.Status, task.Result)
 	}
 	result := projectedTaskResult(t, h, testArcID, task.ID)
-	if result.Content != "already deployed" || result.Outcome != history.ModelToolOutcomeSuccess || result.IsError {
+	if events.PartsText(result.Parts) != "already deployed" || result.Outcome != history.ModelToolOutcomeSuccess || result.IsError {
 		t.Errorf("projected result = %+v, want the launch result text as a successful result", result)
 	}
 }
@@ -1808,7 +1808,7 @@ func TestBeforeTaskStartErrorNotShownToModel(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {
@@ -1826,7 +1826,7 @@ func TestBeforeTaskStartErrorNotShownToModel(t *testing.T) {
 	}
 	result := projectedTaskResult(t, h, testArcID, h.TasksInOrder()[0].ID)
 	if result.Outcome != history.ModelToolOutcomeFailed || !result.IsError ||
-		result.Content != "the task start was refused by policy" {
+		events.PartsText(result.Parts) != "the task start was refused by policy" {
 		t.Errorf("projected result = %+v, want the generic policy message, not the raw error", result)
 	}
 }

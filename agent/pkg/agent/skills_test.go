@@ -194,7 +194,7 @@ func TestARunSendsTheCatalogAndOffersLoadSkill(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: userArcHistory(t), ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: userArcHistory(t), ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if llm.opts == nil {

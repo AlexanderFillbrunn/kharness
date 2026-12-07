@@ -3,6 +3,7 @@ package api
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"io"
@@ -50,6 +51,7 @@ func newTestServer(t *testing.T) (*Server, *common.MemStore, *fakeEnqueuer, *com
 		Persistor: persistor, Source: store, Enqueuer: enq,
 		Broker: broker, Hints: hints,
 		Agents: catalog.NewMemAgentStore(), Sessions: catalog.NewMemSessionStore(),
+		Media: common.NewMemMediaStoreProvider(),
 	}
 	return srv, store, enq, broker, hints
 }
@@ -274,7 +276,7 @@ func TestProvideTaskInputChecksRequestID(t *testing.T) {
 	arc := "arc-1"
 	_, err := store.Persist(context.Background(),
 		&events.Event{SessionID: sid, AgentID: "helper", Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "run it", Actor: actor}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("run it"), Actor: actor}},
 		&events.Event{SessionID: sid, AgentID: "helper", Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc, Actor: actor,
 			Payload: events.AsyncTaskInvokePayload{TaskName: "deploy", Args: map[string]any{"env": "prod"}, MessageID: "m1", Actor: actor}},
 	)
@@ -449,7 +451,7 @@ func TestAnswerInterruptScopedBySession(t *testing.T) {
 	arc := "arc-1"
 	_, err := store.Persist(context.Background(),
 		&events.Event{SessionID: sid, AgentID: "helper", Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "run it", Actor: actor}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("run it"), Actor: actor}},
 		&events.Event{SessionID: sid, AgentID: "helper", Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc, Actor: actor,
 			Payload: events.AsyncTaskInvokePayload{TaskName: "deploy", Args: map[string]any{"env": "prod"}, MessageID: "m1", Actor: actor}},
 	)
@@ -544,5 +546,61 @@ func TestTranscriptUsesSessionModes(t *testing.T) {
 	rec = do(t, srv, "GET", "/api/v1/sessions/"+sess.ID+"/transcript", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"arcs"`) {
 		t.Fatalf("transcript: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestPostMessageWithAttachmentStoresMediaAndLogsARef(t *testing.T) {
+	srv, store, _, _, _ := newTestServer(t)
+	_, sid := createAgentAndSession(t, srv)
+
+	rec := do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{
+		Content: "what is this?",
+		Attachments: []apiproto.AttachmentDTO{{
+			Mime: "image/png",
+			Data: base64.StdEncoding.EncodeToString([]byte("png-bytes")),
+		}},
+	})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("post: %d %s", rec.Code, rec.Body)
+	}
+	var resp apiproto.SendMessageResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	if len(evs) != 1 {
+		t.Fatalf("log holds %d events, want 1", len(evs))
+	}
+	pl, ok := evs[0].Payload.(events.UserMessagePayload)
+	if !ok || len(pl.Content) != 2 {
+		t.Fatalf("payload = %#v, want two content parts", evs[0].Payload)
+	}
+	if pl.Content[0].Text != "what is this?" || pl.Content[1].Media == nil {
+		t.Fatalf("parts = %+v, want text then a media ref", pl.Content)
+	}
+	ref := pl.Content[1].Media
+	if ref.Mime != "image/png" || ref.Size != int64(len("png-bytes")) || ref.SHA256 == "" {
+		t.Errorf("ref = %+v, want mime, size and digest", ref)
+	}
+	sessionMedia, err := srv.Media.Store(sid)
+	if err != nil {
+		t.Fatalf("Store: %v", err)
+	}
+	data, mime, err := sessionMedia.Get(context.Background(), ref.Key)
+	if err != nil || string(data) != "png-bytes" || mime != "image/png" {
+		t.Errorf("session store holds %q %q %v, want the attachment bytes", data, mime, err)
+	}
+}
+
+func TestPostMessageAttachmentWithoutMediaProviderIsRefused(t *testing.T) {
+	srv, _, _, _, _ := newTestServer(t)
+	srv.Media = nil
+	_, sid := createAgentAndSession(t, srv)
+
+	rec := do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{
+		Attachments: []apiproto.AttachmentDTO{{Mime: "image/png", Data: base64.StdEncoding.EncodeToString([]byte("x"))}},
+	})
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("post: %d, want 500 with the no-media-store error", rec.Code)
 	}
 }

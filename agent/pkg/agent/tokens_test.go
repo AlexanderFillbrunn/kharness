@@ -40,7 +40,7 @@ func TestARunWithNoTokenSinkRecordsTheSameLog(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewAgent: %v", err)
 		}
-		if err := agent.Run(context.Background(), RunOptions{
+		if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(),
 			Persistor: store, History: userArcHistory(t), ArcID: testArcID, Tokens: tokens,
 		}); err != nil {
 			t.Fatalf("Run: %v", err)
@@ -65,7 +65,7 @@ func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 	}
 
 	var streamed []Token
-	if err := agent.Run(context.Background(), RunOptions{
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(),
 		Persistor: store,
 		History:   userArcHistory(t),
 		ArcID:     testArcID,
@@ -147,7 +147,7 @@ func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 	}
 
 	collected := &collectedTokens{}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, WithTokenSink(collected))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), WithTokenSink(collected))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

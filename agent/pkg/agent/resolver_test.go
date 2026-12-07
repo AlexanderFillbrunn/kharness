@@ -26,7 +26,7 @@ func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
 		t.Fatalf("NewAgent: %v", err)
 	}
 	lease := common.NewMemArcLease()
-	worker, err := NewArcWorker(&logStore{}, &logStore{}, NewFixedResolver(agent), lease)
+	worker, err := NewArcWorker(&logStore{}, &logStore{}, NewFixedResolver(agent), lease, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestARunStampsItsEventsWithTheWorkItemsAgent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{})
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -81,7 +81,7 @@ func (r refusingResolver) ResolveAgent(context.Context, string) (*Agent, error) 
 }
 
 func TestAnUnresolvableAgentFailsTheWork(t *testing.T) {
-	worker, err := NewArcWorker(&logStore{}, &logStore{}, refusingResolver{err: errors.New("no such definition")}, common.NoopLease{})
+	worker, err := NewArcWorker(&logStore{}, &logStore{}, refusingResolver{err: errors.New("no such definition")}, common.NoopLease{}, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -669,7 +669,7 @@ func TestNewArcWorkerRefusesANilLease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	if _, err := NewArcWorker(store, store, NewFixedResolver(ag), nil); err == nil {
+	if _, err := NewArcWorker(store, store, NewFixedResolver(ag), nil, common.NewMemMediaStoreProvider()); err == nil {
 		t.Fatal("NewArcWorker with a nil lease succeeded, want a refusal")
 	}
 }

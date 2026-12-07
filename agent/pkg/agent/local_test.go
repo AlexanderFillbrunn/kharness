@@ -28,7 +28,7 @@ func newTestLocal(t *testing.T, llm LLM) *Local {
 
 func newTestLocalOpts(t *testing.T, llm LLM, def common.AgentDefinition, opts []LocalOption) *Local {
 	t.Helper()
-	local, err := NewLocal(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, opts...)
+	local, err := NewLocal(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider(), opts...)
 	if err != nil {
 		t.Fatalf("NewLocal: %v", err)
 	}
@@ -52,8 +52,8 @@ func TestLocalAskRunsMultipleRoundsSynchronously(t *testing.T) {
 	if len(h.Arcs) != 1 {
 		t.Fatalf("after one Ask the session holds %d arcs, want 1", len(h.Arcs))
 	}
-	if h.Arcs[0].Content != "first question" {
-		t.Errorf("arc opened with %q, want the asked message", h.Arcs[0].Content)
+	if h.Arcs[0].Parts[0].Text != "first question" {
+		t.Errorf("arc opened with %q, want the asked message", h.Arcs[0].Parts[0].Text)
 	}
 	if h.Arcs[0].Status() != history.ArcStatusDone {
 		t.Errorf("arc is %s, want DONE — Ask returned before the round ended", h.Arcs[0].Status())
@@ -66,8 +66,8 @@ func TestLocalAskRunsMultipleRoundsSynchronously(t *testing.T) {
 	if len(h.Arcs) != 2 {
 		t.Fatalf("after two Asks the session holds %d arcs, want 2", len(h.Arcs))
 	}
-	if h.Arcs[1].Content != "second question" {
-		t.Errorf("second arc opened with %q, want the second message", h.Arcs[1].Content)
+	if h.Arcs[1].Parts[0].Text != "second question" {
+		t.Errorf("second arc opened with %q, want the second message", h.Arcs[1].Parts[0].Text)
 	}
 
 	// History reads the same log back without an Ask.
@@ -137,7 +137,7 @@ func TestLocalAnswerInterrupt(t *testing.T) {
 
 	if _, err := store.Persist(context.Background(),
 		&events.Event{SessionID: sid, AgentID: LocalAgentID, Typ: events.UserMessageEventType, CorrelationID: &arcID, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "hold on", Actor: actor}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("hold on"), Actor: actor}},
 		&events.Event{SessionID: sid, AgentID: LocalAgentID, Typ: events.InterruptEventType, CorrelationID: &arcID, Actor: actor,
 			Payload: events.InterruptPayload{Reason: "may I restart the pod?"}},
 	); err != nil {
@@ -165,13 +165,16 @@ func TestLocalAnswerInterrupt(t *testing.T) {
 func TestNewLocalRefusesIncompleteParts(t *testing.T) {
 	llm := &streamingLLM{}
 	def := testDef()
-	if _, err := NewLocal(context.Background(), nil, def, testProvider(llm), Sources{}); err == nil {
+	if _, err := NewLocal(context.Background(), nil, def, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider()); err == nil {
 		t.Error("nil store accepted")
 	}
-	if _, err := NewLocal(context.Background(), common.NewMemStore(), common.AgentDefinition{}, testProvider(llm), Sources{}); err == nil {
+	if _, err := NewLocal(context.Background(), common.NewMemStore(), common.AgentDefinition{}, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider()); err == nil {
 		t.Error("unnamed definition accepted")
 	}
-	if _, err := NewLocal(context.Background(), common.NewMemStore(), def, nil, Sources{}); err == nil {
+	if _, err := NewLocal(context.Background(), common.NewMemStore(), def, nil, Sources{}, common.NewMemMediaStoreProvider()); err == nil {
 		t.Error("provider without a model accepted")
+	}
+	if _, err := NewLocal(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, nil); err == nil {
+		t.Error("nil media store provider accepted")
 	}
 }

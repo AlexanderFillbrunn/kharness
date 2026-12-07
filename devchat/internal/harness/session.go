@@ -67,7 +67,7 @@ func (s *session) turn(ctx context.Context, arcID, message string) error {
 		Typ:           events.UserMessageEventType,
 		CorrelationID: &arcID,
 		Actor:         s.actor,
-		Payload:       events.UserMessagePayload{Content: message, Actor: s.actor},
+		Payload:       events.UserMessagePayload{Content: events.TextContent(message), Actor: s.actor},
 	}
 	stored, err := s.persistor.Persist(ctx, opening)
 	if err != nil {

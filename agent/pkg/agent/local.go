@@ -66,6 +66,7 @@ type Local struct {
 	modes  history.Modes
 	tokens common.TokenSink
 	tasks  common.TaskController
+	media  common.MediaStoreProvider
 }
 
 // LocalOption configures parts of a Local that not every one has.
@@ -96,23 +97,29 @@ func WithLocalTaskController(tasks common.TaskController) LocalOption {
 
 // NewLocal builds the agent the definition describes and wires it into a
 // ready-to-use local agent over the store given. The definition is the one
-// agent this Local runs and the provider is its one model — there is no
+// agent this Local runs and the model is its one model — there is no
 // resolver to choose between several, and the ID everything is stamped with
-// is LocalAgentID. Compaction is served when the definition names a
-// compaction method. A nil store, an empty definition name, or a provider
-// without a model is refused.
-func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, model LLM, sources Sources, opts ...LocalOption) (*Local, error) {
+// is LocalAgentID. The media provider is the Local's worker's: every run
+// mints its session-scoped media store from it, so it is required like the
+// worker's. Compaction is served when the definition names a compaction
+// method. A nil store, an empty definition name, a nil model or a nil media
+// provider is refused.
+func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, model LLM, sources Sources, media common.MediaStoreProvider, opts ...LocalOption) (*Local, error) {
 	if store == nil || def.Name == "" {
 		return nil, errors.New("a local agent needs a store and a named definition")
 	}
 	if model == nil {
 		return nil, errors.New("a local agent needs a model")
 	}
+	if media == nil {
+		return nil, errors.New("a local agent needs a media store provider")
+	}
 	l := &Local{
 		store:   store,
 		queue:   common.NewDirectWorkQueue(),
 		cancels: common.NewMemCancels(),
 		agentID: LocalAgentID,
+		media:   media,
 	}
 	for _, opt := range opts {
 		opt(l)
@@ -143,7 +150,7 @@ func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, mode
 	if l.tasks != nil {
 		workerOpts = append(workerOpts, WithTaskController(l.tasks))
 	}
-	worker, err := NewArcWorker(l.persistor, store, resolver, common.NewMemArcLease(), workerOpts...)
+	worker, err := NewArcWorker(l.persistor, store, resolver, common.NewMemArcLease(), l.media, workerOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +189,7 @@ func (l *Local) Ask(ctx context.Context, sessionID, message string, actor users.
 		Typ:           events.UserMessageEventType,
 		CorrelationID: &arcID,
 		Actor:         actor,
-		Payload:       events.UserMessagePayload{Content: message, Actor: actor},
+		Payload:       events.UserMessagePayload{Content: events.TextContent(message), Actor: actor},
 	}
 	stored, err := l.persistor.Persist(ctx, opening)
 	if err != nil {

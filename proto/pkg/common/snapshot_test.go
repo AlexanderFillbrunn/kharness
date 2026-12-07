@@ -26,11 +26,11 @@ func snapshotLog() []*events.Event {
 		}
 	}
 	return []*events.Event{
-		ev(0, "ev-0", &arc1, events.UserMessageEventType, events.UserMessagePayload{Content: "first", Actor: actor}),
+		ev(0, "ev-0", &arc1, events.UserMessageEventType, events.UserMessagePayload{Content: events.TextContent("first"), Actor: actor}),
 		ev(1, "ev-1", &arc1, events.AssistantMessageEventType, events.AssistantMessagePayload{ModelID: "m", Content: "answer"}),
 		ev(2, task, &arc1, events.AsyncTaskInvokeEventType, events.AsyncTaskInvokePayload{TaskName: "audit", Actor: actor}),
 		ev(3, "ev-3", &task, events.AsyncTaskEventEventType, events.AsyncTaskEventPayload{CausationID: task, LLMVisibility: events.LLMVisibilityNone}),
-		ev(4, "ev-4", &arc2, events.UserMessageEventType, events.UserMessagePayload{Content: "second", Actor: actor}),
+		ev(4, "ev-4", &arc2, events.UserMessageEventType, events.UserMessagePayload{Content: events.TextContent("second"), Actor: actor}),
 		ev(5, "ev-5", nil, events.CompactedEventType, events.CompactedPayload{ThroughSeq: 1, Summary: "summary", Method: "prune"}),
 		ev(6, "ev-6", &task, events.AsyncTaskEventEventType, events.AsyncTaskEventPayload{CausationID: task, LLMVisibility: events.LLMVisibilityNone}),
 	}

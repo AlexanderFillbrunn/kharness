@@ -141,7 +141,13 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// elide would hide.
 	modes := history.DefaultModes()
 	modes.Interrupt = history.TreatmentNote
-	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NewMemArcLease(),
+	// Media lives beside the log, one subdirectory per session, so a resumed
+	// conversation still finds its images.
+	mediaProvider, err := common.NewFileMediaStoreProvider(storePath + ".media")
+	if err != nil {
+		return err
+	}
+	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NewMemArcLease(), mediaProvider,
 		agent.WithTokenSink(screenTokens{relay: relay}),
 		agent.WithCancelWatcher(cancels),
 		agent.WithCompactionStarter(queue),

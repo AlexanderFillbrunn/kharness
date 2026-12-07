@@ -1,8 +1,8 @@
 package redisinfra
 
 import (
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"context"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"strings"
 	"sync"
 	"testing"
@@ -30,7 +30,7 @@ func userMessage(sessionID, arcID, content string) *events.Event {
 		Typ:           events.UserMessageEventType,
 		CorrelationID: &arcID,
 		Actor:         actor,
-		Payload:       events.UserMessagePayload{Content: content, Actor: actor},
+		Payload:       events.UserMessagePayload{Content: events.TextContent(content), Actor: actor},
 	}
 }
 
@@ -156,7 +156,7 @@ func TestStoreGetEventsForArcAppliesTheCutoff(t *testing.T) {
 	for _, ev := range []*events.Event{
 		userMessage("session", "arc-1", "first question"),     // seq 0
 		assistantMessage("session", "arc-1", "first answer"),  // seq 1
-		userMessage("session", "arc-2", "second question"),     // seq 2
+		userMessage("session", "arc-2", "second question"),    // seq 2
 		assistantMessage("session", "arc-2", "second answer"), // seq 3
 	} {
 		if _, err := store.Persist(ctx, ev); err != nil {
@@ -315,14 +315,14 @@ func TestStoreGetEventsForArcFindsATaskOpenedArc(t *testing.T) {
 
 	var stored []*events.Event
 	for _, ev := range []*events.Event{
-		userMessage("session", arc1, "audit the cluster"),      // seq 0
+		userMessage("session", arc1, "audit the cluster"),       // seq 0
 		assistantMessage("session", arc1, "starting the audit"), // seq 1
-		invoke,                                                  // seq 2
-		noise,                                                   // seq 3, correlated to the task
-		ask,                                                     // seq 4, opens the task arc
-		assistantMessage("session", taskArc, "looking at it"),   // seq 5
-		answer,                                                  // seq 6, correlated to the task arc
-		userMessage("session", "arc-2", "what happened?"),       // seq 7, after the cutoff
+		invoke, // seq 2
+		noise,  // seq 3, correlated to the task
+		ask,    // seq 4, opens the task arc
+		assistantMessage("session", taskArc, "looking at it"), // seq 5
+		answer, // seq 6, correlated to the task arc
+		userMessage("session", "arc-2", "what happened?"), // seq 7, after the cutoff
 	} {
 		persisted, err := store.Persist(ctx, ev)
 		if err != nil {
@@ -378,8 +378,8 @@ func TestStoreGetEventsForArcFindsATaskOpenedArc(t *testing.T) {
 	if opened.OpenedByTask != taskID {
 		t.Errorf("arc opened by %q, want task %s", opened.OpenedByTask, taskID)
 	}
-	if !strings.Contains(opened.Content, "asks a question") || !strings.Contains(opened.Content, "which namespace?") {
-		t.Errorf("arc content = %q, want the task note and the question", opened.Content)
+	if !strings.Contains(events.PartsText(opened.Parts), "asks a question") || !strings.Contains(events.PartsText(opened.Parts), "which namespace?") {
+		t.Errorf("arc content = %q, want the task note and the question", events.PartsText(opened.Parts))
 	}
 	if h.Tasks[taskID] == nil {
 		t.Error("the session task table holds no task-1")
@@ -424,11 +424,11 @@ func TestStoreGetEventsForSessionReadsOnlyItsOwnLog(t *testing.T) {
 			t.Errorf("event %d carries seq %d, want the write order %d", i, ev.Seq, i)
 		}
 	}
-	if got[0].Payload.(events.UserMessagePayload).Content != "first in a" ||
-		got[2].Payload.(events.UserMessagePayload).Content != "third in a" {
+	if events.PartsText(got[0].Payload.(events.UserMessagePayload).Content) != "first in a" ||
+		events.PartsText(got[2].Payload.(events.UserMessagePayload).Content) != "third in a" {
 		t.Errorf("the log reads %q, %q, %q, want the writes in order",
-			got[0].Payload.(events.UserMessagePayload).Content,
+			events.PartsText(got[0].Payload.(events.UserMessagePayload).Content),
 			got[1].Payload.(events.AssistantMessagePayload).Content,
-			got[2].Payload.(events.UserMessagePayload).Content)
+			events.PartsText(got[2].Payload.(events.UserMessagePayload).Content))
 	}
 }

@@ -61,7 +61,7 @@ func TestArcWorkerSavesASnapshotAtTheEndOfAWorkItem(t *testing.T) {
 
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "model-1", Content: "there are two"}}}
 	source := &countingSource{logStore: store}
-	worker, err := NewArcWorker(store, source, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{},
+	worker, err := NewArcWorker(store, source, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{}, common.NewMemMediaStoreProvider(),
 		WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -110,7 +110,7 @@ func TestArcWorkerWithoutThePolicyNeverTouchesSnapshots(t *testing.T) {
 
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "model-1", Content: "there are two"}}}
 	source := &countingSource{logStore: store}
-	worker, err := NewArcWorker(store, source, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{})
+	worker, err := NewArcWorker(store, source, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{}, common.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestSnapshotPolicyMinEventsThrottlesSaving(t *testing.T) {
 		{ModelID: "model-1", Content: "first answer"},
 		{ModelID: "model-1", Content: "second answer"},
 	}}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{},
+	worker, err := NewArcWorker(store, store, NewFixedResolver(mustAgent(t, llm)), common.NoopLease{}, common.NewMemMediaStoreProvider(),
 		WithSnapshotPolicy(SnapshotPolicy{Enabled: true, MinEvents: 1000}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

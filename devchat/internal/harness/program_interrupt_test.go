@@ -85,7 +85,7 @@ func TestProgramAnswerFormSubmitSticks(t *testing.T) {
 
 	relay := &sender{}
 	persistor := common.PublishEvents(common.MintIdentity(common.GuardCancellation(store, store)), screenEvents{relay: relay})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(),
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(), common.NewMemMediaStoreProvider(),
 		agent.WithTokenSink(screenTokens{relay: relay}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

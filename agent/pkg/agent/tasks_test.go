@@ -191,7 +191,7 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if calls := persistedOfType(persistor, events.ToolCallEventType); len(calls) != 0 {
@@ -260,7 +260,7 @@ func taskConversation(t *testing.T, waiting bool) *history.History {
 
 	log := []*events.Event{
 		{ID: first, Seq: 0, Timestamp: at, Typ: events.UserMessageEventType, CorrelationID: &first, Actor: actor,
-			Payload: events.UserMessagePayload{Content: "audit the cluster", Actor: actor}},
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: actor}},
 		{ID: "msg-1", Seq: 1, Timestamp: at, Typ: events.AssistantMessageEventType, CorrelationID: &first,
 			Payload: events.AssistantMessagePayload{ModelID: "gpt-5", Content: "starting the audit"}},
 		{ID: taskID, Seq: 2, Timestamp: at, Typ: events.AsyncTaskInvokeEventType, CorrelationID: &first, Actor: actor,
@@ -278,7 +278,7 @@ func taskConversation(t *testing.T, waiting bool) *history.History {
 			Payload: events.AsyncTaskInputRequestedPayload{CausationID: taskID, Message: "which namespace?", LLMVisibility: events.LLMVisibilityAsMessage}})
 	}
 	log = append(log, &events.Event{ID: second, Seq: 5, Timestamp: at, Typ: events.UserMessageEventType, CorrelationID: &second, Actor: actor,
-		Payload: events.UserMessagePayload{Content: "kube-system", Actor: actor}})
+		Payload: events.UserMessagePayload{Content: events.TextContent("kube-system"), Actor: actor}})
 
 	h, err := history.Replay(log)
 	if err != nil {
@@ -304,7 +304,7 @@ func runCallInArcWithHooks(t *testing.T, h *history.History, arcID string, tasks
 	// The worker hands the run the controller bound to the work item's
 	// session, so the controller sees full refs even though the agent only
 	// names the task ID.
-	runOpts := RunOptions{
+	runOpts := RunOptions{SessionMedia: common.NewMemMediaStore(),
 		Persistor: persistor, History: h, ArcID: arcID,
 		Controller: common.InSession(testSessionID, tasks),
 	}
@@ -398,7 +398,7 @@ func TestStartingATaskNamesItBeforeItRuns(t *testing.T) {
 
 	// The model is told the id in the synthesized start result, because it is
 	// the only way it can answer the task or stop it later.
-	if text := projectedTaskResult(t, h, testArcID, task.ID).Content; !strings.Contains(text, task.ID) {
+	if text := events.PartsText(projectedTaskResult(t, h, testArcID, task.ID).Parts); !strings.Contains(text, task.ID) {
 		t.Errorf("projected start result = %q, want it to carry the task id", text)
 	}
 }
@@ -503,7 +503,7 @@ func TestTheStartResultOffersBothWaysToAnswerAnAsk(t *testing.T) {
 	runCallInArc(t, h, testArcID, tasks, LLMToolCall{VendorID: "call_1", ToolName: "auditor"})
 
 	task := h.TasksInOrder()[0]
-	text := projectedTaskResult(t, h, testArcID, task.ID).Content
+	text := events.PartsText(projectedTaskResult(t, h, testArcID, task.ID).Parts)
 	for _, want := range []string{"put the question to the user first", events.ProvideTaskInputToolName, events.CancelTaskToolName} {
 		if !strings.Contains(text, want) {
 			t.Errorf("start result = %q, want it to mention %q", text, want)
@@ -549,7 +549,7 @@ func TestATaskThatCouldNotBeStartedIsSettledAsUnknown(t *testing.T) {
 	if task.Status != events.TaskStatusFailed {
 		t.Errorf("task is %s, want it settled as failed by the launch-result event", task.Status)
 	}
-	if text := projectedTaskResult(t, h, testArcID, task.ID).Content; !strings.Contains(text, "not known") {
+	if text := events.PartsText(projectedTaskResult(t, h, testArcID, task.ID).Parts); !strings.Contains(text, "not known") {
 		t.Errorf("projected start result = %q, want it to say the effect is unknown", text)
 	}
 }
@@ -805,7 +805,7 @@ func TestAHandedOffLaunchIsNotRetried(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgent: %v", err)
 	}
-	if err := agent.Run(context.Background(), RunOptions{Persistor: persistor, History: h, ArcID: arc, Controller: common.InSession(testSessionID, tasks)}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: arc, Controller: common.InSession(testSessionID, tasks)}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
