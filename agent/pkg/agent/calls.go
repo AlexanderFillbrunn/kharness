@@ -176,6 +176,8 @@ func (a AgentLoop) runCall(ctx context.Context, call *history.ToolCall, args any
 		return a.cancelTask(ctx, call, state)
 	case opProvideInput:
 		return a.provideTaskInput(ctx, call, args, state)
+	case opPoll:
+		return a.pollTaskState(ctx, call, state)
 	case opInterrupt:
 		return a.raiseInterrupt(ctx, call, state)
 	default:

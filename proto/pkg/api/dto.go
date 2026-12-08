@@ -108,6 +108,7 @@ type MessageDTO struct {
 	Content      string              `json:"content"`
 	Actor        users.Actor         `json:"actor"`
 	OpenedByTask string              `json:"opened_by_task,omitempty"`
+	TaskArcKind  history.TaskArcKind `json:"task_arc_kind,omitempty"` // ask | event | result, where opened_by_task is set
 
 	// Attachments are the message's media refs; Content renders them as
 	// placeholders. The bytes are served by

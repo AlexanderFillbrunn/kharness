@@ -215,9 +215,12 @@ Role is the letter. Provenance is the bracket.
     {…}     synthesized by the projector
 
     u(U1)       ModelTextMessage, USER. The user's own words.
-    k(U3)       ModelTextMessage, TASK. The opening of an arc a background task
-                opened; it is not the user speaking. Which wire role carries it
-                is the encoder's decision, like a note's.
+    k(U3)       ModelTextMessage, TASK. The opening of an arc a background
+                task's ask opened; it is not the user speaking. Which wire role
+                carries it is the encoder's decision, like a note's. An arc a
+                task's notification or result opened has no k(): it renders as
+                a synthetic poll_task_state call a()[t(...)] answered by
+                r(...), the tool channel, not a spoken turn.
     a(R1.1)     ModelAssistantMessage. The model's own words.
     t(T1.1.1)   A call, carried by the assistant message that requested it.
     r(T1.1.1)   ModelToolMessage. The outcome of that call.
@@ -419,9 +422,14 @@ declaration, and the correlation follows it:
                  then call provide_task_input with their answer]`. The header
                  is what keeps the model from reading the question as the
                  user's own words. That arc is a work item of its own, and the
-                 model works it like any other arc. The opening message of any
-                 task-opened arc carries the TASK role, not USER; which wire
-                 role it is sent under is left to the encoder.
+                 model works it like any other arc. The opening message of an
+                 ask-opened arc carries the TASK role, not USER; which wire
+                 role it is sent under is left to the encoder. The opening of
+                 a notification- or result-opened arc instead renders as a
+                 synthetic `poll_task_state` call (args naming the task ID)
+                 followed by a tool result carrying the composed content above,
+                 so a pushed report is delivered in the tool channel, which a
+                 model reads as data rather than as anyone's instruction.
     IN_RESULT    the event stays correlated to the task and is folded into the
                  final result message of the result-opened arc, gathered from
                  the task table at render time. The message carries the last N

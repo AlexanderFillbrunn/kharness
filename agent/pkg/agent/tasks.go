@@ -184,19 +184,19 @@ type taskToolSet struct {
 	meta common.TaskSet
 }
 
-// All returns one tool per kind of task, plus the two that address a task
+// All returns one tool per kind of task, plus the three that address a task
 // already running.
 func (s taskToolSet) All() []*mcp.Tool {
 	if s.meta == nil || len(s.meta.All()) == 0 {
-		// With no tasks to start there is nothing to cancel or answer.
+		// With no tasks to start there is nothing to cancel, answer or poll.
 		return nil
 	}
 	kinds := s.meta.All()
-	tools := make([]*mcp.Tool, 0, len(kinds)+2)
+	tools := make([]*mcp.Tool, 0, len(kinds)+3)
 	for _, meta := range kinds {
 		tools = append(tools, toolFor(meta))
 	}
-	return append(tools, cancelTaskTool(), provideTaskInputTool())
+	return append(tools, cancelTaskTool(), provideTaskInputTool(), pollTaskStateTool())
 }
 
 // toolFor materializes the model-facing tool of one kind of task from its
@@ -257,6 +257,37 @@ func provideTaskInputTool() *mcp.Tool {
 	}
 }
 
+// pollTaskStateNoUpdates is the fixed result of a model's own call to the
+// poll tool. Reports reach the model as synthesized results of this same
+// tool, pushed when a task emits them, so there is never anything to poll.
+// The text is system-authored, never task-derived: a tool result is the
+// channel the model reads as untrusted data, and that property is what the
+// pushed reports rely on.
+const pollTaskStateNoUpdates = "no updates: task reports are pushed to you on their own as results of " +
+	"this tool. There is nothing to poll, so do not call this tool again."
+
+// pollTaskStateTool is the tool pushed task reports are rendered as the
+// result of. Calling it returns no updates, by design: the pushes are the
+// delivery mechanism, and the description says so before the model ever
+// calls it.
+func pollTaskStateTool() *mcp.Tool {
+	return &mcp.Tool{
+		Name: events.PollTaskStateToolName,
+		Description: "Check a running task for updates. Task reports are delivered automatically as " +
+			"results of this tool, so calling it yourself always returns no updates; do not call it " +
+			"again — wait for the next report to arrive on its own.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"task_id": map[string]any{
+					"type":        "string",
+					"description": "The ID of the task to check, as given in the notes about it.",
+				},
+			},
+		},
+	}
+}
+
 // taskOperation is what a call turns out to be once its name has been looked
 // up.
 type taskOperation int
@@ -270,13 +301,16 @@ const (
 	opCancel
 	// opProvideInput answers a task that is waiting.
 	opProvideInput
+	// opPoll is a call to the poll tool: it settles with a fixed no-updates
+	// result, since reports are pushed rather than polled.
+	opPoll
 	// opInterrupt raises an arc-wide interrupt: a configured tool that holds
 	// the arc until a human answers.
 	opInterrupt
 )
 
 // classify says what a call by this name is. A name that is neither a task's
-// nor one of the two operations is an ordinary tool.
+// nor one of the operations is an ordinary tool.
 func classify(tasks common.TaskSet, name string) taskOperation {
 	if tasks == nil || len(tasks.All()) == 0 {
 		return opTool
@@ -286,6 +320,8 @@ func classify(tasks common.TaskSet, name string) taskOperation {
 		return opCancel
 	case events.ProvideTaskInputToolName:
 		return opProvideInput
+	case events.PollTaskStateToolName:
+		return opPoll
 	}
 	if _, ok := tasks.Get(name); ok {
 		return opStart
@@ -784,6 +820,17 @@ func (a AgentLoop) provideTaskInput(ctx context.Context, call *history.ToolCall,
 			"task %s was given the input and is running again.", task.TaskName)}, state.arc.ID),
 	)
 	return err
+}
+
+// pollTaskState answers a model's own call of the poll tool. Pushed task
+// reports are rendered to the model as synthesized results of this same tool,
+// so a call here has nothing new to say and runs nothing: it settles with the
+// fixed no-updates text. It needs no controller, since it reaches no task.
+func (a AgentLoop) pollTaskState(ctx context.Context, call *history.ToolCall, state *agentState) error {
+	if err := a.recordDispatch(ctx, call, state); err != nil {
+		return err
+	}
+	return a.settleCall(ctx, call, ToolOutcome{Result: pollTaskStateNoUpdates}, state)
 }
 
 // addressedTask finds the task a call names in the session's task table, or

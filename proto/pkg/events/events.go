@@ -34,14 +34,16 @@ const (
 	CompactedEventType               EventType = "COMPACTED"
 )
 
-// The names of the two tools every task-carrying agent offers to the model,
-// which address a task already running rather than start one. They are part
+// The names of the tools every task-carrying agent offers to the model to
+// address a task already running rather than start one. They are part
 // of the protocol vocabulary — the name of the input tool appears in
-// log-derived text the model reads — so they live here where every package
-// that writes or reads the log can share them.
+// log-derived text the model reads, and the poll tool's name appears in the
+// synthesized calls the projection renders for pushed task reports — so they
+// live here where every package that writes or reads the log can share them.
 const (
 	CancelTaskToolName       = "cancel_task"
 	ProvideTaskInputToolName = "provide_task_input"
+	PollTaskStateToolName    = "poll_task_state"
 )
 
 type EventPayload interface {

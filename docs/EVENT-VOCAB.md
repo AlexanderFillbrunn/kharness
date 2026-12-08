@@ -133,12 +133,14 @@ session the task belongs to). See that doc for the full lifecycle.
 - `CausationID string`, `Message string`.
 - The input the task was waiting for.
 
-Two tool names are part of this vocabulary: `cancel_task` and
-`provide_task_input` (`events.CancelTaskToolName`,
-`events.ProvideTaskInputToolName`) are the two tools every task-carrying
-agent offers the model to address a task already running. Their names appear
-in log-derived text the model reads, so they live in `proto/pkg/events`
-where every writer and reader of the log shares them.
+Three tool names are part of this vocabulary: `cancel_task`,
+`provide_task_input` and `poll_task_state` (`events.CancelTaskToolName`,
+`events.ProvideTaskInputToolName`, `events.PollTaskStateToolName`) are the
+tools every task-carrying agent offers the model to address a task already
+running. Their names appear in log-derived text the model reads — the input
+tool's in the ask header, the poll tool's in the synthesized calls the
+projection renders for pushed task reports — so they live in
+`proto/pkg/events` where every writer and reader of the log shares them.
 
 Failure and control events
 --------------------
