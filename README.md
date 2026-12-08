@@ -1,115 +1,145 @@
-kube-agent
-==========
+Kharness
+========
 
-This repository holds six modules, so the wire protocol, the agent worker,
-and the concrete implementations cannot grow into each other:
+Kharness is a Go framework for running AI agents as durable, auditable
+conversations. Underneath, it is a set of small blocks — a log, a queue,
+leases, tools, model access — that you assemble into an agent, from ready-made
+pieces or your own. You define an agent once (its prompt, its model, skills,
+the tools it may call) and run sessions with it wherever you need:
+behind a REST API, in a terminal, as a batch job, or embedded in your
+own program. Everything that happens is recorded.
 
-    fillbrunn.ai/kube-agent/proto       the wire contract and shared packages, in proto/
-    fillbrunn.ai/kube-agent/agent       the agent worker, in agent/
-    fillbrunn.ai/kube-agent/devchat     the terminal harness, in devchat/
-    fillbrunn.ai/kube-agent/redisinfra  Redis-backed lease, cancellation hub and work queue, in redisinfra/
-    fillbrunn.ai/kube-agent/pginfra  Postgres-backed event log, in pginfra/
-    fillbrunn.ai/kube-agent/api         the REST + SSE API, in api/
+Every session is an append-only event log: messages, tool calls, approvals,
+cancellations, errors. The agent's state is derived from the log rather than
+stored separately, and the model's view of the conversation is computed from
+it. Because nothing is kept besides the log, a session can be replayed,
+resumed after a crash, or audited event by event, and what the model saw at
+any point is exactly what was recorded.
 
-Each module lives in its own folder under the repository root and is laid out
-the same way: `go.mod` at the root, importable packages under `pkg/`, and
-`cmd/` or `internal/` where they apply. go.work ties the six into one
-workspace, so a change to the protocol is built and tested against every other
-module at once:
+Features
+--------
 
-    go.work               the workspace tying the six modules together
-    proto/
-      pkg/events/         the event types and their payloads
-      pkg/users/          the actor
-      pkg/common/         the contracts both sides share: refs, work items,
-                          the persistor chain, the cancel guard, task declarations
-      pkg/ingress/        what running tasks report, coalescing, and the
-                          persist-then-enqueue path producers use
-    agent/
-      pkg/agent/          the agent loop, the worker, the tool registry, the OpenAI client
-      pkg/history/        the fold, and the projection into a model transcript
-    devchat/
-      cmd/devchat/        the harness binary
-      internal/harness/   the harness itself, unreachable from other modules
-    redisinfra/
-      pkg/redisinfra/     the Redis-backed lease, cancellation hub, work queue and log
+- **Sessions and runs.** A session is one conversation with one agent; each
+  piece of work in it is a run. Runs can continue in the background, be
+  cancelled on their own, and be picked up again later.
+- **Background tasks and human approval.** An agent can start a task that runs
+  beside the conversation and reports back into it, and can hold a tool call
+  for a human to approve or refuse. The answer is recorded like anything else.
+- **Agent definitions.** An agent is declared once (system prompt, model, tool
+  surface) and reused across sessions.
+- **Tools.** Agents call local tools as well as tools and skills exposed by
+  remote MCP and A2A servers, with per-actor credentials.
+- **Parallel tool calls.** Read-only calls in one model response run at the
+  same time (capped at 4 by default); writes run one at a time, in order.
+- **Compaction.** When a session outgrows the model's context window, a summary
+  is computed on the work queue, outside the agent's run, so the conversation
+  is not interrupted. The log is never rewritten; only what the model is told
+  changes.
+- **Streaming.** The REST API serves agents, sessions and messages, and
+  streams a run over server-sent events as it is recorded.
+- **Cancellation.** Stopping a run writes a cancel event to the log and stops
+  the work in progress. The log shows who stopped a run and when.
+- **Pluggable storage.** Every store sits behind an interface in the shared
+  contracts: the event log, the work queue, leases, cancellation, media and
+  secrets. Postgres (`pginfra`) and Redis (`redisinfra`) are the reference
+  implementations for a service; an in-memory store and a single JSON-lines
+  file cover CLIs and tests. Bring your own by implementing the interface.
 
-The dependency direction is enforced by the module graph: agent requires proto
-and nothing else, and nothing may import the agent from proto — outside the
-workspace that is a build error, not a convention.
+The blocks
+----------
 
-An event-sourced agent. The log is the source of truth: a conversation is a
-sequence of events, a `History` is the fold of them, and what the model sees is
-derived from that fold rather than kept alongside it.
+An agent is assembled from small interfaces, each with ready-made
+implementations in this repository and free to be replaced with your own:
 
-Two documents specify the transitions between the log and a provider's request,
-and the code follows them rather than the other way round:
+| Block | Interface | Ready-made implementations |
+| --- | --- | --- |
+| Event log | `EventPersistor`, `EventSource` | `pginfra.Store` (Postgres), `FileStore` (one JSON-lines file per session), `MemStore` |
+| Work queue | `WorkQueue` | `redisinfra.RedisWorkQueue` (Redis streams), `MemWorkQueue`, `DirectWorkQueue` |
+| Leases | `ArcLease` | `MemArcLease`, `redisinfra.RedisLease`, `NoopLease` |
+| Cancellation | `CancelSource`, cancel watcher | `LocalCancels`, `redisinfra.RedisCancels` |
+| Tools | `ToolSet`, `ToolRegistry` | local functions, plus `WithMCP` / `WithA2A` to bridge remote servers into the tool surface |
+| Tasks | `TaskController`, `TaskSet` | started per session by the worker; devchat drives them in-process |
+| Models, secrets, media | `ModelResolver`, `SecretStore`, `MediaStore` | per-actor credential resolution; `FileMediaStore` |
+| Observation | `EventSink`, `TokenSink`, `Hooks` | `WithHooks`, `WithWebhooks` (HTTP) |
 
-    docs/PROJECTION.md   what the model is told
-    docs/ENCODING.md     how it is carried
+The loop itself is assembled the same way, from options:
 
-The rest are proposals rather than specifications:
+    agent.NewAgentLoop(cfg, tools, llm,
+        agent.WithMCP(...), agent.WithInterrupts(...), ...)
 
-    docs/ASYNC-TASKS.md  whether a task belongs to an arc or stands beside one
-    docs/COMPACTION.md   how a session continues past the size of a context window
-    docs/INTERRUPTS.md   how a tool call is put to a human
-    docs/RE-ENTRY.md     how an arc that already exists is worked again
-    docs/CANCELLATION.md what stopping an arc reaches, and what it does not
-    docs/EVENT-SINK.md   how a run is followed from outside the process running it
-    docs/MULTIMODAL.md   how media in messages and tool results is stored and sent
+Runs are executed by the workers you plug in: `ArcWorker` and
+`CompactionWorker` consume the queue, `Local` runs one agent in a single
+process. A message goes in; the worker folds the log into what the model
+should see, runs the model and its tools, and appends the results. A run that
+outgrows its budget records a compaction request, which the compaction worker
+picks up off the queue, outside the run.
 
-The code follows none of them in full, and several are partly built: the log
-and the projection carry interrupts already but nothing raises one, an arc is
-re-entered under a lease but no queue drives it, and a cancel is recorded and
-guarded and reaches a run in this process, but nothing further.
+Ready-made assemblies
+---------------------
 
-Development harness
+Two complete programs ship in the repository, both built from the blocks
+above — examples of what can be assembled, not the only front ends:
+
+    client ── REST + SSE ──▶ api ──▶ work queue ──▶ agent worker
+                                                  │ reads and appends
+                                                  ▼
+                                             event log
+
+- `api` — a REST + SSE service for agents, sessions and messages, streaming
+  a run as it is recorded.
+- `devchat` — a full-screen terminal UI for trying an agent by hand.
+
+The six modules in the workspace: `proto` (the events and the interfaces
+above), `agent` (the loop, workers, tools), `api`, `pginfra` and `redisinfra`
+(the reference backends), `devchat`.
+
+Deploy it your way
+------------------
+
+The modules are libraries; the binaries are thin wrappers. That leaves the
+deployment shape to you:
+
+- **Distributed.** Run `api` for HTTP and enqueueing, and any number of
+  worker processes consuming the queue. The log and the queue sit behind
+  their interfaces; reference backends ship in `pginfra` and `redisinfra`.
+  Workers scale independently.
+- **Single process.** Embed the agent loop in your own binary, as `devchat`
+  does, on a file-backed or in-memory log. No infrastructure to run. This is
+  the shape for a CLI, a script, or a batch job such as a Kubernetes Job.
+
+The event format is the same in both shapes, so a log written by one is
+readable by the other.
+
+Try it in a terminal
 --------------------
-`devchat` is a separate module in this repository, so the agent framework and
-its UI cannot grow into each other. `devchat` exists to exercise the agent by
-hand. Neither is part of the product.
+
+`devchat` is a full-screen terminal UI for trying an agent by hand:
 
     export OPENAI_API_KEY=...
     cd devchat
     go run ./cmd/devchat
 
-A full-screen terminal interface, built on Bubble Tea. Type a message; the
-agent runs until it is your turn again, with the reply appearing as it is
-written and each tool call showing whether it is queued, running, done or
-failed. Enter sends, esc leaves, and ctrl+c stops the run in progress rather
-than the program. Pointing `-store` at the same file again resumes that
-conversation, which is drawn from the log when the session opens.
+Type a message and the agent runs until it is your turn again, streaming its
+reply and showing each tool call as it happens. Sessions are stored as plain
+JSON-lines files: readable with `cat`, and a failure can be replayed.
+`/quit` leaves, `/clear` starts a fresh session, `/model <name>` switches
+models mid-conversation.
 
-A line starting with a slash is addressed to the harness rather than the
-model. `/quit` leaves. `/clear` starts a new session: it moves the log aside,
-under a timestamped name, and opens an empty one. Clearing only the screen
-would be a lie, since the next turn replays the log and the model would go on
-remembering what you had wiped.
+Read more
+---------
 
-`/model <name>` switches models for the rest of the session, keeping the
-conversation. Every reply records the model that produced it, so a session
-that changed models halfway still reads as one. With no name it says which
-model is in use. Nothing validates the name: whether an endpoint serves it is
-only answered by asking, so a wrong one shows up as a failed turn.
+The `docs/` directory contains the design documents: how the event log is
+turned into what a model is told (`PROJECTION.md`), the event vocabulary
+(`EVENT-VOCAB.md`), the HTTP API (`API.md`), external providers
+(`EXTERNAL-PROVIDERS.md`), webhooks (`WEBHOOKS.md`), and specifications for
+the features above — compaction, async tasks, interrupts, cancellation,
+re-entry — each with a status section saying what the code already follows.
 
-The interface never reads the agent's state. It follows a run through two
-sinks, neither of which the agent knows about: events are published by the
-persistor that wrote them, whoever wrote them, and streamed text is published
-by the worker. So what it shows is what was recorded.
+Status
+------
 
-The tools it offers answer from canned data and touch no cluster. Sessions are
-kept under `.devchat/`, one JSON event per line, which makes a session
-something you can read with `cat` and a failure something you can replay:
-
-    jq -r '"\(.seq)\t\(.type)"' .devchat/session.jsonl
-
-`-store` takes any path if you want a session somewhere else; the directory is
-created if it is not there.
-
-The file-backed log is `common.FileStore` in the proto module
-(`proto/pkg/common/filestore.go`, opened with `common.OpenFile(path)`): one
-JSONL file per session, fsync per batch, atomic snapshot sidecar. It reads the
-whole log for every query and assumes a single writer, so it is the store for
-a single-process tool like a CLI or a test — a service uses pginfra instead.
-The one thing it takes seriously is the cutoff `GetEventsForArc` implements,
-because the projection's correctness rests on it.
+Kharness is under active development. Sessions, runs, background tasks,
+parallel tool calls, human approval, cancellation, compaction, the API and
+the terminal harness are implemented. The documents in `docs/` specify the
+current behavior and propose changes to parts of it; each document's status
+section says which parts the code already follows.

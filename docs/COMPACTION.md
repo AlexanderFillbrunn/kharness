@@ -6,9 +6,20 @@ Status
 A technical specification for the implementation work: Summary, Goal,
 Requirements and Acceptance Criteria up front, design detail below.
 [PROJECTION.md](PROJECTION.md) and [ENCODING.md](ENCODING.md) describe what
-the code does today; nothing here is binding until it is folded into those
-two. The code follows neither this document nor [ASYNC-TASKS.md](ASYNC-TASKS.md)
-yet.
+the code does today.
+
+The pipeline is implemented in `agent/pkg/agent/compaction.go` and
+`proto/pkg/history`: the three records, both budgets, the admission check,
+suspension and reactive recovery, the watermark that never cuts a tool call
+from its result or strands an open arc, and result thinning through
+`MaxToolResultChars` in the projection. The compaction itself runs on the
+work queue outside the agent's run: after a round writes
+`COMPACTION_REQUESTED`, `OnCompactionDue` calls `StartCompaction` on a
+detached context (`agent/pkg/agent/arcwork.go`), and `CompactionWorker`
+(`LLMCompactor`, `ProviderCompactor` or `PruneCompactor`) writes the
+`COMPACTED`. A run in flight keeps the transcript it started with.
+[ASYNC-TASKS.md](ASYNC-TASKS.md) remains an unimplemented change to task
+semantics.
 
 Summary
 --------------------

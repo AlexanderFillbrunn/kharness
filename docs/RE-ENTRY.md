@@ -3,8 +3,12 @@ Re-entry
 
 Status
 --------------------
-Half built. The lease and the worker are in `agent/pkg/agent/arcwork.go`. The queue
-that drives them is a proposal, and nothing implements it.
+Built. The lease and the worker are in `agent/pkg/agent/arcwork.go`. The queue
+that drives them is `RedisWorkQueue` (`redisinfra/pkg/redisinfra/queue.go`):
+`Consume` claims items, autoclaims entries a dead consumer left pending, and a
+worker that finds the arc held puts the item back with a delay, as the queue
+section below specifies. A single process uses `common.MemWorkQueue` and
+`common.MemArcLease`; across processes the lease is `redisinfra.NewRedisLease`.
 
 An arc is named by an `ArcRef`: a session and an arc ID together. A worker
 claiming arcs off a shared queue has no other way to learn whose session it is

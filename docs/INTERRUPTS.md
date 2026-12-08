@@ -3,18 +3,17 @@ Interrupts
 
 Status
 --------------------
-A proposal, not a specification. [PROJECTION.md](PROJECTION.md) and
-[ENCODING.md](ENCODING.md) describe what the code does.
+Built. [PROJECTION.md](PROJECTION.md) and [ENCODING.md](ENCODING.md) describe
+what the code does.
 
-Interrupts are a special case among the proposals. Half of one is already
-built and specified: the two event types, the fold, the phase, the arc status,
-and the projection notes all exist and are tested. What is missing is the
-other half. Nothing in `agent/pkg/agent` ever raises an interrupt, and nothing in
-`devchat` can answer one.
-
-This document covers that half: how the agent asks, and how a human answers.
-What happens to the arc once the answer is in the log is the same question a
-task report raises, and it is [RE-ENTRY.md](RE-ENTRY.md).
+Both halves are in the code and tested. The event types, the fold, the phase,
+the arc status and the projection notes are specified below and tested. The
+agent raises an interrupt through `WithInterrupts` and `raiseInterrupt`
+(`agent/pkg/agent/interrupts.go`), governed by the `BeforeInterrupt` hook and
+an approval policy as described below. A human answers in devchat with
+`/answer <interrupt-id> <answer>` (`devchat/internal/harness/command.go`), which
+writes the `INTERRUPT_RESPONSE` and resumes the arc — the re-entry question of
+[RE-ENTRY.md](RE-ENTRY.md).
 
 What is already there
 --------------------

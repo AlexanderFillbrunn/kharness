@@ -3,10 +3,12 @@ Cancellation
 
 Status
 --------------------
-The record, the guard, the watcher and the reach into work elsewhere are all
-in the code. What is missing is distance: `LocalCancels` is the only
-`CancelWatcher` there is, so the watcher only crosses a goroutine, and
-`TaskController` has no implementation that reaches another process.
+The record, the guard and the watcher are all in the code, and the watcher
+crosses a process boundary: `LocalCancels` within one process,
+`redisinfra.NewRedisCancels` (`redisinfra/pkg/redisinfra/cancels.go`) across
+processes. What is still missing is the reach into work elsewhere:
+`TaskController` has no implementation that reaches a task running in
+another process.
 
 Cancelling an arc is not one action. It is a record plus up to three reaches
 into work that is already under way, each with a different mechanism, and
