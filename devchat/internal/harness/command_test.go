@@ -53,9 +53,9 @@ func TestAttachStoresTheFileAndTheNextTurnCarriesTheRef(t *testing.T) {
 		t.Fatalf("Store: %v", err)
 	}
 	llm := agent.NewOpenAI("test-key", "gpt-5", sessionMedia, agent.WithBaseURL(srv.URL))
-	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, agent.NewToolRegistry())
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, agent.NewToolRegistry())
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, provider, agent.FixedLLMResolver(llm), nil)
 	if err != nil {

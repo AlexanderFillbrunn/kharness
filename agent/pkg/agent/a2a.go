@@ -20,7 +20,7 @@ import (
 // This file bridges one A2A agent into an agent's task surface: WithA2A
 // resolves the remote agent's card with the official a2a-go SDK, maps its
 // skills to task kinds, and folds a TaskSource over an a2aclient into the
-// agent's tasks, so the existing name-collision checks in NewAgent apply to
+// agent's tasks, so the existing name-collision checks in NewAgentLoop apply to
 // remote kinds unchanged and the run's controller (or the agent's own task
 // source, when the run has none — see controllerFor) starts them like any
 // other task.
@@ -76,9 +76,9 @@ const DefaultA2ATimeout = 10 * time.Second
 
 // WithA2A gives an agent the skills of one remote A2A agent as task kinds. The
 // card is resolved while the agent is built, so an unreachable agent or a name
-// collision with a local tool or task fails NewAgent rather than a run.
+// collision with a local tool or task fails NewAgentLoop rather than a run.
 func WithA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) AgentOption {
-	return func(a *Agent) error {
+	return func(a *AgentLoop) error {
 		if cfg.Logger == nil {
 			cfg.Logger = a.logger
 		}

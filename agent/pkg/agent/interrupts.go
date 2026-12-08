@@ -16,7 +16,7 @@ import (
 // WithInterrupts gives an agent the interrupts its definition names. Each
 // becomes a tool that raises an arc-wide interrupt when called.
 func WithInterrupts(specs []common.InterruptSpec) AgentOption {
-	return func(a *Agent) error {
+	return func(a *AgentLoop) error {
 		for i, spec := range specs {
 			if spec.Name == "" {
 				return errors.New("an interrupt needs a name")
@@ -54,7 +54,7 @@ func (s interruptToolSet) All() []*mcp.Tool {
 
 // operation says what a call by this name is: a configured interrupt, a task
 // operation, or an ordinary tool.
-func (a Agent) operation(name string) taskOperation {
+func (a AgentLoop) operation(name string) taskOperation {
 	if slices.ContainsFunc(a.interruptSpecs, func(spec common.InterruptSpec) bool { return spec.Name == name }) {
 		return opInterrupt
 	}
@@ -69,7 +69,7 @@ func (a Agent) operation(name string) taskOperation {
 // at its next step, because the arc reads INTERRUPTED while the interrupt is
 // pending. The answer reaches the model as a note when a later run resumes
 // the arc.
-func (a Agent) raiseInterrupt(ctx context.Context, call *history.ToolCall, state *agentState) error {
+func (a AgentLoop) raiseInterrupt(ctx context.Context, call *history.ToolCall, state *agentState) error {
 	spec := a.interruptSpec(call.ToolName)
 	req := InterruptRequest{
 		ToolName: call.ToolName,
@@ -108,7 +108,7 @@ func (a Agent) raiseInterrupt(ctx context.Context, call *history.ToolCall, state
 }
 
 // interruptSpec returns the spec a call's name was configured with.
-func (a Agent) interruptSpec(name string) common.InterruptSpec {
+func (a AgentLoop) interruptSpec(name string) common.InterruptSpec {
 	for _, spec := range a.interruptSpecs {
 		if spec.Name == name {
 			return spec

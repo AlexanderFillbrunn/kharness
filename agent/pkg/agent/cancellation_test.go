@@ -65,9 +65,9 @@ func runGuarded(t *testing.T, cancels *cancelledArcs) (*history.History, *fakePe
 	persistor := &fakePersistor{next: 1}
 	guarded := common.GuardCancellation(persistor, cancels)
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{{VendorID: "call_abc", ToolName: "list_pods"}}}, {ModelID: "gpt-5", Content: "two are pending"}}}
-	agent, err := NewAgent(nil, registry)
+	agent, err := NewAgentLoop(nil, registry)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	h := userArcHistory(t)
@@ -262,9 +262,9 @@ func workerOver(t *testing.T, store *logStore, controller common.TaskController,
 	t.Helper()
 	tasks := taskSourceWith(t, controller, "auditor")
 	llm := &scriptedLLM{}
-	agent, err := NewAgent(nil, nil, WithTasks(tasks))
+	agent, err := NewAgentLoop(nil, nil, WithTasks(tasks))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, append(options, WithTaskController(tasks))...)
 	if err != nil {
@@ -399,9 +399,9 @@ func TestTheWatcherStopsAToolAlreadyRunning(t *testing.T) {
 
 	store := openArcStore(t)
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{{VendorID: "call_abc", ToolName: "wait"}}}}}
-	chat, err := NewAgent(nil, registry)
+	chat, err := NewAgentLoop(nil, registry)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithCancelWatcher(cancels))
 	if err != nil {

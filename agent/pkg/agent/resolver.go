@@ -30,22 +30,22 @@ type AgentResolver interface {
 	// work item named; an implementation that cannot tell its agents apart is
 	// free to ignore it, and one that can must refuse an id it does not know
 	// rather than guess.
-	ResolveAgent(ctx context.Context, agentID string) (*Agent, error)
+	ResolveAgent(ctx context.Context, agentID string) (*AgentLoop, error)
 }
 
 // FixedResolver answers every id with the same agent. It is the resolver a
 // process with one agent already built has, and the one tests run under.
 type FixedResolver struct {
-	agent *Agent
+	agent *AgentLoop
 }
 
 // NewFixedResolver answers every id with the agent given.
-func NewFixedResolver(agent *Agent) *FixedResolver {
+func NewFixedResolver(agent *AgentLoop) *FixedResolver {
 	return &FixedResolver{agent: agent}
 }
 
 // ResolveAgent returns the agent, whatever the id.
-func (f *FixedResolver) ResolveAgent(_ context.Context, _ string) (*Agent, error) {
+func (f *FixedResolver) ResolveAgent(_ context.Context, _ string) (*AgentLoop, error) {
 	if f.agent == nil {
 		return nil, errors.New("no agent was given to resolve")
 	}
@@ -106,7 +106,7 @@ func ChainResolvers(resolvers ...AgentResolver) AgentResolver {
 
 type chainResolver []AgentResolver
 
-func (c chainResolver) ResolveAgent(ctx context.Context, agentID string) (*Agent, error) {
+func (c chainResolver) ResolveAgent(ctx context.Context, agentID string) (*AgentLoop, error) {
 	var errs []error
 	for _, r := range c {
 		if r == nil {
@@ -161,7 +161,7 @@ type FileResolver struct {
 
 	mu      sync.Mutex
 	modTime time.Time
-	agent   *Agent
+	agent   *AgentLoop
 }
 
 // NewFileResolver reads an agent definition from the file at path, building
@@ -174,7 +174,7 @@ func NewFileResolver(path string, toolSources map[string]ToolProvider, skillSour
 
 // ResolveAgent returns the agent the settings file describes, reading it
 // again only if it changed since the last read.
-func (f *FileResolver) ResolveAgent(ctx context.Context, _ string) (*Agent, error) {
+func (f *FileResolver) ResolveAgent(ctx context.Context, _ string) (*AgentLoop, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -255,7 +255,7 @@ func compactionPlan(ctx context.Context, def common.AgentDefinition, models Mode
 
 // buildAgent turns a definition into the agent that runs it, using the
 // sources the process holds. Shared by FileResolver and CatalogResolver.
-func buildAgent(ctx context.Context, def common.AgentDefinition, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...AgentOption) (*Agent, error) {
+func buildAgent(ctx context.Context, def common.AgentDefinition, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...AgentOption) (*AgentLoop, error) {
 	if def.Model == "" {
 		return nil, errors.New("the definition names no model to ask")
 	}
@@ -287,11 +287,11 @@ func buildAgent(ctx context.Context, def common.AgentDefinition, toolSources map
 	// the run's actor and session (ResolveModel). The compactor the method
 	// names is not built here either: the agent only checks budgets and
 	// writes records, and ResolveCompaction equips the worker.
-	return NewAgent(config, tools, opts...)
+	return NewAgentLoop(config, tools, opts...)
 }
 
 // enrichConfig resolves a definition into the enriched AgentConfig handed to
-// NewAgent: the model's catalog facts and the compaction budgets defaulted
+// NewAgentLoop: the model's catalog facts and the compaction budgets defaulted
 // from its context window. It builds no clients and no agent.
 func enrichConfig(def common.AgentDefinition, model Model) *AgentConfig {
 	config := &AgentConfig{SystemPrompt: def.SystemPrompt, Model: model}

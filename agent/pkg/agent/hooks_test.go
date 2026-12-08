@@ -53,7 +53,7 @@ func TestBeforeToolCallBlock(t *testing.T) {
 		toolCallReply("call_1", "delete_pod", map[string]any{"name": "web-1"}),
 		finalReply("not deleting anything"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		BeforeToolCall: func(_ context.Context, call ToolCallView) (ToolCallEffects, error) {
 			if call.ToolName != "delete_pod" {
 				t.Errorf("hook saw tool %q", call.ToolName)
@@ -65,7 +65,7 @@ func TestBeforeToolCallBlock(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := &fakePersistor{next: 1}
@@ -106,13 +106,13 @@ func TestBeforeToolCallAskThenApprovalRunsTheCall(t *testing.T) {
 		toolCallReply("call_1", "deploy", map[string]any{"env": "prod"}),
 		finalReply("done"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		BeforeToolCall: func(_ context.Context, call ToolCallView) (ToolCallEffects, error) {
 			return ToolCallEffects{HookEffects: HookEffects{Ask: &AskRequest{Reason: "deploy to prod?", Context: map[string]any{"env": "prod"}}}}, nil
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	ctx := context.Background()
@@ -187,13 +187,13 @@ func TestBeforeToolCallAskThenRejectionRefusesTheCall(t *testing.T) {
 		toolCallReply("call_1", "deploy", nil),
 		finalReply("aborted"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			return ToolCallEffects{HookEffects: HookEffects{Ask: &AskRequest{Reason: "deploy?"}}}, nil
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	ctx := context.Background()
@@ -258,13 +258,13 @@ func TestBeforeToolCallAsksAreRaisedTogether(t *testing.T) {
 			{VendorID: "call_2", ToolName: "scale", Args: nil},
 		},
 	}}}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			return ToolCallEffects{HookEffects: HookEffects{Ask: &AskRequest{Reason: "allow?"}}}, nil
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := &fakePersistor{next: 1}
@@ -296,13 +296,13 @@ func TestBeforeToolCallAnswer(t *testing.T) {
 		toolCallReply("call_1", "get_config", nil),
 		finalReply("answered from cache"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			return ToolCallEffects{HookEffects: HookEffects{Answer: &Answer{Result: "cached config"}}}, nil
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := &fakePersistor{next: 1}
@@ -341,14 +341,14 @@ func TestBeforeToolCallArgsOverride(t *testing.T) {
 		toolCallReply("call_1", "list_pods", map[string]any{"namespace": "kube-system"}),
 		finalReply("done"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			override := any(map[string]any{"namespace": "default"})
 			return ToolCallEffects{Args: &override}, nil
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := &fakePersistor{next: 1}
@@ -386,13 +386,13 @@ func TestBeforeToolCallErrorFailsClosed(t *testing.T) {
 		toolCallReply("call_1", "delete_pod", nil),
 		finalReply("skipped"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			return ToolCallEffects{}, errors.New("policy store unreachable")
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := &fakePersistor{next: 1}
@@ -428,13 +428,13 @@ func TestBeforeToolCallInvalidDecisionFailsClosed(t *testing.T) {
 		toolCallReply("call_1", "delete_pod", nil),
 		finalReply("skipped"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			return ToolCallEffects{HookEffects: HookEffects{Block: &BlockRequest{Message: "both"}, Ask: &AskRequest{Reason: "both"}}}, nil
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -462,7 +462,7 @@ func TestAfterToolCallRedactsFailsAndNotes(t *testing.T) {
 	}}
 	redacted := any("token=[redacted]")
 	isErr := true
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		AfterToolCall: func(_ context.Context, res ToolCallResult) (ToolCallChanges, error) {
 			if res.ToolName != "get_secret" || res.Result != "token=hunter2" || res.CallID == "" {
 				t.Errorf("hook saw result %+v", res)
@@ -471,7 +471,7 @@ func TestAfterToolCallRedactsFailsAndNotes(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := &fakePersistor{next: 1}
@@ -502,7 +502,7 @@ func TestWavesSoloCallsRunAlone(t *testing.T) {
 	registry := parallelRegistry(t, true, map[string]mcp.ToolHandler{
 		"read": func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) { return textResult("x"), nil },
 	})
-	agent := Agent{config: &AgentConfig{}, tools: registry}
+	agent := AgentLoop{config: &AgentConfig{}, tools: registry}
 	calls := []*history.ToolCall{{ToolName: "read"}, {ToolName: "read"}, {ToolName: "read"}}
 	waves := agent.waves(calls, callDecisions{calls[1]: {solo: true}})
 	want := [][]string{{"read"}, {"read"}, {"read"}}
@@ -530,7 +530,7 @@ func TestBeforeTaskStartBlock(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", map[string]any{"env": "prod"}),
 		finalReply("not started"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
 		BeforeTaskStart: func(_ context.Context, v TaskStartView) (TaskStartEffects, error) {
 			if v.TaskName != "deploy_task" {
 				t.Errorf("hook saw task %q, want deploy_task", v.TaskName)
@@ -542,7 +542,7 @@ func TestBeforeTaskStartBlock(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := &fakePersistor{next: 1}
@@ -598,13 +598,13 @@ func TestBeforeTaskStartAskThenApprovalStartsTask(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", map[string]any{"env": "prod"}),
 		finalReply("started"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{Ask: &AskRequest{Reason: "start deploy_task?"}}, nil
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	ctx := context.Background()
@@ -673,7 +673,7 @@ func TestBeforeSkillLoadAnswer(t *testing.T) {
 		toolCallReply("call_1", LoadSkillToolName, map[string]any{"name": "deploy"}),
 		finalReply("answered"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithSkills(testSkillSet()), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithSkills(testSkillSet()), WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			t.Error("BeforeToolCall fired for the skill tool; BeforeSkillLoad governs it")
 			return ToolCallEffects{}, nil
@@ -686,7 +686,7 @@ func TestBeforeSkillLoadAnswer(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := &fakePersistor{next: 1}
@@ -713,7 +713,7 @@ func TestAfterSkillLoadRedacts(t *testing.T) {
 		finalReply("done"),
 	}}
 	redacted := any("[skill redacted]")
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithSkills(testSkillSet()), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithSkills(testSkillSet()), WithHooks(Hooks{
 		AfterSkillLoad: func(_ context.Context, res ToolCallResult) (ToolCallChanges, error) {
 			if res.Result != "git-workflow body" {
 				t.Errorf("hook saw result %#v, want the loaded body", res.Result)
@@ -722,7 +722,7 @@ func TestAfterSkillLoadRedacts(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -742,7 +742,7 @@ func TestBeforeInterruptBlock(t *testing.T) {
 		toolCallReply("call_1", "ask_user", map[string]any{"questions": []any{}}),
 		finalReply("skipped asking"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}), WithHooks(Hooks{
 		BeforeInterrupt: func(_ context.Context, req InterruptRequest) (InterruptChanges, error) {
 			if req.ToolName != "ask_user" || req.CallID != "" || req.ArcID != testArcID {
 				t.Errorf("hook saw ask %+v", req)
@@ -751,7 +751,7 @@ func TestBeforeInterruptBlock(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -778,7 +778,7 @@ func TestBeforeInterruptRewritesAndAfterInterruptObserves(t *testing.T) {
 	}}
 	var seen []InterruptView
 	newReason := "policy-approved phrasing"
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}), WithHooks(Hooks{
 		BeforeInterrupt: func(_ context.Context, req InterruptRequest) (InterruptChanges, error) {
 			return InterruptChanges{Reason: &newReason}, nil
 		},
@@ -787,7 +787,7 @@ func TestBeforeInterruptRewritesAndAfterInterruptObserves(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -821,7 +821,7 @@ func TestBeforeInterruptAutoAnswer(t *testing.T) {
 		toolCallReply("call_1", "deploy", nil),
 		finalReply("done"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			return ToolCallEffects{HookEffects: HookEffects{Ask: &AskRequest{Reason: "deploy?"}}}, nil
 		},
@@ -833,7 +833,7 @@ func TestBeforeInterruptAutoAnswer(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -866,7 +866,7 @@ func TestBeforeInterruptAutoAnswerRejection(t *testing.T) {
 		toolCallReply("call_1", "deploy", nil),
 		finalReply("refused"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			return ToolCallEffects{HookEffects: HookEffects{Ask: &AskRequest{Reason: "deploy?"}}}, nil
 		},
@@ -875,7 +875,7 @@ func TestBeforeInterruptAutoAnswerRejection(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -902,13 +902,13 @@ func TestBeforeInterruptAutoRejectArcWideIsIgnored(t *testing.T) {
 		toolCallReply("call_1", "ask_user", map[string]any{"questions": []any{}}),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}), WithHooks(Hooks{
 		BeforeInterrupt: func(context.Context, InterruptRequest) (InterruptChanges, error) {
 			return InterruptChanges{AutoAnswer: &InterruptAnswer{IsRejected: true}}, nil
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -960,7 +960,7 @@ func TestBeforeAssistantReshapesRequest(t *testing.T) {
 	})
 	llm := &capturingLLM{scriptedLLM: &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}}
 	newPrompt := "policy prompt"
-	agent, err := NewAgent(&AgentConfig{SystemPrompt: "base prompt"}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{SystemPrompt: "base prompt"}, registry, WithHooks(Hooks{
 		BeforeAssistant: func(_ context.Context, req AssistantRequest) (AssistantRequestChanges, error) {
 			if req.ArcID != testArcID || req.EstimatedTokens <= 0 || len(req.Transcript.Messages) == 0 {
 				t.Errorf("hook saw request %+v (transcript %d messages)", req, len(req.Transcript.Messages))
@@ -975,7 +975,7 @@ func TestBeforeAssistantReshapesRequest(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -998,13 +998,13 @@ func TestBeforeAssistantReshapesRequest(t *testing.T) {
 // recorded as the answer and the model is never called.
 func TestBeforeAssistantShortCircuits(t *testing.T) {
 	llm := &scriptedLLM{}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithHooks(Hooks{
 		BeforeAssistant: func(context.Context, AssistantRequest) (AssistantRequestChanges, error) {
 			return AssistantRequestChanges{Reply: finalReply("answered by policy")}, nil
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -1034,7 +1034,7 @@ func TestAfterAssistantRewritesReply(t *testing.T) {
 	}}
 	newContent := "sanitized answer"
 	empty := []LLMToolCall{}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		AfterAssistant: func(_ context.Context, reply AssistantReply) (AssistantReplyChanges, error) {
 			if len(reply.ToolCalls) != 1 || reply.MessageID == "" || reply.ArcID != testArcID {
 				t.Errorf("hook saw reply %+v", reply)
@@ -1043,7 +1043,7 @@ func TestAfterAssistantRewritesReply(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -1066,13 +1066,13 @@ func TestAfterAssistantRewritesReply(t *testing.T) {
 // error.
 func TestAfterAssistantAbort(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("hi")}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithHooks(Hooks{
 		AfterAssistant: func(context.Context, AssistantReply) (AssistantReplyChanges, error) {
 			return AssistantReplyChanges{Abort: errors.New("reply not allowed")}, nil
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -1093,7 +1093,7 @@ func TestAfterAssistantAbort(t *testing.T) {
 // is never called, and Run returns nil the way the admission refusal does.
 func TestBeforeRunRefuse(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("never")}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithHooks(Hooks{
 		BeforeRun: func(_ context.Context, view RunView) (RunDecision, error) {
 			if view.ArcID != testArcID || len(view.Parts) == 0 || view.EstimatedTokens <= 0 {
 				t.Errorf("hook saw run %+v", view)
@@ -1102,7 +1102,7 @@ func TestBeforeRunRefuse(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -1129,12 +1129,12 @@ func TestAfterRunAndAfterArcClosed(t *testing.T) {
 	}}
 	var runSummaries []RunSummary
 	var arcSummaries []ArcSummary
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		AfterRun:       func(_ context.Context, sum RunSummary) { runSummaries = append(runSummaries, sum) },
 		AfterArcClosed: func(_ context.Context, sum ArcSummary) { arcSummaries = append(arcSummaries, sum) },
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -1165,14 +1165,14 @@ func TestAfterRunReportsInterrupted(t *testing.T) {
 	})
 	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "deploy", nil)}}
 	var outcomes []RunOutcome
-	agent, err := NewAgent(&AgentConfig{}, registry, WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithHooks(Hooks{
 		BeforeToolCall: func(context.Context, ToolCallView) (ToolCallEffects, error) {
 			return ToolCallEffects{HookEffects: HookEffects{Ask: &AskRequest{Reason: "deploy?"}}}, nil
 		},
 		AfterRun: func(_ context.Context, sum RunSummary) { outcomes = append(outcomes, sum.Outcome) },
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -1296,9 +1296,9 @@ func TestEveryHookFiresTheExpectedNumberOfTimes(t *testing.T) {
 		toolCallReply("call_x", "read_a", map[string]any{"x": 2}),
 		finalReply("done"),
 	}}
-	agent, err := NewAgent(nil, registry, WithHooks(hooks))
+	agent, err := NewAgentLoop(nil, registry, WithHooks(hooks))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
@@ -1379,9 +1379,9 @@ func TestTriggerHookFiresForTheNamedEventNotTheTail(t *testing.T) {
 		AfterTaskEvent:         func(_ context.Context, v TaskEventView) { taskEvents = append(taskEvents, v) },
 	}
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done"), finalReply("done")}}
-	agent, err := NewAgent(nil, NewToolRegistry(), WithHooks(hooks))
+	agent, err := NewAgentLoop(nil, NewToolRegistry(), WithHooks(hooks))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
@@ -1441,9 +1441,9 @@ func TestTriggerHookResolvesFromTheFoldUnderASnapshot(t *testing.T) {
 		AfterInterruptResponse: func(_ context.Context, v InterruptResponseView) { responses = append(responses, v) },
 	}
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}
-	agent, err := NewAgent(nil, NewToolRegistry(), WithHooks(hooks))
+	agent, err := NewAgentLoop(nil, NewToolRegistry(), WithHooks(hooks))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
@@ -1523,9 +1523,9 @@ func TestTriggerSwallowedByAnotherArcsSnapshotGetsAFullRead(t *testing.T) {
 	var responses []InterruptResponseView
 	hooks := Hooks{AfterInterruptResponse: func(_ context.Context, v InterruptResponseView) { responses = append(responses, v) }}
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("two done"), finalReply("one done")}}
-	agent, err := NewAgent(nil, NewToolRegistry(), WithHooks(hooks))
+	agent, err := NewAgentLoop(nil, NewToolRegistry(), WithHooks(hooks))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
@@ -1567,13 +1567,13 @@ func TestBeforeTaskStartResultRecordsTaskResult(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", map[string]any{"env": "prod"}),
 		finalReply("answered"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{Result: &events.TaskResult{Result: "not needed"}}, nil
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := &fakePersistor{next: 1}
@@ -1626,7 +1626,7 @@ func TestBeforeTaskStartLaunchResultOverridesModelMessage(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", nil),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{
 				Result:       &events.TaskResult{Result: "not needed"},
@@ -1635,7 +1635,7 @@ func TestBeforeTaskStartLaunchResultOverridesModelMessage(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -1662,7 +1662,7 @@ func TestBeforeTaskStartLaunchResultIsError(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", nil),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{
 				LaunchResult: &LaunchResult{Text: "quota exceeded", IsError: true},
@@ -1670,7 +1670,7 @@ func TestBeforeTaskStartLaunchResultIsError(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -1705,7 +1705,7 @@ func TestBeforeTaskStartLaunchResultIsErrorSuppressesResult(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", nil),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{
 				Result:       &events.TaskResult{Result: "nope", IsError: true},
@@ -1714,7 +1714,7 @@ func TestBeforeTaskStartLaunchResultIsErrorSuppressesResult(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -1743,7 +1743,7 @@ func TestBeforeTaskStartLaunchResultAloneLeavesEmptyResult(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", nil),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{
 				LaunchResult: &LaunchResult{Text: "already deployed"},
@@ -1751,7 +1751,7 @@ func TestBeforeTaskStartLaunchResultAloneLeavesEmptyResult(t *testing.T) {
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
@@ -1788,13 +1788,13 @@ func TestBeforeTaskStartErrorNotShownToModel(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", nil),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithTasks(tasks), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{}, errors.New("policy backend unreachable")
 		},
 	}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)

@@ -74,7 +74,7 @@ func (c *AgentConfig) parallelCap() int {
 }
 
 // AgentOption configures parts of an agent that not every agent has.
-type AgentOption func(*Agent) error
+type AgentOption func(*AgentLoop) error
 
 // WithLogging gives an agent the logger its runs report to: lifecycle at
 // Info, per-round and per-event detail at Debug, recoverable degradation at
@@ -86,7 +86,7 @@ type AgentOption func(*Agent) error
 // is none. An agent given one logs to it even when the run arrives through a
 // worker with a logger of its own.
 func WithLogging(logger *slog.Logger) AgentOption {
-	return func(a *Agent) error {
+	return func(a *AgentLoop) error {
 		a.logger = logger
 		return nil
 	}
@@ -97,7 +97,7 @@ func WithLogging(logger *slog.Logger) AgentOption {
 // agent's business — the worker hands each run a controller via
 // RunOptions.Controller (WithTaskController). A nil set is refused.
 func WithTasks(tasks common.TaskSet) AgentOption {
-	return func(a *Agent) error {
+	return func(a *AgentLoop) error {
 		if tasks == nil {
 			return errors.New("tasks need a set with metadata to offer")
 		}
@@ -108,10 +108,10 @@ func WithTasks(tasks common.TaskSet) AgentOption {
 
 // WithSkills gives an agent the skills its definition names. Both model-facing
 // halves are derived here, once: the catalog appended to the system prompt,
-// and the load_skill tool, which NewAgent folds into the tool set. A nil or
+// and the load_skill tool, which NewAgentLoop folds into the tool set. A nil or
 // empty set means no skills and changes nothing.
 func WithSkills(skills SkillSet) AgentOption {
-	return func(a *Agent) error {
+	return func(a *AgentLoop) error {
 		if skills == nil || len(skills.All()) == 0 {
 			return nil
 		}
@@ -121,12 +121,12 @@ func WithSkills(skills SkillSet) AgentOption {
 	}
 }
 
-// NewAgent builds an agent from the parts it runs on. A nil config or tool
+// NewAgentLoop builds an agent from the parts it runs on. A nil config or tool
 // provider means no system prompt and an empty registry. The agent holds no
 // model: the worker resolves one per run — the credential for the run's
 // actor, the run's session media store built in — and hands it over as
 // RunOptions.LLM.
-func NewAgent(config *AgentConfig, tools ToolProvider, options ...AgentOption) (*Agent, error) {
+func NewAgentLoop(config *AgentConfig, tools ToolProvider, options ...AgentOption) (*AgentLoop, error) {
 	if config == nil {
 		config = &AgentConfig{}
 	}
@@ -134,7 +134,7 @@ func NewAgent(config *AgentConfig, tools ToolProvider, options ...AgentOption) (
 		tools = NewToolRegistry()
 	}
 
-	agent := &Agent{config: config, tools: tools, systemPrompt: config.SystemPrompt}
+	agent := &AgentLoop{config: config, tools: tools, systemPrompt: config.SystemPrompt}
 	for _, option := range options {
 		if err := option(agent); err != nil {
 			return nil, err

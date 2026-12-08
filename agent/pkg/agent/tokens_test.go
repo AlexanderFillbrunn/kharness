@@ -37,9 +37,9 @@ func TestARunWithNoTokenSinkRecordsTheSameLog(t *testing.T) {
 		t.Helper()
 		store := &fakePersistor{next: 1}
 		llm := &streamingLLM{pieces: []string{"two ", "are ", "pending"}, reply: &LLMResponse{ModelID: "gpt-5", Content: "two are pending"}}
-		agent, err := NewAgent(nil, nil)
+		agent, err := NewAgentLoop(nil, nil)
 		if err != nil {
-			t.Fatalf("NewAgent: %v", err)
+			t.Fatalf("NewAgentLoop: %v", err)
 		}
 		if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(),
 			Persistor: store, History: userArcHistory(t), ArcID: testArcID, Tokens: tokens,
@@ -61,9 +61,9 @@ func TestARunWithNoTokenSinkRecordsTheSameLog(t *testing.T) {
 func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 	store := &fakePersistor{next: 1}
 	llm := &streamingLLM{pieces: []string{"two ", "are ", "pending"}, reply: &LLMResponse{ModelID: "gpt-5", Content: "two are pending"}}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	var streamed []Token
@@ -131,9 +131,9 @@ func (c *collectedTokens) Consume(_ context.Context, toks ...common.StreamToken)
 func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 	store := runningTaskStore(t)
 	llm := &streamingLLM{pieces: []string{"the audit ", "found 3"}, reply: &LLMResponse{ModelID: "gpt-5", Content: "the audit found 3"}}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	// The task's result opens an arc of its own (AsMessage, fresh correlation),

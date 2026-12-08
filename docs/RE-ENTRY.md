@@ -124,7 +124,7 @@ keeps `Claim` out of reach of the interfaces that call `Decide`.
 and that lives on the claim.
 
 `ArcLease` does not merge into the queue. A person's turn enters through
-`Agent.Run` and an in-process task through `Report`, and neither passes the
+`AgentLoop.Run` and an in-process task through `Report`, and neither passes the
 queue. It keys on the same `ArcRef`, and its `Acquire` takes a context and can
 fail: a lock service that cannot be reached is a different answer from an arc
 somebody else holds, and a caller that confused the two would run the arc

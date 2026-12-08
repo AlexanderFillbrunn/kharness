@@ -23,9 +23,9 @@ import (
 // taken or read: there is no default agent to fall back on.
 func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
 	llm := &scriptedLLM{}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	lease := common.NewMemArcLease()
 	worker, err := NewArcWorker(&logStore{}, &logStore{}, NewFixedResolver(agent), lease, common.NewMemMediaStoreProvider(), fixedModels(llm), nil)
@@ -50,9 +50,9 @@ func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
 func TestARunStampsItsEventsWithTheWorkItemsAgent(t *testing.T) {
 	store := runningTaskStore(t)
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
@@ -83,7 +83,7 @@ func (r refusingResolver) ResolveModel(context.Context, string, users.Actor, com
 	return nil, r.err
 }
 
-func (r refusingResolver) ResolveAgent(context.Context, string) (*Agent, error) {
+func (r refusingResolver) ResolveAgent(context.Context, string) (*AgentLoop, error) {
 	return nil, r.err
 }
 
@@ -686,9 +686,9 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 func TestNewArcWorkerRefusesANilLease(t *testing.T) {
 	store := &logStore{}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
-	ag, err := NewAgent(nil, nil)
+	ag, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	if _, err := NewArcWorker(store, store, NewFixedResolver(ag), nil, common.NewMemMediaStoreProvider(), fixedModels(llm), nil); err == nil {
 		t.Fatal("NewArcWorker with a nil lease succeeded, want a refusal")

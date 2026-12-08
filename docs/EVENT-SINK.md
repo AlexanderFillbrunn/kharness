@@ -8,7 +8,7 @@ in `agent/pkg/agent`, and `devchat` is wired through them.
 
 The agent used to notify an interface directly: `AgentConfig.Observer` took
 every event it folded and `AgentConfig.Tokens` took the model's text as it
-streamed. Both were set at `NewAgent` and both ran inside the write path. The
+streamed. Both were set at `NewAgentLoop` and both ran inside the write path. The
 agent is meant to be a worker process with no interface attached, so neither
 belonged there.
 

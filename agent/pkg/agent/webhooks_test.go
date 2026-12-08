@@ -75,7 +75,7 @@ func closeWebhooks(t *testing.T, w *Webhooks) {
 	}
 }
 
-func webhookAgent(t *testing.T, invoked *bool, opts ...AgentOption) (*Agent, LLM) {
+func webhookAgent(t *testing.T, invoked *bool, opts ...AgentOption) (*AgentLoop, LLM) {
 	t.Helper()
 	registry := registryWith(t, "delete_pod", func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		*invoked = true
@@ -85,14 +85,14 @@ func webhookAgent(t *testing.T, invoked *bool, opts ...AgentOption) (*Agent, LLM
 		toolCallReply("call_1", "delete_pod", map[string]any{"name": "web-1"}),
 		finalReply("not deleting anything"),
 	}}
-	agent, err := NewAgent(&AgentConfig{}, registry, opts...)
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, opts...)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	return agent, llm
 }
 
-func runWebhookAgent(t *testing.T, agent *Agent, llm LLM) (*fakePersistor, *history.History) {
+func runWebhookAgent(t *testing.T, agent *AgentLoop, llm LLM) (*fakePersistor, *history.History) {
 	t.Helper()
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)

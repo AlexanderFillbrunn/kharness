@@ -22,7 +22,7 @@ import (
 // ordinary calls run first and their results are in the log already when the
 // arc is held. A call that should wait for the answer belongs in a later
 // message, after the resumed run has seen it.
-func (a Agent) toolStep(ctx context.Context, state *agentState) error {
+func (a AgentLoop) toolStep(ctx context.Context, state *agentState) error {
 	// Collected before any of them runs, because running one writes to the
 	// arc being read.
 	var pending []*history.ToolCall
@@ -101,7 +101,7 @@ func (a Agent) toolStep(ctx context.Context, state *agentState) error {
 // calls that may run in parallel becomes one wave, chunked to at most the
 // configured cap, and every other call is a wave of its own. A call in solo
 // — one a Before* hook marked sequential — never joins a wave.
-func (a Agent) waves(calls []*history.ToolCall, decisions callDecisions) [][]*history.ToolCall {
+func (a AgentLoop) waves(calls []*history.ToolCall, decisions callDecisions) [][]*history.ToolCall {
 	limit := a.config.parallelCap()
 	joinable := func(call *history.ToolCall) bool {
 		return a.parallelizable(call) && !decisions[call].solo
@@ -126,7 +126,7 @@ func (a Agent) waves(calls []*history.ToolCall, decisions callDecisions) [][]*hi
 // parallelizable reports whether a call may join a parallel wave: an ordinary
 // tool declared read-only. Task operations and interrupts never do, whatever
 // the tool the name resolves to says.
-func (a Agent) parallelizable(call *history.ToolCall) bool {
+func (a AgentLoop) parallelizable(call *history.ToolCall) bool {
 	if a.operation(call.ToolName) != opTool {
 		return false
 	}
@@ -140,7 +140,7 @@ func (a Agent) parallelizable(call *history.ToolCall) bool {
 // dispatch recorded. Each call settles itself when its handler returns, and
 // the wave is done when all of them have; one call's failure settles only
 // that call and does not stop its siblings.
-func (a Agent) runWave(ctx context.Context, wave []*history.ToolCall, decisions callDecisions, state *agentState) error {
+func (a AgentLoop) runWave(ctx context.Context, wave []*history.ToolCall, decisions callDecisions, state *agentState) error {
 	dispatches := make([]*events.Event, 0, len(wave))
 	for _, call := range wave {
 		dispatches = append(dispatches, &events.Event{
@@ -170,7 +170,7 @@ func (a Agent) runWave(ctx context.Context, wave []*history.ToolCall, decisions 
 // runCall hands one call to whatever answers calls by that name, running it
 // with the args the decision pass resolved for it. The name decides what the
 // call is before anything runs.
-func (a Agent) runCall(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
+func (a AgentLoop) runCall(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
 	switch a.operation(call.ToolName) {
 	case opCancel:
 		return a.cancelTask(ctx, call, state)
@@ -186,7 +186,7 @@ func (a Agent) runCall(ctx context.Context, call *history.ToolCall, args any, st
 // abandonToolCall settles a call that an earlier run dispatched and never
 // reported on, without running it again. It is recorded as a failure, and the
 // text says that the tool may have done the work anyway.
-func (a Agent) abandonToolCall(ctx context.Context, call *history.ToolCall, state *agentState) error {
+func (a AgentLoop) abandonToolCall(ctx context.Context, call *history.ToolCall, state *agentState) error {
 	state.logger.WarnContext(ctx, "abandoning a dispatched call that was never reported on", "tool", call.ToolName, "call", call.ID)
 	return a.settleCall(ctx, call, ToolOutcome{
 		IsError: true,
@@ -201,7 +201,7 @@ func (a Agent) abandonToolCall(ctx context.Context, call *history.ToolCall, stat
 // runToolCall records that a call was handed to its tool, runs it, and records
 // what came back. The dispatch is written first, so a worker that dies
 // mid-call leaves that record with no result behind it.
-func (a Agent) runToolCall(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
+func (a AgentLoop) runToolCall(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
 	if err := a.recordDispatch(ctx, call, state); err != nil {
 		return err
 	}
@@ -211,7 +211,7 @@ func (a Agent) runToolCall(ctx context.Context, call *history.ToolCall, args any
 // invokeAndSettle runs a call whose dispatch is already recorded and records
 // what came back. A wave calls this directly, after writing its dispatches in
 // one batch.
-func (a Agent) invokeAndSettle(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
+func (a AgentLoop) invokeAndSettle(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
 	// The call runs with the args the decision pass resolved for it — the
 	// ones a Before* hook overrode, where it did; the log keeps the ones the
 	// model asked for.
@@ -252,7 +252,7 @@ func (a Agent) invokeAndSettle(ctx context.Context, call *history.ToolCall, args
 
 // recordDispatch says that a call was handed to whatever answers it, before
 // the work starts.
-func (a Agent) recordDispatch(ctx context.Context, call *history.ToolCall, state *agentState) error {
+func (a AgentLoop) recordDispatch(ctx context.Context, call *history.ToolCall, state *agentState) error {
 	_, err := a.persistAndFold(ctx, state, &events.Event{
 		Typ:           events.ToolDispatchedEventType,
 		CorrelationID: &state.arc.ID,
@@ -262,7 +262,7 @@ func (a Agent) recordDispatch(ctx context.Context, call *history.ToolCall, state
 }
 
 // settleCall answers one call with what came of it.
-func (a Agent) settleCall(ctx context.Context, call *history.ToolCall, outcome ToolOutcome, state *agentState) error {
+func (a AgentLoop) settleCall(ctx context.Context, call *history.ToolCall, outcome ToolOutcome, state *agentState) error {
 	outcome, err := offloadToolMedia(ctx, state.sessionMedia, outcome)
 	if err != nil {
 		return err

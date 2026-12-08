@@ -18,7 +18,7 @@ import (
 // connects to the server, lists its tools once at build — one agent offers
 // one consistent tool list, the way one arc sees one consistent agent — and
 // folds a provider over the session into the agent's tools, so the existing
-// name-collision checks in NewAgent apply to remote names unchanged. The
+// name-collision checks in NewAgentLoop apply to remote names unchanged. The
 // tool list is fixed for the agent's lifetime; a server that changes its
 // list needs a rebuilt agent.
 //
@@ -69,10 +69,10 @@ const DefaultMCPConnectTimeout = 10 * time.Second
 
 // WithMCP gives an agent the tools of one MCP server. The server is contacted
 // while the agent is built, so an unreachable server or a name collision with
-// a local tool fails NewAgent rather than a run. The session lives as long as
+// a local tool fails NewAgentLoop rather than a run. The session lives as long as
 // the agent.
 func WithMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) AgentOption {
-	return func(a *Agent) error {
+	return func(a *AgentLoop) error {
 		provider, err := connectMCP(ctx, secrets, cfg)
 		if err != nil {
 			return err
