@@ -58,6 +58,7 @@ implementations in this repository and free to be replaced with your own:
 | Leases | `ArcLease` | `MemArcLease`, `redisinfra.RedisLease`, `NoopLease` |
 | Cancellation | `CancelSource`, cancel watcher | `LocalCancels`, `redisinfra.RedisCancels` |
 | Tools | `ToolSet`, `ToolRegistry` | local functions, plus `WithMCP` / `WithA2A` to bridge remote servers into the tool surface |
+| Skills | `SkillSet`, `SkillSource` | `SKILL.md` folders under a root (devchat's file source); named in the agent definition, offered to the model as the `load_skill` tool over an `<available_skills>` catalog in the prompt, bodies loaded on demand |
 | Tasks | `TaskController`, `TaskSet` | started per session by the worker; devchat drives them in-process |
 | Models, secrets, media | `ModelResolver`, `SecretStore`, `MediaStore` | per-actor credential resolution; `FileMediaStore` |
 | Observation | `EventSink`, `TokenSink`, `Hooks` | `WithHooks`, `WithWebhooks` (HTTP) |
