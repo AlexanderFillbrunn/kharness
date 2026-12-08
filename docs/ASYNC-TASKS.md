@@ -3,21 +3,27 @@ Async tasks
 
 Status
 --------------------
-A specification for implementation, not only a proposal. Current state
-below is the code as it stands; desired state, requirements, acceptance
-criteria and tasks define the change to make.
+Implemented: the code follows this document. The desired state, requirements
+and acceptance criteria below are the specification the code meets; the
+section after the decision records the baseline they replaced, which no
+longer describes the code.
 [PROJECTION.md](PROJECTION.md) and [ENCODING.md](ENCODING.md) stay binding
-for what the code does today; this document amends them where it says so.
+for what the code does; this document amends them where it says so.
 The interaction with [COMPACTION.md](COMPACTION.md) is noted where it
-matters. No code follows this document yet.
+matters.
 
 Decision
 --------------------
-One decision: an async task belongs to the arc that started it (today) or
-is an object of the session (this spec). This spec chooses the second.
+One decision: an async task belongs to the arc that started it (the old
+baseline) or is an object of the session (this spec). This spec chooses the
+second, and the code implements it: the session-level task table
+(`History.Tasks`, proto/pkg/history/history.go) is the only home for a
+task.
 
-Current state
+State before this spec (superseded)
 --------------------
+The baseline the desired state replaced, kept for reference; none of it is
+the code today.
 - An arc is opened only by `USER_MESSAGE`: `applyUserMessage`
   (agent/pkg/history/history.go). The store's cutoff, `GetEventsForArc`
   (devchat/internal/filestore/store.go), finds an arc by scanning for a
