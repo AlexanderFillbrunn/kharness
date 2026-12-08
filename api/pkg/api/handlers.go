@@ -504,6 +504,7 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 		dto := apiproto.MessageDTO{ID: ev.ID, ArcID: arcID, Seq: ev.Seq, Role: role, Content: content, Actor: ev.Actor, Attachments: attachments}
 		if a := byArc[arcID]; a != nil && a.OpenedByTask != "" {
 			dto.OpenedByTask = a.OpenedByTask
+			dto.TaskArcKind = a.TaskArcKind
 		}
 		out = append(out, dto)
 	}

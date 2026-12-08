@@ -184,6 +184,10 @@ func (a AgentLoop) decideCalls(ctx context.Context, calls []*history.ToolCall, s
 			out[call] = a.decideTaskCancel(ctx, call, state)
 		case opProvideInput:
 			out[call] = a.decideTaskInput(ctx, call, state)
+		case opPoll:
+			// The poll call runs nothing and reaches no task, so no task
+			// policy applies to it; it settles with the fixed no-updates text.
+			out[call] = callDecision{}
 		default:
 			out[call] = a.decideOrdinaryCall(ctx, call, state)
 		}

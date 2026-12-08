@@ -600,11 +600,7 @@ func arcEndSeq(arc *Arc) int {
 // verbatim, the tool calls of the spent prefix above the line without their
 // results, a note standing at the cut, and the live part below the line whole.
 func (p *projector) keepSpanningArc(arc *Arc) {
-	role := ModelRoleUser
-	if arc.OpenedByTask != "" {
-		role = ModelRoleTask
-	}
-	p.emit(arc.Seq, 0, ModelTextMessage{MessageRole: role, Parts: p.history.OpeningParts(arc)})
+	p.emitArcOpening(arc)
 
 	tasks := p.history.TasksOfArc(arc.ID)
 	for _, message := range arc.Responses {
@@ -692,17 +688,10 @@ func planArc(arc *Arc, modes Modes, isTarget bool) arcPlan {
 	return plan
 }
 
-// keepArc emits an arc's own records. An arc a task opened carries the TASK
-// role rather than USER: the task is not the user, and a provider with an
-// operator role can carry the opening as one.
+// keepArc emits an arc's own records. How the opening renders is
+// emitArcOpening's decision.
 func (p *projector) keepArc(arc *Arc) {
-	role := ModelRoleUser
-	if arc.OpenedByTask != "" {
-		role = ModelRoleTask
-	}
-	if !p.aboveCeiling(arc.Seq) {
-		p.emit(arc.Seq, 0, ModelTextMessage{MessageRole: role, Parts: p.history.OpeningParts(arc)})
-	}
+	p.emitArcOpening(arc)
 
 	// An arc that was cancelled or died is not coming back, which changes what
 	// an unanswered call under it means: not "no result yet" but "no result,
@@ -723,6 +712,56 @@ func (p *projector) keepArc(arc *Arc) {
 	}
 	p.projectErrors(arc)
 	p.projectTasks(arc, stoppedSeq, stopped)
+}
+
+// emitArcOpening renders an arc's opening record. A user message is a text
+// message in the user role. An arc an ask opened keeps the TASK role: it is a
+// question the model is to answer, and the header in its text says how. Any
+// other arc a task opened is a pushed report or result — output of work the
+// model started, not anyone speaking — so it renders as the result of a
+// synthetic call to the poll tool, the channel a model reads as untrusted
+// data rather than as instruction.
+func (p *projector) emitArcOpening(arc *Arc) {
+	if p.aboveCeiling(arc.Seq) {
+		return
+	}
+	if arc.OpenedByTask != "" && arc.TaskArcKind != TaskArcKindAsk {
+		p.emitTaskReport(arc)
+		return
+	}
+	role := ModelRoleUser
+	if arc.OpenedByTask != "" {
+		role = ModelRoleTask
+	}
+	p.emit(arc.Seq, 0, ModelTextMessage{MessageRole: role, Parts: p.history.OpeningParts(arc)})
+}
+
+// emitTaskReport renders a task's pushed report or result as a synthetic call
+// to the poll tool followed by its result. The call is synthesized — the task
+// pushed, it did not answer a call — so it carries the arc's ID, which the
+// encoder turns into a deterministic provider ID, and the poll tool's name,
+// the same tool a model may call itself and get "no updates" from. A result
+// arc carries the task's outcome as the call's outcome.
+func (p *projector) emitTaskReport(arc *Arc) {
+	task := p.history.Tasks[arc.OpenedByTask]
+	outcome := ModelToolOutcomeSuccess
+	isError := false
+	if arc.TaskArcKind == TaskArcKindResult && task != nil && task.Status == events.TaskStatusFailed {
+		outcome, isError = ModelToolOutcomeFailed, true
+	}
+	p.emit(arc.Seq, 0,
+		ModelAssistantMessage{ToolCalls: []ModelToolCall{{
+			ID:   arc.ID,
+			Name: events.PollTaskStateToolName,
+			Args: map[string]any{"task_id": arc.OpenedByTask},
+		}}},
+		ModelToolMessage{
+			ToolCallID: arc.ID,
+			Outcome:    outcome,
+			IsError:    isError,
+			Parts:      p.history.OpeningParts(arc),
+		},
+	)
 }
 
 // aboveCeiling reports whether a sequence number is past the projection's cap.

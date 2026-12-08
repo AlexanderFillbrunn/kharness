@@ -290,6 +290,21 @@ const (
 	ArcStatusError ArcStatus = "ERROR"
 )
 
+// TaskArcKind names the kind of task event that opened an arc. It is recorded
+// on the arc so the projection can tell an ask — a question the model is to
+// answer — from a pushed report or result — data the model reads — after the
+// fact, when the task's waiting state no longer says which is which.
+type TaskArcKind string
+
+const (
+	// TaskArcKindAsk is an arc an ASYNC_TASK_INPUT_REQUESTED event opened.
+	TaskArcKindAsk TaskArcKind = "ask"
+	// TaskArcKindEvent is an arc an ASYNC_TASK_EVENT notification opened.
+	TaskArcKindEvent TaskArcKind = "event"
+	// TaskArcKindResult is an arc an ASYNC_TASK_RESULT event opened.
+	TaskArcKindResult TaskArcKind = "result"
+)
+
 // Arc represents one opening record in the conversation — a user message or a
 // task event written AsMessage — including its responses and other events.
 // Every other record carries the arc's ID as its correlation ID, which is what
@@ -314,6 +329,10 @@ type Arc struct {
 	// OpenedByTask names the task whose event opened this arc, and is empty
 	// for an arc a user message opened.
 	OpenedByTask string `json:"opened_by_task,omitempty"`
+
+	// TaskArcKind says which kind of task event opened this arc: an ask, a
+	// notification or a result. Empty for an arc a user message opened.
+	TaskArcKind TaskArcKind `json:"task_arc_kind,omitempty"`
 
 	// Cancel is set once the arc has been cancelled, and is nil otherwise. An
 	// arc can only be cancelled once.
@@ -1139,14 +1158,15 @@ func (h *History) routeTaskEvent(ev *events.Event, state *FoldState, causationID
 
 // mintTaskArc opens the arc an AsMessage task event opens, with ID, seq and
 // actor taken from the event, and content composed from the task and the
-// event's own payload.
-func (h *History) mintTaskArc(ev *events.Event, state *FoldState, task *AsyncTask, content string) *Arc {
+// event's own payload. kind records which kind of task event opened the arc.
+func (h *History) mintTaskArc(ev *events.Event, state *FoldState, task *AsyncTask, content string, kind TaskArcKind) *Arc {
 	arc := &Arc{
 		ID:           *ev.CorrelationID,
 		Seq:          ev.Seq,
 		Timestamp:    ev.Timestamp,
 		Parts:        events.TextContent(content),
 		OpenedByTask: task.ID,
+		TaskArcKind:  kind,
 	}
 	actor := ev.Actor
 	arc.Actor = &actor
@@ -1249,7 +1269,7 @@ func (h *History) applyAsyncTaskResult(ev *events.Event, state *FoldState) error
 
 	visibility := pl.LLMVisibility.Effective()
 	if visibility == events.LLMVisibilityAsMessage && arc == nil {
-		arc = h.mintTaskArc(ev, state, task, taskArcContent(task, "returned results", resultText(pl.Result)))
+		arc = h.mintTaskArc(ev, state, task, taskArcContent(task, "returned results", resultText(pl.Result)), TaskArcKindResult)
 	}
 	if arc != nil {
 		task.ResultArc = arc.ID
@@ -1296,7 +1316,7 @@ func (h *History) applyAsyncTaskEvent(ev *events.Event, state *FoldState) error 
 
 	visibility := pl.LLMVisibility.Effective()
 	if visibility == events.LLMVisibilityAsMessage && arc == nil {
-		h.mintTaskArc(ev, state, task, taskArcContent(task, "emitted an event", resultText(pl.Payload)))
+		h.mintTaskArc(ev, state, task, taskArcContent(task, "emitted an event", resultText(pl.Payload)), TaskArcKindEvent)
 	}
 	appendAsyncTaskEvent(task, ev, AsyncTaskEventNotification, pl.Payload, pl.Class, visibility)
 	return nil
@@ -1322,7 +1342,7 @@ func (h *History) applyAsyncTaskInputRequested(ev *events.Event, state *FoldStat
 	visibility := pl.LLMVisibility.Effective()
 	if visibility == events.LLMVisibilityAsMessage {
 		if arc == nil {
-			arc = h.mintTaskArc(ev, state, task, taskAskContent(task, pl.Message))
+			arc = h.mintTaskArc(ev, state, task, taskAskContent(task, pl.Message), TaskArcKindAsk)
 		}
 		waiting := arc.ID
 		task.WaitingArc = &waiting

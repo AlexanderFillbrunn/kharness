@@ -180,7 +180,7 @@ func NewAgentLoop(config *AgentConfig, tools ToolProvider, options ...AgentOptio
 				return nil, fmt.Errorf("%s is registered as both a tool and a task", meta.Name)
 			}
 		}
-		for _, name := range []string{events.CancelTaskToolName, events.ProvideTaskInputToolName} {
+		for _, name := range []string{events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName} {
 			if _, taken := agent.tools.Get(name); taken {
 				return nil, fmt.Errorf("%s is registered as a tool and is one of the tools tasks are addressed with", name)
 			}

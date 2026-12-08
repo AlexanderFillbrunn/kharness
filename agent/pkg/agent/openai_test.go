@@ -358,6 +358,87 @@ func TestEncodeCarriesATaskArcUnderTheConfiguredRole(t *testing.T) {
 	}
 }
 
+// taskReportHistory returns a history whose last arc was opened by a task's
+// AsMessage result, so a request against it carries the report as a synthetic
+// poll_task_state call and its result.
+func taskReportHistory(t *testing.T) *history.History {
+	t.Helper()
+	arc := testArcID
+	resultArc := "arc-result"
+	actor := users.Actor{UserID: "alice", TenantID: "acme"}
+	at := time.Unix(0, 0)
+	h, err := history.Replay([]*events.Event{
+		{
+			SessionID: testSessionID, ID: arc, Seq: 0, Timestamp: at,
+			Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
+			Payload: events.UserMessagePayload{Content: events.TextContent("audit the cluster"), Actor: actor},
+		},
+		{
+			SessionID: testSessionID, ID: "task-1", Seq: 1, Timestamp: at,
+			Typ: events.AsyncTaskInvokeEventType, CorrelationID: &arc, Actor: actor,
+			Payload: events.AsyncTaskInvokePayload{TaskName: "auditor", Actor: actor},
+		},
+		{
+			SessionID: testSessionID, ID: "result-1", Seq: 2, Timestamp: at,
+			Typ: events.AsyncTaskResultEventType, CorrelationID: &resultArc, Actor: actor,
+			Payload: events.AsyncTaskResultPayload{CausationID: "task-1", Result: "3 findings", Outcome: events.AsyncTaskOutcomeSuccess, LLMVisibility: events.LLMVisibilityAsMessage},
+		},
+	})
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	return h
+}
+
+// A pushed task report is not the user speaking, so it goes out as the result
+// of a synthetic poll_task_state call: an assistant message carrying the call
+// under a derived ID, then a tool message answering that same ID. The report
+// rides as the tool result, the channel a model reads as data rather than
+// instruction.
+func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
+	body := `{"id":"chatcmpl-4","model":"gpt-5","choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`
+	h := taskReportHistory(t)
+
+	var captured openAIRequest
+	captureServer := newTestServer(t, body, &captured)
+	def := NewOpenAI("test-key", "gpt-5", common.NewMemMediaStore(), WithBaseURL(captureServer.URL))
+	if _, err := def.Response(context.Background(), projectLast(t, h), &LLMOptions{}); err != nil {
+		t.Fatalf("Response: %v", err)
+	}
+
+	var call *openAIToolCall
+	for i := range captured.Messages {
+		m := &captured.Messages[i]
+		if m.Role != openAIRoleAssistant {
+			continue
+		}
+		for j := range m.ToolCalls {
+			if m.ToolCalls[j].Function.Name == events.PollTaskStateToolName {
+				call = &m.ToolCalls[j]
+			}
+		}
+	}
+	if call == nil {
+		t.Fatalf("no poll_task_state call in %+v", captured.Messages)
+	}
+	if call.ID == "" {
+		t.Error("the synthetic call carries no ID")
+	}
+	var result *openAIMessage
+	for i := range captured.Messages {
+		m := &captured.Messages[i]
+		if m.Role == openAIRoleTool && m.ToolCallID == call.ID {
+			result = &captured.Messages[i]
+		}
+	}
+	if result == nil {
+		t.Fatalf("no tool message answers the synthetic call %s in %+v", call.ID, captured.Messages)
+	}
+	if !strings.Contains(result.Content.(string), "returned results)\n3 findings") {
+		t.Errorf("tool result content = %q, want the report text", result.Content.(string))
+	}
+}
+
 // A role the API does not define is refused at configuration time, not as a
 // 400 on the first request.
 func TestWithTaskRoleRefusesAnUnknownRole(t *testing.T) {

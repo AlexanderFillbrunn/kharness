@@ -641,13 +641,34 @@ func TestTaskNotificationsAreGovernedByTheirDeclaredClass(t *testing.T) {
 
 	transcript := project(t, log, "u2", DefaultModes())
 	// The invocation note stays in the origin arc; the None notification
-	// appears nowhere; the AsMessage notification is the opening message of
-	// the arc it opened; the result is the opening message of its own arc.
+	// appears nowhere; the AsMessage notification and the result each open
+	// an arc rendered as a synthetic poll_task_state call whose result
+	// carries the report, the channel a model reads as data rather than
+	// instruction.
 	wantShape(t, transcript,
 		"u(audit the cluster)", "a(started the audit)", "n{}",
-		"k(Task auditor with id a1.1 (emitted an event)\nfound 3 busy namespaces)", "n{}",
-		"k(Task auditor with id a1.1 (returned results)\nno findings)", "n{}",
+		"a()[t(arc-ae2)]", "r(arc-ae2:ok)", "n{}",
+		"a()[t(arc-result-a1.1)]", "r(arc-result-a1.1:ok)", "n{}",
 		"a(audit clean)", "u(thanks)")
+	if !containsText(transcript, "Task auditor with id a1.1 (emitted an event)\nfound 3 busy namespaces") {
+		t.Error("the AsMessage notification's content is not in the transcript")
+	}
+	if !containsText(transcript, "Task auditor with id a1.1 (returned results)\nno findings") {
+		t.Error("the result's content is not in the transcript")
+	}
+	for _, message := range transcript.Messages {
+		assistant, ok := message.(ModelAssistantMessage)
+		if !ok {
+			continue
+		}
+		for _, call := range assistant.ToolCalls {
+			if call.ID == "arc-ae2" || call.ID == "arc-result-a1.1" {
+				if call.Name != events.PollTaskStateToolName {
+					t.Errorf("synthetic call %s is named %q, want %s", call.ID, call.Name, events.PollTaskStateToolName)
+				}
+			}
+		}
+	}
 	for _, text := range allTexts(transcript) {
 		if strings.Contains(text, "scanned 40 namespaces") {
 			t.Errorf("a None notification reached the model: %q", text)
@@ -1239,8 +1260,8 @@ func TestFailedTaskIsReportedAsFailed(t *testing.T) {
 }
 
 // A result written AsMessage is an arc of its own: the completion reaches the
-// model as that arc's opening message, carrying the result as returned, not
-// summarized, and not as a note in the origin arc.
+// model as a synthetic poll_task_state call whose result carries the result as
+// returned, not summarized, and not as a note in the origin arc.
 func TestAResultOpensAnArcOfItsOwn(t *testing.T) {
 	log := newLogger()
 	log.user("u1", "audit the cluster")
@@ -1254,8 +1275,11 @@ func TestAResultOpensAnArcOfItsOwn(t *testing.T) {
 		"u(audit the cluster)",
 		"a(started the audit)",
 		"n{}", "n{}",
-		"k(Task auditor with id a1.1 (returned results)\n3 findings: 2 pods without limits, 1 single replica)", "n{}",
+		"a()[t(arc-result-a1.1)]", "r(arc-result-a1.1:ok)", "n{}",
 		"u(thanks)")
+	if !containsText(transcript, "Task auditor with id a1.1 (returned results)\n3 findings: 2 pods without limits, 1 single replica") {
+		t.Error("the result's content is not in the transcript")
+	}
 	for _, text := range noteTexts(transcript) {
 		if strings.Contains(text, "finished") {
 			t.Errorf("the origin arc still carries a completion note: %q", text)
@@ -1871,8 +1895,11 @@ func TestInResultEventsAreFoldedIntoTheResultMessage(t *testing.T) {
 		"u(audit the cluster)",
 		"a(started the audit)",
 		"n{}", "n{}",
-		"k(Task auditor with id a1.1 (returned results)\n3 findings\nchecked kube-system\nchecked ingress\nchecked data)", "n{}",
+		"a()[t(arc-result-a1.1)]", "r(arc-result-a1.1:ok)", "n{}",
 		"u(thanks)")
+	if !containsText(transcript, "Task auditor with id a1.1 (returned results)\n3 findings\nchecked kube-system\nchecked ingress\nchecked data") {
+		t.Error("the result message with its whole InResult trail is not in the transcript")
+	}
 
 	// The last N, carried on the task record at N=2.
 	h := foldEvents(t, log.eventsFor("u2"))

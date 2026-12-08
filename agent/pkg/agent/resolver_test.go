@@ -668,10 +668,10 @@ func TestSelectedTasksRouteCancelToTheStartingSource(t *testing.T) {
 	}
 }
 
-// The tasks block resolves into the agent: one tool per kind plus the two that
-// address a running task, and the resolver hands the same set back for the
-// ingress's metadata. A task the process does not hold is a settings error,
-// like a tool it does not hold.
+// The tasks block resolves into the agent: one tool per kind plus the three
+// that address a running task, and the resolver hands the same set back for
+// the ingress's metadata. A task the process does not hold is a settings
+// error, like a tool it does not hold.
 func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 	write := func(t *testing.T, body string) string {
 		t.Helper()
@@ -696,7 +696,7 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 	if agent.tasks == nil {
 		t.Fatal("the agent holds no tasks")
 	}
-	want := []string{"auditor", events.CancelTaskToolName, events.ProvideTaskInputToolName}
+	want := []string{"auditor", events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName}
 	if got := toolNames(taskToolSet{agent.tasks}.All()); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}

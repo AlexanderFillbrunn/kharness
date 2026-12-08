@@ -56,9 +56,10 @@ different question: whether a call a dead worker already dispatched may be
 run again on re-entry. Parallel eligibility and repeat safety are independent
 properties of the same annotation fields.
 
-*REQ-4* Task operations are never parallel. `start_task`, `cancel_task` and
-`provide_task_input` are waves of one regardless of annotations, positioned
-in the stream by emission order like any other non-read call.
+*REQ-4* Task operations are never parallel. `start_task`, `cancel_task`,
+`provide_task_input` and `poll_task_state` are waves of one regardless of
+annotations, positioned in the stream by emission order like any other
+non-read call.
 
 Emission order
 --------------------

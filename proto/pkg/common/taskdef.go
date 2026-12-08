@@ -288,7 +288,8 @@ func (r *TaskRegistry) RegisterTask(meta TaskMetadata, options ...TaskOption) er
 	if _, exists := r.tasks[meta.Name]; exists {
 		return fmt.Errorf("a task with name %s has already been registered", meta.Name)
 	}
-	if meta.Name == events.CancelTaskToolName || meta.Name == events.ProvideTaskInputToolName {
+	if meta.Name == events.CancelTaskToolName || meta.Name == events.ProvideTaskInputToolName ||
+		meta.Name == events.PollTaskStateToolName {
 		return fmt.Errorf("task name %s is one of the tools every task registry offers", meta.Name)
 	}
 

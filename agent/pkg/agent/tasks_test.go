@@ -102,13 +102,13 @@ func toolNames(tools []*mcp.Tool) []string {
 	return names
 }
 
-// N kinds of task are N+2 tools: one to start each, and one each to stop and to
-// answer whichever is running. The two are addressed by ID, so there is no
-// reason to have one per kind.
-func TestASourceOffersOneToolPerTaskPlusTwo(t *testing.T) {
+// N kinds of task are N+3 tools: one to start each, and one each to stop,
+// answer and poll whichever is running. The three are addressed by ID, so
+// there is no reason to have one per kind.
+func TestASourceOffersOneToolPerTaskPlusThree(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor", "migrator")
 
-	want := []string{"auditor", "migrator", events.CancelTaskToolName, events.ProvideTaskInputToolName}
+	want := []string{"auditor", "migrator", events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName}
 	if got := toolNames(taskToolSet{tasks}.All()); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}
@@ -127,9 +127,10 @@ func TestAnEmptySourceOffersNothing(t *testing.T) {
 
 func TestATaskCannotTakeTheNameOfTheToolsThatAddressTasks(t *testing.T) {
 	registry := common.NewTaskRegistry()
-	err := registry.RegisterTask(common.TaskMetadata{Name: events.CancelTaskToolName})
-	if err == nil {
-		t.Fatal("a task was registered under the name of the tool that cancels tasks")
+	for _, name := range []string{events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName} {
+		if err := registry.RegisterTask(common.TaskMetadata{Name: name}); err == nil {
+			t.Fatalf("a task was registered under the reserved name %s", name)
+		}
 	}
 }
 
@@ -167,7 +168,7 @@ func TestTheModelIsOfferedToolsAndTasksTogether(t *testing.T) {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
-	want := []string{"list_pods", "auditor", events.CancelTaskToolName, events.ProvideTaskInputToolName}
+	want := []string{"list_pods", "auditor", events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName}
 	if got := toolNames(CombineTools(agent.tools, taskToolSet{agent.tasks}).All()); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}
@@ -240,6 +241,7 @@ func TestClassifyNamesTheOperation(t *testing.T) {
 		"auditor":                       opStart,
 		events.CancelTaskToolName:       opCancel,
 		events.ProvideTaskInputToolName: opProvideInput,
+		events.PollTaskStateToolName:    opPoll,
 		"list_pods":                     opTool,
 	} {
 		if got := classify(tasks, name); got != want {
@@ -556,6 +558,38 @@ func TestATaskThatCouldNotBeStartedIsSettledAsUnknown(t *testing.T) {
 	}
 	if text := events.PartsText(projectedTaskResult(t, h, testArcID, task.ID).Parts); !strings.Contains(text, "not known") {
 		t.Errorf("projected start result = %q, want it to say the effect is unknown", text)
+	}
+}
+
+// The poll tool exists so pushed task reports can render as its results; a
+// model that calls it itself gets the fixed no-updates text and nothing runs.
+// No controller is needed, since no task is reached.
+func TestPollingTaskStateSettlesWithNoUpdates(t *testing.T) {
+	controller := &fakeController{}
+	tasks := taskSourceWith(t, controller, "auditor")
+	h := taskConversation(t, false)
+
+	persistor := runCallInArc(t, h, "arc-2", tasks, LLMToolCall{
+		VendorID: "call_2", ToolName: events.PollTaskStateToolName,
+		Args: map[string]any{"task_id": "task-1"}})
+
+	want := "ASSISTANT_MESSAGE, TOOL_CALL, TOOL_DISPATCHED, TOOL_RESULT, ASSISTANT_MESSAGE, ARC_CLOSED"
+	if got := typesOf(persistor.persisted); got != want {
+		t.Fatalf("wrote %s, want %s", got, want)
+	}
+	results := persistedOfType(persistor, events.ToolResultEventType)
+	if len(results) != 1 {
+		t.Fatalf("persisted %d TOOL_RESULT events, want 1", len(results))
+	}
+	payload, ok := results[0].Payload.(events.ToolResultPayload)
+	if !ok {
+		t.Fatalf("tool result payload = %#v", results[0].Payload)
+	}
+	if payload.IsError {
+		t.Error("the poll settled as an error, want a plain result")
+	}
+	if payload.Result != pollTaskStateNoUpdates {
+		t.Errorf("poll result = %q, want %q", payload.Result, pollTaskStateNoUpdates)
 	}
 }
 
