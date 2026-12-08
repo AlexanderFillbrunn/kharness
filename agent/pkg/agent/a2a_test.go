@@ -11,6 +11,7 @@ import (
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
 // a2aFixture is a fake A2A agent: an agent card with one skill and a JSON-RPC
@@ -23,6 +24,7 @@ type a2aFixture struct {
 	lastSend map[string]any
 	cancelID string
 	auth     string
+	auths    []string
 	tenant   string
 }
 
@@ -33,6 +35,7 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.auth = r.Header.Get("Authorization")
+		f.auths = append(f.auths, f.auth)
 		f.tenant = r.Header.Get("X-Tenant")
 		f.mu.Unlock()
 		if r.Method == http.MethodGet && r.URL.Path == "/.well-known/agent-card.json" {
@@ -188,6 +191,44 @@ func TestWithA2AStartsRemoteTasks(t *testing.T) {
 	// server-generated context id reaches the model to reuse for follow-ups.
 	if text := events.PartsText(projectedTaskResult(t, h, testArcID, invokes[0].ID).Parts); !strings.Contains(text, "ctx-1") {
 		t.Errorf("projected start result = %q, want it to carry the launch response's context id ctx-1", text)
+	}
+}
+
+// The card fetch resolves the building actor's token once, and the launch RPC
+// resolves the calling run's actor's: an agent cached across runs still calls
+// as whoever is calling.
+func TestWithA2AResolvesAuthPerCallActor(t *testing.T) {
+	fx := newA2AFixture(t)
+	secrets := testSecrets{
+		"a2a_token":       "shared-token",
+		"alice/a2a_token": "alice-token",
+		"bob/a2a_token":   "bob-token",
+	}
+	alice := users.Actor{UserID: "alice", TenantID: "acme"}
+	bob := users.Actor{UserID: "bob", TenantID: "acme"}
+	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
+	agent, err := NewAgentLoop(nil, NewToolRegistry(), WithA2A(users.ContextWithActor(context.Background(), alice), secrets, A2AConfig{
+		Name: "remote", BaseURL: fx.server.URL, AuthKey: "a2a_token",
+	}))
+	if err != nil {
+		t.Fatalf("NewAgentLoop: %v", err)
+	}
+	fx.mu.Lock()
+	handshake := append([]string(nil), fx.auths...)
+	fx.mu.Unlock()
+	if len(handshake) == 0 || handshake[0] != "Bearer alice-token" {
+		t.Errorf("card fetch auth = %v, want the building actor's alice-token first", handshake)
+	}
+
+	persistor := &fakePersistor{next: 1}
+	h := userArcHistory(t)
+	if err := agent.Run(users.ContextWithActor(context.Background(), bob), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	fx.mu.Lock()
+	defer fx.mu.Unlock()
+	if n := len(fx.auths); n == 0 || fx.auths[n-1] != "Bearer bob-token" {
+		t.Errorf("launch auth = %v, want the calling actor's bob-token last", fx.auths)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,10 +17,17 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
-// testSecrets is a SecretStore over a fixed map, for tests.
+// testSecrets is a SecretStore over a fixed map, for tests. A key of the
+// form "<user>/<key>" answers only that user's actor; a bare key is the
+// fallback for every actor, the empty one included.
 type testSecrets map[string]string
 
-func (s testSecrets) Get(_ context.Context, _ users.Actor, key string) (string, error) {
+func (s testSecrets) Get(ctx context.Context, key string) (string, error) {
+	if a := users.ActorFrom(ctx); a.UserID != "" {
+		if v, ok := s[a.UserID+"/"+key]; ok {
+			return v, nil
+		}
+	}
 	if v, ok := s[key]; ok {
 		return v, nil
 	}
@@ -155,6 +163,57 @@ func TestWithMCPAuthHeaders(t *testing.T) {
 	}
 	if _, ok := agent.tools.Get("echo"); !ok {
 		t.Error("the tool list did not arrive over the authenticated endpoint")
+	}
+}
+
+// The handshake resolves the building actor's token once, and every tool call
+// resolves the calling actor's: an agent cached across runs still calls as
+// whoever is calling.
+func TestWithMCPResolvesAuthPerCallActor(t *testing.T) {
+	server := echoMCPServer(t)
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
+
+	var mu sync.Mutex
+	var auths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auths = append(auths, r.Header.Get("Authorization"))
+		mu.Unlock()
+		handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+
+	secrets := testSecrets{
+		"fs_mcp_token":       "shared-token",
+		"alice/fs_mcp_token": "alice-token",
+		"bob/fs_mcp_token":   "bob-token",
+	}
+	alice := users.Actor{UserID: "alice", TenantID: "acme"}
+	bob := users.Actor{UserID: "bob", TenantID: "acme"}
+	agent, err := NewAgentLoop(nil, NewToolRegistry(), WithMCP(users.ContextWithActor(context.Background(), alice), secrets, MCPServerConfig{
+		Name: "auth", Endpoint: srv.URL, AuthKey: "fs_mcp_token",
+	}))
+	if err != nil {
+		t.Fatalf("NewAgentLoop: %v", err)
+	}
+	mu.Lock()
+	handshake := append([]string(nil), auths...)
+	mu.Unlock()
+	if len(handshake) == 0 || handshake[0] != "Bearer alice-token" {
+		t.Errorf("handshake auth = %v, want the building actor's alice-token first", handshake)
+	}
+
+	outcome, err := agent.tools.Invoke(users.ContextWithActor(context.Background(), bob), "echo", map[string]any{"text": "hi"})
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+	if outcome.IsError || outcome.Result != "hi" {
+		t.Errorf("outcome = %+v, want the echoed text", outcome)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n := len(auths); n == 0 || auths[n-1] != "Bearer bob-token" {
+		t.Errorf("call auth = %v, want the calling actor's bob-token last", auths)
 	}
 }
 

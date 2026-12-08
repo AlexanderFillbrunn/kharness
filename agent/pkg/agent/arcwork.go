@@ -52,9 +52,9 @@ type ArcWorker struct {
 	// Required, same rule as the media provider.
 	models ModelResolver
 
-	// secrets resolves the model credential for the arc's actor, under the
-	// model ref as the opaque key. Nil resolves an empty credential, for
-	// processes whose models need none.
+	// secrets resolves the model credential for the arc's actor — carried on
+	// the work item's context — under the model ref as the opaque key. Nil
+	// resolves an empty credential, for processes whose models need none.
 	secrets common.SecretStore
 
 	// modes is how much of the log the worker's runs disclose in their
@@ -190,15 +190,21 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 	ctx, stop := w.watchForCancel(ctx, ref)
 	defer stop()
 
-	agent, err := w.resolver.ResolveAgent(ctx, agentID)
-	if err != nil {
-		log.ErrorContext(ctx, "could not resolve the agent", "error", err)
-		return false, fmt.Errorf("resolve agent %s for arc %s: %w", agentID, ref, err)
-	}
 	h, snapInfo, folded, err := w.arcHistory(ctx, ref)
 	if err != nil {
 		log.ErrorContext(ctx, "could not read the arc's history", "error", err)
 		return false, err
+	}
+	// The arc's actor enters the context here, before the agent is resolved:
+	// the agent's build (MCP/A2A auth) and the run's tools and hooks reach it
+	// with users.ActorFrom, and the credential below resolves for it. The
+	// worker derives it from the arc in the log, because a queued item's
+	// context carries no actor of its own.
+	ctx = users.ContextWithActor(ctx, arcActor(h, ref.ArcID))
+	agent, err := w.resolver.ResolveAgent(ctx, agentID)
+	if err != nil {
+		log.ErrorContext(ctx, "could not resolve the agent", "error", err)
+		return false, fmt.Errorf("resolve agent %s for arc %s: %w", agentID, ref, err)
 	}
 	// The event that caused this item fires its continuation hook — from
 	// the batch when this read carried it, from the fold when a snapshot
@@ -221,17 +227,14 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 		return false, fmt.Errorf("mint the session media store for %s: %w", ref.SessionID, err)
 	}
 	// The model is resolved for this run, through the worker's model
-	// resolver: the credential for the arc's actor under the model ref as the
-	// opaque key, the session media store built in. The actor is passed
-	// explicitly — the worker knows whose arc this is; nothing reads it from
-	// the context.
-	actor := arcActor(h, ref.ArcID)
+	// resolver: the credential for the arc's actor — on the context — under
+	// the model ref as the opaque key, the session media store built in.
 	modelRef := agent.config.Model.Ref
 	var credential string
 	if w.secrets != nil {
-		credential, err = w.secrets.Get(ctx, actor, modelRef)
+		credential, err = w.secrets.Get(ctx, modelRef)
 		if err != nil {
-			return false, fmt.Errorf("resolve the credential for %s as %s: %w", modelRef, actor.String(), err)
+			return false, fmt.Errorf("resolve the credential for %s as %s: %w", modelRef, users.ActorFrom(ctx).String(), err)
 		}
 	}
 	runLLM, err := w.models.ResolveModel(ctx, modelRef, credential, sessionMedia, agent.config.Model.DefaultTaskRole)

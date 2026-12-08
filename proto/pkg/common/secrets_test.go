@@ -18,16 +18,16 @@ func TestEnvSecretStoreResolvesByTenantThenUserThenShared(t *testing.T) {
 	aliceGlobex := users.Actor{UserID: "alice", TenantID: "globex"}
 	bob := users.Actor{UserID: "bob"}
 
-	if v, err := store.Get(ctx, aliceAcme, "openai/gpt-5"); err != nil || v != "tenant-cred" {
+	if v, err := store.Get(users.ContextWithActor(ctx, aliceAcme), "openai/gpt-5"); err != nil || v != "tenant-cred" {
 		t.Errorf("alice/acme = %q %v, want tenant-cred", v, err)
 	}
-	if v, err := store.Get(ctx, aliceGlobex, "openai/gpt-5"); err != nil || v != "user-cred" {
+	if v, err := store.Get(users.ContextWithActor(ctx, aliceGlobex), "openai/gpt-5"); err != nil || v != "user-cred" {
 		t.Errorf("alice/globex = %q %v, want the user-level fallback user-cred", v, err)
 	}
-	if v, err := store.Get(ctx, bob, "openai/gpt-5"); err != nil || v != "shared-cred" {
+	if v, err := store.Get(users.ContextWithActor(ctx, bob), "openai/gpt-5"); err != nil || v != "shared-cred" {
 		t.Errorf("bob = %q %v, want the shared shared-cred", v, err)
 	}
-	if _, err := store.Get(ctx, users.Actor{}, "missing/key"); err == nil {
+	if _, err := store.Get(ctx, "missing/key"); err == nil {
 		t.Error("a missing secret resolved without error")
 	}
 }

@@ -97,6 +97,50 @@ func TestAnUnresolvableAgentFailsTheWork(t *testing.T) {
 	}
 }
 
+// actorRecordingResolver answers with a fixed agent and records the actor it
+// was resolved under, so a test can see whose arc the worker put on the
+// context.
+type actorRecordingResolver struct {
+	agent *AgentLoop
+	got   users.Actor
+}
+
+func (r *actorRecordingResolver) ResolveAgent(ctx context.Context, _ string) (*AgentLoop, error) {
+	r.got = users.ActorFrom(ctx)
+	return r.agent, nil
+}
+
+// The worker derives the arc's actor from the log — a queued item's context
+// carries none — and puts it on the context before resolving the agent, so
+// the agent's build (MCP/A2A auth) and the run resolve per-actor credentials.
+func TestWorkPutsTheArcsActorOnTheContextForTheResolver(t *testing.T) {
+	store := &logStore{}
+	actor := users.Actor{UserID: "alice", TenantID: "acme"}
+	arc := testArcID
+	if _, err := store.Persist(context.Background(), &events.Event{
+		SessionID: testSessionID, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: actor,
+		Payload: events.UserMessagePayload{Content: events.TextContent("hi"), Actor: actor},
+	}); err != nil {
+		t.Fatalf("persist: %v", err)
+	}
+	agent, err := NewAgentLoop(nil, nil)
+	if err != nil {
+		t.Fatalf("NewAgentLoop: %v", err)
+	}
+	resolver := &actorRecordingResolver{agent: agent}
+	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
+	worker, err := NewArcWorker(store, store, resolver, common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil)
+	if err != nil {
+		t.Fatalf("NewArcWorker: %v", err)
+	}
+	if _, err := worker.Work(context.Background(), testRef(), testAgentID, 0); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if resolver.got != actor {
+		t.Errorf("resolver saw actor %+v on the context, want the arc's %+v", resolver.got, actor)
+	}
+}
+
 // The file resolver answers every id with the same agent, and reads the file
 // again only once it changed.
 func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
@@ -139,7 +183,7 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 	if fresh == first || fresh.config.SystemPrompt != "second" {
 		t.Errorf("a changed file resolved to %+v, want a fresh agent on the new prompt", fresh.config)
 	}
-	freshLLM, err := resolveModelRef(context.Background(), fresh.config.Model.Ref, scriptedModels, nil, nil, users.Actor{}, common.NewMemMediaStore())
+	freshLLM, err := resolveModelRef(context.Background(), fresh.config.Model.Ref, scriptedModels, nil, nil, common.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}
@@ -254,7 +298,7 @@ func TestFileResolverRefusesAnUnknownModelSource(t *testing.T) {
 	if err := os.WriteFile(path, []byte(settings), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	if _, err := resolveModelRef(context.Background(), "nowhere/gpt-5", scriptedModels, nil, nil, users.Actor{}, common.NewMemMediaStore()); err == nil {
+	if _, err := resolveModelRef(context.Background(), "nowhere/gpt-5", scriptedModels, nil, nil, common.NewMemMediaStore()); err == nil {
 		t.Error("settings naming a model source nothing holds resolved")
 	}
 }
@@ -300,7 +344,7 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	llm, err := resolveModelRef(context.Background(), "test/gpt-5", roleModels, roleCatalog, nil, users.Actor{}, common.NewMemMediaStore())
+	llm, err := resolveModelRef(context.Background(), "test/gpt-5", roleModels, roleCatalog, nil, common.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}
@@ -314,7 +358,7 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	if _, err = resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	llm, err = resolveModelRef(context.Background(), "test/gpt-5", roleModels, nil, nil, users.Actor{}, common.NewMemMediaStore())
+	llm, err = resolveModelRef(context.Background(), "test/gpt-5", roleModels, nil, nil, common.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}
@@ -326,7 +370,7 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	path = write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
 	bogusCatalog := MapModelCatalog{"test/gpt-5": {Ref: "test/gpt-5", ContextWindow: 90000, DefaultTaskRole: "bogus"}}
 	resolver = NewFileResolver(path, nil, nil, nil, roleModels, bogusCatalog, nil)
-	if _, err = resolveModelRef(context.Background(), "test/gpt-5", roleModels, bogusCatalog, nil, users.Actor{}, common.NewMemMediaStore()); err == nil {
+	if _, err = resolveModelRef(context.Background(), "test/gpt-5", roleModels, bogusCatalog, nil, common.NewMemMediaStore()); err == nil {
 		t.Error("an unknown default task role resolved")
 	}
 
@@ -336,7 +380,7 @@ func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
 	if _, err = resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	llm, err = resolveModelRef(context.Background(), "test/gpt-5", scriptedModels, roleCatalog, nil, users.Actor{}, common.NewMemMediaStore())
+	llm, err = resolveModelRef(context.Background(), "test/gpt-5", scriptedModels, roleCatalog, nil, common.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}
@@ -387,7 +431,7 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 	}
 	// The compactor is not on the agent anymore; the resolver equips a
 	// compaction worker with a plan instead.
-	plan, err := resolver.ResolveCompaction(context.Background(), testAgentID, users.Actor{}, common.NewMemMediaStore())
+	plan, err := resolver.ResolveCompaction(context.Background(), testAgentID, common.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveCompaction: %v", err)
 	}
@@ -411,7 +455,7 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 	if agent.config.Compaction.Enabled || agent.config.compactionEnabled() {
 		t.Errorf("compaction is on without a block: %+v", agent.config)
 	}
-	if _, err := resolver.ResolveCompaction(context.Background(), testAgentID, users.Actor{}, common.NewMemMediaStore()); err == nil {
+	if _, err := resolver.ResolveCompaction(context.Background(), testAgentID, common.NewMemMediaStore()); err == nil {
 		t.Error("ResolveCompaction succeeded without a compaction block")
 	}
 	if agent.config.Model.ContextWindow != DefaultContextWindow {
@@ -702,9 +746,9 @@ type recordingSecrets struct {
 	gotKey   string
 }
 
-func (r *recordingSecrets) Get(_ context.Context, actor users.Actor, key string) (string, error) {
-	r.gotActor, r.gotKey = actor, key
-	return "cred-for-" + actor.UserID, nil
+func (r *recordingSecrets) Get(ctx context.Context, key string) (string, error) {
+	r.gotActor, r.gotKey = users.ActorFrom(ctx), key
+	return "cred-for-" + r.gotActor.UserID, nil
 }
 
 func TestResolveModelResolvesCredentialPerActorUnderTheRef(t *testing.T) {
@@ -722,7 +766,7 @@ func TestResolveModelResolvesCredentialPerActorUnderTheRef(t *testing.T) {
 	secrets := &recordingSecrets{}
 
 	alice := users.Actor{UserID: "alice", TenantID: "acme"}
-	llm, err := resolveModelRef(context.Background(), "test/gpt-5", models, nil, secrets, alice, common.NewMemMediaStore())
+	llm, err := resolveModelRef(users.ContextWithActor(context.Background(), alice), "test/gpt-5", models, nil, secrets, common.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}

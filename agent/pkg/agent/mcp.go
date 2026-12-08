@@ -43,12 +43,15 @@ type MCPServerConfig struct {
 	Prefix string `yaml:"prefix"`
 
 	// HTTPClient is the client for HTTP transports. When nil, one is built
-	// from the resolved AuthKey and Headers; pass one to control TLS, proxies, timeouts.
+	// with a transport that resolves AuthKey per request and adds Headers;
+	// pass one to control TLS, proxies, timeouts — a given client gets no
+	// injected auth.
 	HTTPClient *http.Client `yaml:"-"`
 
 	// AuthKey names the secret the bearer token is resolved from, per actor
-	// in the context, via the SecretStore given to WithMCP. The token itself
-	// never appears in the config.
+	// on the calling request's context, via the SecretStore given to WithMCP:
+	// the handshake uses the building actor's token, every tool call the
+	// calling run's. The token itself never appears in the config.
 	AuthKey string `yaml:"auth_key"`
 
 	// Headers are sent on every request, after AuthToken.
@@ -69,8 +72,9 @@ const DefaultMCPConnectTimeout = 10 * time.Second
 
 // WithMCP gives an agent the tools of one MCP server. The server is contacted
 // while the agent is built, so an unreachable server or a name collision with
-// a local tool fails NewAgentLoop rather than a run. The session lives as long as
-// the agent.
+// a local tool fails NewAgentLoop rather than a run. The session lives as long
+// as the agent; the AuthKey token is resolved per request for the calling
+// actor, so a cached agent still calls as whoever is calling.
 func WithMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) AgentOption {
 	return func(a *AgentLoop) error {
 		provider, err := connectMCP(ctx, secrets, cfg)
@@ -82,17 +86,28 @@ func WithMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfi
 	}
 }
 
-// headerTransport adds auth headers to every request.
+// headerTransport resolves the auth key on every request, for the actor on
+// that request's context, and adds the configured headers. The token is never
+// baked in at connect: the handshake resolves the building actor's token
+// once, and each tool call resolves the calling run's actor's, so an agent
+// cached across runs still calls as whoever is calling.
 type headerTransport struct {
 	base    http.RoundTripper
-	token   string
+	secrets common.SecretStore
+	authKey string
 	headers map[string]string
 }
 
 func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r := req.Clone(req.Context())
-	if t.token != "" {
-		r.Header.Set("Authorization", "Bearer "+t.token)
+	if t.authKey != "" {
+		token, err := t.secrets.Get(r.Context(), t.authKey)
+		if err != nil {
+			return nil, fmt.Errorf("resolve %q for actor %s: %w", t.authKey, users.ActorFrom(r.Context()).String(), err)
+		}
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
 	}
 	for k, v := range t.headers {
 		r.Header.Set(k, v)
@@ -102,8 +117,11 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // connectMCP dials the server and lists its tools once.
 func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) (*mcpToolProvider, error) {
-	token, err := resolveAuth(ctx, secrets, cfg.AuthKey)
-	if err != nil {
+	// The build-time gate: the handshake and the initial listing run under
+	// the building actor's token, so a missing credential or an unreachable
+	// server fails the build rather than a run. Calls resolve their own token
+	// per request — see headerTransport.
+	if _, err := resolveAuth(ctx, secrets, cfg.AuthKey); err != nil {
 		return nil, err
 	}
 	if cfg.Name == "" {
@@ -112,9 +130,9 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	logger := resolveLogger(cfg.Logger).With("component", "mcp", "server", cfg.Name)
 
 	httpClient := cfg.HTTPClient
-	if httpClient == nil && (token != "" || len(cfg.Headers) > 0) {
+	if httpClient == nil && (cfg.AuthKey != "" || len(cfg.Headers) > 0) {
 		httpClient = &http.Client{Transport: &headerTransport{
-			base: http.DefaultTransport, token: token, headers: cfg.Headers,
+			base: http.DefaultTransport, secrets: secrets, authKey: cfg.AuthKey, headers: cfg.Headers,
 		}}
 	}
 	transport := cfg.Transport
@@ -224,8 +242,10 @@ func (p *mcpToolProvider) Invoke(ctx context.Context, name string, args any) (To
 }
 
 // resolveAuth resolves the bearer token from the auth key for the actor in
-// ctx. An empty key means no auth. The token never leaves this function's
-// caller's transport.
+// ctx. It is the build-time gate only: the handshake and the initial listing
+// run under it, while calls resolve their own token per request (see
+// headerTransport). An empty key means no auth. The token never leaves this
+// function's caller's transport.
 func resolveAuth(ctx context.Context, secrets common.SecretStore, key string) (string, error) {
 	if key == "" {
 		return "", nil
@@ -233,5 +253,5 @@ func resolveAuth(ctx context.Context, secrets common.SecretStore, key string) (s
 	if secrets == nil {
 		return "", fmt.Errorf("auth key %q named but no secret store given", key)
 	}
-	return secrets.Get(ctx, users.ActorFrom(ctx), key)
+	return secrets.Get(ctx, key)
 }

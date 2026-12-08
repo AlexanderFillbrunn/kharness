@@ -13,13 +13,19 @@ import (
 // configs. Secrets are referenced by key and resolved per actor at resolve
 // time; they never appear in definitions, configs, the database, or the log.
 //
-// The actor arrives as the struct, not a flattened string: how tenant, user
-// and impersonation map to a credential is the store's policy, not the
-// caller's. The env implementation reads <TENANT>_<USER>_<KEY> first, then
-// <USER>_<KEY>, then the shared <KEY>; a vault implementation looks up by
-// actor and key.
+// The actor is read from the context (users.ActorFrom), so the caller that
+// establishes the actor on the context — a worker deriving it from the arc in
+// the log — is the one whose credential resolves. A context without an actor
+// resolves as the empty actor, which a store reads as the shared credential.
+// How tenant, user and impersonation map to a credential is the store's
+// policy, not the caller's. The env implementation reads <TENANT>_<USER>_<KEY>
+// first, then <USER>_<KEY>, then the shared <KEY>; a vault implementation
+// looks up by actor and key.
+//
+// Implementations must be safe for concurrent use: parallel tool calls
+// resolve their credentials at once.
 type SecretStore interface {
-	Get(ctx context.Context, actor users.Actor, key string) (string, error)
+	Get(ctx context.Context, key string) (string, error)
 }
 
 // EnvSecretStore resolves secrets from environment variables.
@@ -27,7 +33,9 @@ type EnvSecretStore struct{}
 
 // Get returns the most specific per-actor variable where set, else the
 // shared one: <TENANT>_<USER>_<KEY> wins over <USER>_<KEY> wins over <KEY>.
-func (EnvSecretStore) Get(_ context.Context, actor users.Actor, key string) (string, error) {
+// The actor is the one on the context.
+func (EnvSecretStore) Get(ctx context.Context, key string) (string, error) {
+	actor := users.ActorFrom(ctx)
 	if actor.TenantID != "" {
 		if v := os.Getenv(envName(actor.TenantID, actor.UserID, key)); v != "" {
 			return v, nil

@@ -50,13 +50,15 @@ type A2AConfig struct {
 	BaseURL string `yaml:"base_url"`
 
 	// HTTPClient is the client for the card fetch and every RPC. When nil,
-	// one is built from the resolved AuthKey and Headers; pass one to control TLS,
-	// proxies, timeouts.
+	// one is built with a transport that resolves AuthKey per request and
+	// adds Headers; pass one to control TLS, proxies, timeouts — a given
+	// client gets no injected auth.
 	HTTPClient *http.Client `yaml:"-"`
 
 	// AuthKey names the secret the bearer token is resolved from, per actor
-	// in the context, via the SecretStore given to WithA2A. The token itself
-	// never appears in the config.
+	// on the calling request's context, via the SecretStore given to WithA2A:
+	// the card fetch uses the building actor's token, every RPC the calling
+	// run's. The token itself never appears in the config.
 	AuthKey string `yaml:"auth_key"`
 
 	// Headers are sent on every request, after AuthToken.
@@ -94,8 +96,9 @@ func WithA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) Age
 // connectA2A resolves the card and builds the task source over an a2a-go
 // client speaking JSON-RPC.
 func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) (TaskSource, error) {
-	token, err := resolveAuth(ctx, secrets, cfg.AuthKey)
-	if err != nil {
+	// The build-time gate as in connectMCP: the card fetch runs under the
+	// building actor's token; each RPC resolves the calling actor's.
+	if _, err := resolveAuth(ctx, secrets, cfg.AuthKey); err != nil {
 		return nil, err
 	}
 	if cfg.Name == "" {
@@ -107,9 +110,9 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 	logger := resolveLogger(cfg.Logger).With("component", "a2a", "agent", cfg.Name)
 
 	httpClient := cfg.HTTPClient
-	if httpClient == nil && (token != "" || len(cfg.Headers) > 0) {
+	if httpClient == nil && (cfg.AuthKey != "" || len(cfg.Headers) > 0) {
 		httpClient = &http.Client{Transport: &headerTransport{
-			base: http.DefaultTransport, token: token, headers: cfg.Headers,
+			base: http.DefaultTransport, secrets: secrets, authKey: cfg.AuthKey, headers: cfg.Headers,
 		}}
 	}
 	if httpClient == nil {

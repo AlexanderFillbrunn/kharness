@@ -944,7 +944,7 @@ func (f failingCompactor) Compact(context.Context, history.ModelTranscript, int)
 
 type failingCompactionResolver struct{ err error }
 
-func (f failingCompactionResolver) ResolveCompaction(context.Context, string, users.Actor, common.MediaStore) (*CompactionPlan, error) {
+func (f failingCompactionResolver) ResolveCompaction(context.Context, string, common.MediaStore) (*CompactionPlan, error) {
 	return nil, f.err
 }
 

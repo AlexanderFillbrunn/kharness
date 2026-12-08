@@ -8,7 +8,6 @@ import (
 
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
-	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
 // CatalogResolver builds agents from the catalog's agent definitions. A
@@ -94,10 +93,10 @@ func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*Ag
 // the same enriched CompactionConfig the agent runs on. It never builds the
 // agent, so a process that only compacts pays for neither its tools nor its
 // prompt.
-func (c *CatalogResolver) ResolveCompaction(ctx context.Context, agentID string, actor users.Actor, sessionMedia common.MediaStore) (*CompactionPlan, error) {
+func (c *CatalogResolver) ResolveCompaction(ctx context.Context, agentID string, sessionMedia common.MediaStore) (*CompactionPlan, error) {
 	def, err := c.agents.GetAgent(ctx, agentID)
 	if err != nil {
 		return nil, err
 	}
-	return compactionPlan(ctx, *def, c.models, c.modelCatalog, c.secrets, actor, sessionMedia)
+	return compactionPlan(ctx, *def, c.models, c.modelCatalog, c.secrets, sessionMedia)
 }

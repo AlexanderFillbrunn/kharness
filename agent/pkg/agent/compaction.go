@@ -296,9 +296,9 @@ type CompactionPlan struct {
 // only ever compacts never builds the former.
 type CompactionResolver interface {
 	// ResolveCompaction answers what a compaction of one agent needs, for the
-	// session being compacted: the model is resolved with the actor given
-	// and the session's media store, the way a run's is.
-	ResolveCompaction(ctx context.Context, agentID string, actor users.Actor, sessionMedia common.MediaStore) (*CompactionPlan, error)
+	// session being compacted: the model is resolved with the actor on the
+	// context and the session's media store, the way a run's is.
+	ResolveCompaction(ctx context.Context, agentID string, sessionMedia common.MediaStore) (*CompactionPlan, error)
 }
 
 // TranscriptLLM is an LLM that can be called over an already-projected
@@ -514,7 +514,10 @@ func (w *CompactionWorker) Work(ctx context.Context, sessionID, requestID, agent
 	if err != nil {
 		return false, fmt.Errorf("mint the session media store for %s: %w", sessionID, err)
 	}
-	plan, err := w.resolver.ResolveCompaction(ctx, agentID, sessionActor(h), sessionMedia)
+	// The session's actor enters the context, so the plan's model resolves
+	// with the credential of whoever the session belongs to.
+	ctx = users.ContextWithActor(ctx, sessionActor(h))
+	plan, err := w.resolver.ResolveCompaction(ctx, agentID, sessionMedia)
 	if err != nil {
 		return false, fmt.Errorf("resolve the compaction of %s under agent %s: %w", sessionID, agentID, err)
 	}
