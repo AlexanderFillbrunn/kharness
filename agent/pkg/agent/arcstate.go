@@ -47,7 +47,7 @@ func (s arcState) String() string {
 // does not hold its arc open — its later events open arcs of their own. A task
 // whose invoke is recorded but whose launch is not does hold it open one more
 // round, so the start runs before the arc is answered or closed.
-func (a Agent) deriveArcState(state *agentState) (arcState, error) {
+func (a AgentLoop) deriveArcState(state *agentState) (arcState, error) {
 	arc := state.arc
 	if arc.Status() != history.ArcStatusPending {
 		return ArcStateDone, nil
@@ -98,7 +98,7 @@ func startedTasksIn(tasks []*history.AsyncTask, messageID string) bool {
 // knows reports whether a call by this name has somewhere to go: a registered
 // tool, a kind of task, a configured interrupt, or one of the two tools tasks
 // are addressed with.
-func (a Agent) knows(name string) bool {
+func (a AgentLoop) knows(name string) bool {
 	if a.operation(name) != opTool {
 		return true
 	}

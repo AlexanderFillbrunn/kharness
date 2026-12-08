@@ -10,7 +10,7 @@ import (
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 )
 
-// fileSkillSource holds skills as SKILL.md folders under one root, the Agent
+// fileSkillSource holds skills as SKILL.md folders under one root, the AgentLoop
 // Skills layout: <root>/<name>/SKILL.md with YAML frontmatter naming and
 // describing the skill, plus any reference files the body mentions. The files
 // are read when the model loads them, not when the agent is built, so editing

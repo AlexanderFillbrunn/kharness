@@ -3,12 +3,12 @@ External providers: MCP tools and A2A tasks
 
 Status: implemented. `WithMCP` bridges one MCP server into an agent's tool
 surface; `WithA2A` bridges one remote A2A agent's skills into its task
-surface. Both are `AgentOption`s on `NewAgent`, both connect at build so an
+surface. Both are `AgentOption`s on `NewAgentLoop`, both connect at build so an
 unreachable server or a name collision fails the build rather than a run,
 and both take auth and transport options. See `agent/pkg/agent/mcp.go` and
 `agent/pkg/agent/a2a.go`.
 
-    agent.NewAgent(cfg, tools, llm,
+    agent.NewAgentLoop(cfg, tools, llm,
         agent.WithMCP(agent.MCPServerConfig{
             Name: "fs", Endpoint: "https://mcp.internal/fs/mcp",
             AuthKey:  "fs_mcp_token",                       // resolved per actor via the SecretStore
@@ -31,7 +31,7 @@ the session into the agent's tools. Calls go out under the server's own name;
 `Prefix` renames what the model sees. Remote `ReadOnlyHint` annotations
 survive, so remote read-only tools join parallel waves like local ones. A
 remote name colliding with a local tool, a task kind or an interrupt fails
-`NewAgent` (the duplicate check spans all combined providers). The session
+`NewAgentLoop` (the duplicate check spans all combined providers). The session
 lives as long as the agent; the standalone SSE stream is disabled because the
 tool list is fixed at build.
 

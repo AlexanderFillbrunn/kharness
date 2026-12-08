@@ -96,7 +96,7 @@ type Hooks struct {
 // WithHooks gives an agent its hooks. They are agent-level: a run cannot
 // replace them.
 func WithHooks(hooks Hooks) AgentOption {
-	return func(a *Agent) error {
+	return func(a *AgentLoop) error {
 		a.hooks = hooks
 		return nil
 	}
@@ -105,7 +105,7 @@ func WithHooks(hooks Hooks) AgentOption {
 // beforeToolCall runs the Before* hook that governs an ordinary call — the
 // skill one for the skill tool, the general one for every other tool — and
 // validates its effects. A call no hook governs runs.
-func (a Agent) beforeToolCall(ctx context.Context, call *history.ToolCall, state *agentState) (ToolCallEffects, error) {
+func (a AgentLoop) beforeToolCall(ctx context.Context, call *history.ToolCall, state *agentState) (ToolCallEffects, error) {
 	hook := toolCallHook(call.ToolName, state.hooks)
 	if hook == nil {
 		return ToolCallEffects{}, nil
@@ -168,7 +168,7 @@ type callDecisions map[*history.ToolCall]callDecision
 // decision runs as it stands — the fold refuses a second interrupt on one
 // call. A hook that fails fails its call closed: settled as an error, never
 // run.
-func (a Agent) decideCalls(ctx context.Context, calls []*history.ToolCall, state *agentState) callDecisions {
+func (a AgentLoop) decideCalls(ctx context.Context, calls []*history.ToolCall, state *agentState) callDecisions {
 	out := callDecisions{}
 	for _, call := range calls {
 		if a.operation(call.ToolName) == opInterrupt {
@@ -224,7 +224,7 @@ func (decisions callDecisions) partition(calls []*history.ToolCall, arcID string
 
 // decideOrdinaryCall runs the Before* hook governing an ordinary tool call
 // and returns its decision.
-func (a Agent) decideOrdinaryCall(ctx context.Context, call *history.ToolCall, state *agentState) callDecision {
+func (a AgentLoop) decideOrdinaryCall(ctx context.Context, call *history.ToolCall, state *agentState) callDecision {
 	eff, err := a.beforeToolCall(ctx, call, state)
 	if err != nil {
 		return callDecision{hookErr: err}
@@ -239,7 +239,7 @@ func (a Agent) decideOrdinaryCall(ctx context.Context, call *history.ToolCall, s
 // decideTaskCancel runs BeforeTaskCancel over a call that stops a task and
 // returns its decision. The cancel runs with the args as logged, so the
 // effects carry no override.
-func (a Agent) decideTaskCancel(ctx context.Context, call *history.ToolCall, state *agentState) callDecision {
+func (a AgentLoop) decideTaskCancel(ctx context.Context, call *history.ToolCall, state *agentState) callDecision {
 	hook := state.hooks.BeforeTaskCancel
 	if hook == nil {
 		return callDecision{}
@@ -260,7 +260,7 @@ func (a Agent) decideTaskCancel(ctx context.Context, call *history.ToolCall, sta
 // decideTaskInput runs BeforeTaskInput over a call that answers a waiting
 // task and returns its decision. Like the cancel, it runs with the args as
 // logged.
-func (a Agent) decideTaskInput(ctx context.Context, call *history.ToolCall, state *agentState) callDecision {
+func (a AgentLoop) decideTaskInput(ctx context.Context, call *history.ToolCall, state *agentState) callDecision {
 	hook := state.hooks.BeforeTaskInput
 	if hook == nil {
 		return callDecision{}
@@ -294,7 +294,7 @@ func runView(state *agentState) RunView {
 // applyBeforeRun runs the BeforeRun hook and applies its decision: a refusal
 // writes a fatal error event and reports that the run may not start. A hook
 // error propagates.
-func (a Agent) applyBeforeRun(ctx context.Context, state *agentState) (bool, error) {
+func (a AgentLoop) applyBeforeRun(ctx context.Context, state *agentState) (bool, error) {
 	hook := state.hooks.BeforeRun
 	if hook == nil {
 		return true, nil
@@ -464,7 +464,7 @@ func execArgs(call *history.ToolCall, decisions callDecisions) any {
 // INTERRUPT_RESPONSE where the hook auto-answered it — or, where the hook
 // blocked it, the settle event for the originating call instead. An error
 // means the hook failed or the changes were invalid; the caller fails closed.
-func (a Agent) prepareInterrupt(ctx context.Context, req InterruptRequest, call *history.ToolCall, state *agentState) (evs []*events.Event, settle *events.Event, err error) {
+func (a AgentLoop) prepareInterrupt(ctx context.Context, req InterruptRequest, call *history.ToolCall, state *agentState) (evs []*events.Event, settle *events.Event, err error) {
 	changes := InterruptChanges{}
 	if hook := state.hooks.BeforeInterrupt; hook != nil {
 		changes, err = hook(ctx, req)
@@ -556,7 +556,7 @@ type approvalAsk struct {
 // pending, which ends the run at its next step; an approval leaves the call
 // pending for the resumed run, and a rejection settles it REFUSED with the
 // human's words as its result.
-func (a Agent) raiseApprovals(ctx context.Context, asks []approvalAsk, state *agentState) error {
+func (a AgentLoop) raiseApprovals(ctx context.Context, asks []approvalAsk, state *agentState) error {
 	if len(asks) == 0 {
 		return nil
 	}

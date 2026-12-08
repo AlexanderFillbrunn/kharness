@@ -94,7 +94,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// compiled into it. A settings file may name no other.
 	sources := map[string]agent.ToolProvider{"local": registry}
 
-	// Skills live next to the settings file, in the Agent Skills layout:
+	// Skills live next to the settings file, in the AgentLoop Skills layout:
 	// <settings dir>/skills/<name>/SKILL.md. Like the tools, a settings file
 	// may name no skill source but "local".
 	skillSources := map[string]agent.SkillSource{

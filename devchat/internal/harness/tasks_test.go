@@ -64,9 +64,9 @@ func newHarness(t *testing.T, replies ...*agent.LLMResponse) *harness {
 	}
 
 	llm := &scriptLLM{replies: replies}
-	chat, err := agent.NewAgent(nil, agent.NewToolRegistry(), agent.WithTasks(runner))
+	chat, err := agent.NewAgentLoop(nil, agent.NewToolRegistry(), agent.WithTasks(runner))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := common.MintIdentity(common.GuardCancellation(store, store))

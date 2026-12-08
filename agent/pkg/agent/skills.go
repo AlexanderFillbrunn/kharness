@@ -44,7 +44,7 @@ type SkillSource interface {
 }
 
 // loadSkillProvider offers the load_skill tool over a skill set and answers
-// calls to it. NewAgent folds it into the agent's tools, so a call by that
+// calls to it. NewAgentLoop folds it into the agent's tools, so a call by that
 // name is offered, routed and classified like any other tool.
 type loadSkillProvider struct {
 	skills SkillSet
@@ -133,7 +133,7 @@ func skillNames(skills []Skill) []string {
 }
 
 // skillsCatalog appends the catalog of available skills to the system prompt,
-// in the format the Agent Skills standard recommends: an <available_skills>
+// in the format the AgentLoop Skills standard recommends: an <available_skills>
 // block with one <skill> per entry, carrying the name and description from the
 // skill's metadata. The bodies are not here — the model loads them with
 // load_skill, which is what keeps the catalog at a few dozen tokens a skill.

@@ -35,7 +35,7 @@ else in proto reports through return values. The callers log.
 Configuration
 --------------------
 
-    agent.NewAgent(cfg, tools, llm, agent.WithLogging(logger))
+    agent.NewAgentLoop(cfg, tools, llm, agent.WithLogging(logger))
     agent.NewArcWorker(..., agent.WithLogger(logger))
     agent.NewCompactionWorker(..., agent.WithCompactionLogger(logger))
     agent.NewWebhooks(agent.WebhookConfig{...})   // attached with agent.WithWebhooks(w)

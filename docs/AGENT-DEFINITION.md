@@ -32,7 +32,7 @@ It lives in the proto module, is stored per-field as columns in
 only names and declarative choices — never credentials, never resolved
 values, never provider facts.
 
-*REQ-2* `AgentConfig` is the enriched, run-ready config handed to `NewAgent`.
+*REQ-2* `AgentConfig` is the enriched, run-ready config handed to `NewAgentLoop`.
 Every field is concrete: no refs, no "unset" markers. It is produced outside
 the agent, by the resolver, and the agent never resolves anything itself.
 
@@ -46,7 +46,7 @@ and MCP/A2A configs. Secrets are referenced by key, never carried as values,
 and never appear in the definition, the config, the DB, or the log.
 
 *REQ-5* Provider-shaped projection lives with the inference resolver: a model
-ref resolves to a `ModelProvider{LLM, Projector}`, which `NewAgent` takes as
+ref resolves to a `ModelProvider{LLM, Projector}`, which `NewAgentLoop` takes as
 its third argument — the projector is required, not an option — and the agent
 calls the projector instead of `history.Project` directly. Projection modes
 (`history.Modes`: foreign-arc / pending / tool-event treatments) are
@@ -215,7 +215,7 @@ AgentDefinition (kharness_agents row, or settings file)
    │  model catalog Lookup(def.Model) → Model facts (API, ContextWindow, ...)
    │  fill CompactionConfig defaults from Model.ContextWindow
    ▼
-AgentConfig → NewAgent(config, tools, llm, opts...)
+AgentConfig → NewAgentLoop(config, tools, llm, opts...)
 ```
 
 MCP/A2A use the same store: `MCPServerConfig`/`A2AConfig` carry an `AuthKey`
@@ -259,4 +259,4 @@ Open points
   same enrich step the agent uses. Enrichment never instantiates an agent;
   the only client it builds is the compactor's, via `ModelResolver` when
   `method: "llm"`. A process that only compacts therefore builds a config and
-  a compactor, never a `NewAgent`.
+  a compactor, never a `NewAgentLoop`.

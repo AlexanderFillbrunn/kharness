@@ -18,7 +18,7 @@ Wiring
     })
     if err != nil { ... }
 
-    a, err := agent.NewAgent(cfg, tools, llm, agent.WithHooks(myHooks), agent.WithWebhooks(wh))
+    a, err := agent.NewAgentLoop(cfg, tools, llm, agent.WithHooks(myHooks), agent.WithWebhooks(wh))
     // when the agent is done:
     wh.Close(ctx) // drains the queue, stops the workers
 

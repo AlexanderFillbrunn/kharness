@@ -59,9 +59,9 @@ func testSkillSet() fakeSkillSet {
 // prompt exactly once — at build, not per run. Descriptions are escaped.
 func TestWithSkillsAppendsTheCatalogToTheSystemPrompt(t *testing.T) {
 	_ = &scriptedLLM{}
-	agent, err := NewAgent(&AgentConfig{SystemPrompt: "base prompt"}, nil, WithSkills(testSkillSet()))
+	agent, err := NewAgentLoop(&AgentConfig{SystemPrompt: "base prompt"}, nil, WithSkills(testSkillSet()))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	prompt := agent.systemPrompt
 	for _, want := range []string{
@@ -82,9 +82,9 @@ func TestWithSkillsAppendsTheCatalogToTheSystemPrompt(t *testing.T) {
 	}
 
 	// An agent with no skills keeps the configured prompt as it is.
-	plain, err := NewAgent(&AgentConfig{SystemPrompt: "base prompt"}, nil)
+	plain, err := NewAgentLoop(&AgentConfig{SystemPrompt: "base prompt"}, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	if plain.systemPrompt != "base prompt" {
 		t.Errorf("prompt without skills = %q, want the configured one", plain.systemPrompt)
@@ -98,9 +98,9 @@ func TestWithSkillsAppendsTheCatalogToTheSystemPrompt(t *testing.T) {
 // is read-only, so its calls may run in a parallel wave and repeat safely.
 func TestLoadSkillToolCarriesTheSkillNames(t *testing.T) {
 	_ = &scriptedLLM{replies: nil}
-	agent, err := NewAgent(nil, nil, WithSkills(testSkillSet()))
+	agent, err := NewAgentLoop(nil, nil, WithSkills(testSkillSet()))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	tool, ok := agent.tools.Get(LoadSkillToolName)
 	if !ok {
@@ -129,9 +129,9 @@ func TestLoadSkillToolCarriesTheSkillNames(t *testing.T) {
 // on, not as failures of the run.
 func TestLoadSkillInvoke(t *testing.T) {
 	_ = &scriptedLLM{replies: nil}
-	agent, err := NewAgent(nil, nil, WithSkills(testSkillSet()))
+	agent, err := NewAgentLoop(nil, nil, WithSkills(testSkillSet()))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	outcome, err := agent.tools.Invoke(context.Background(), LoadSkillToolName, map[string]any{"name": "git-workflow"})
@@ -165,12 +165,12 @@ func TestLoadSkillInvoke(t *testing.T) {
 func TestLoadSkillNameCollidesWithToolsAndTasks(t *testing.T) {
 	tools := registryWith(t, LoadSkillToolName, nil)
 	_ = &scriptedLLM{replies: nil}
-	if _, err := NewAgent(nil, tools, WithSkills(testSkillSet())); err == nil {
+	if _, err := NewAgentLoop(nil, tools, WithSkills(testSkillSet())); err == nil {
 		t.Error("an agent was built with load_skill as both a tool and the skills' tool")
 	}
 
 	tasks := taskSourceWith(t, &fakeController{}, LoadSkillToolName)
-	if _, err := NewAgent(nil, nil, WithTasks(tasks), WithSkills(testSkillSet())); err == nil {
+	if _, err := NewAgentLoop(nil, nil, WithTasks(tasks), WithSkills(testSkillSet())); err == nil {
 		t.Error("an agent was built with load_skill as both a task and the skills' tool")
 	}
 }
@@ -193,9 +193,9 @@ func (l *recordingLLM) Response(ctx context.Context, t *history.ModelTranscript,
 // offers load_skill beside the ordinary tools.
 func TestARunSendsTheCatalogAndOffersLoadSkill(t *testing.T) {
 	llm := &recordingLLM{}
-	agent, err := NewAgent(&AgentConfig{SystemPrompt: "base prompt"}, nil, WithSkills(testSkillSet()))
+	agent, err := NewAgentLoop(&AgentConfig{SystemPrompt: "base prompt"}, nil, WithSkills(testSkillSet()))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: userArcHistory(t), ArcID: testArcID}); err != nil {

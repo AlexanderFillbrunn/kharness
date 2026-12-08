@@ -102,7 +102,7 @@ func (c *AgentConfig) projectionOptions() history.ProjectionOptions {
 // rounds already wrote. The check after the final round subsumes a check at
 // arc close, so it runs even when the arc is done; a closed arc is never
 // suspended.
-func (a Agent) checkCompaction(ctx context.Context, state *agentState, done bool) error {
+func (a AgentLoop) checkCompaction(ctx context.Context, state *agentState, done bool) error {
 	cfg := a.config
 	if !cfg.compactionEnabled() {
 		return nil
@@ -135,7 +135,7 @@ func (a Agent) checkCompaction(ctx context.Context, state *agentState, done bool
 // run's listener, and returns its ID. The request in the log is what makes the
 // decision durable: a notification that fails or is never made leaves the
 // request standing for anyone to take.
-func (a Agent) ensureCompactionRequest(ctx context.Context, state *agentState) (string, error) {
+func (a AgentLoop) ensureCompactionRequest(ctx context.Context, state *agentState) (string, error) {
 	if req := state.history.UnsatisfiedRequest(); req != nil {
 		state.logger.DebugContext(ctx, "compaction request already standing", "request", req.ID)
 		return req.ID, nil
@@ -159,7 +159,7 @@ func (a Agent) ensureCompactionRequest(ctx context.Context, state *agentState) (
 
 // suspendArc writes the ARC_SUSPENDED that pauses the arc, causally naming the
 // request it waits on.
-func (a Agent) suspendArc(ctx context.Context, state *agentState, requestID string) error {
+func (a AgentLoop) suspendArc(ctx context.Context, state *agentState, requestID string) error {
 	state.logger.InfoContext(ctx, "arc suspended for compaction", "request", requestID)
 	_, err := a.persistAndFold(ctx, state, &events.Event{
 		Typ:           events.ArcSuspendedEventType,
@@ -176,7 +176,7 @@ func (a Agent) suspendArc(ctx context.Context, state *agentState, requestID stri
 // derived suspension states: a rejection on an arc whose suspension is
 // already resolved returns a plain error, which recordFailure records as
 // fatal.
-func (a Agent) recoverOverflow(ctx context.Context, state *agentState, reason string) error {
+func (a AgentLoop) recoverOverflow(ctx context.Context, state *agentState, reason string) error {
 	if hasResolvedSuspension(state.history, state.arc) {
 		state.logger.ErrorContext(ctx, "the provider rejected the transcript as over budget again after this arc recovered once")
 		return fmt.Errorf("the provider rejected the transcript as over budget again after this arc recovered once: %s", reason)

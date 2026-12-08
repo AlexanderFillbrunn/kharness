@@ -50,11 +50,11 @@ func (r localCompactionResolver) ResolveCompaction(ctx context.Context, _ string
 
 // localResolver answers every agent id with the one agent a Local built.
 type localResolver struct {
-	agent *Agent
+	agent *AgentLoop
 }
 
 // ResolveAgent returns the agent, whatever the id.
-func (r localResolver) ResolveAgent(context.Context, string) (*Agent, error) {
+func (r localResolver) ResolveAgent(context.Context, string) (*AgentLoop, error) {
 	return r.agent, nil
 }
 

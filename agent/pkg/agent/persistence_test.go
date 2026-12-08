@@ -193,9 +193,9 @@ func TestARunPublishesEverythingItWrites(t *testing.T) {
 	sink := &recordingSink{}
 	store := &fakePersistor{next: 1}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "two are pending"}}}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	h := userArcHistory(t)

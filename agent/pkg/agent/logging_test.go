@@ -36,9 +36,9 @@ func TestRunLogsItsLifecycle(t *testing.T) {
 	}}
 
 	var buf bytes.Buffer
-	agent, err := NewAgent(nil, registry, WithLogging(bufferLogger(&buf)))
+	agent, err := NewAgentLoop(nil, registry, WithLogging(bufferLogger(&buf)))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	h := userArcHistory(t)
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
@@ -66,9 +66,9 @@ func TestRunLogsItsLifecycle(t *testing.T) {
 func TestAFailedRunLogsTheFailure(t *testing.T) {
 	var buf bytes.Buffer
 	llm := &scriptedLLM{failure: errors.New("boom")}
-	agent, err := NewAgent(nil, nil, WithLogging(bufferLogger(&buf)))
+	agent, err := NewAgentLoop(nil, nil, WithLogging(bufferLogger(&buf)))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	h := userArcHistory(t)
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err == nil {
@@ -95,9 +95,9 @@ func TestAToolCanLogThroughTheRunLogger(t *testing.T) {
 	}}
 
 	var buf bytes.Buffer
-	agent, err := NewAgent(nil, registry, WithLogging(bufferLogger(&buf)))
+	agent, err := NewAgentLoop(nil, registry, WithLogging(bufferLogger(&buf)))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	h := userArcHistory(t)
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
@@ -119,9 +119,9 @@ func TestHooksReceiveTheRunLogger(t *testing.T) {
 		fromHook = LoggerFrom(ctx)
 	}}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
-	agent, err := NewAgent(nil, nil, WithLogging(bufferLogger(&buf)), WithHooks(hooks))
+	agent, err := NewAgentLoop(nil, nil, WithLogging(bufferLogger(&buf)), WithHooks(hooks))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	h := userArcHistory(t)
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: h, ArcID: testArcID}); err != nil {
@@ -207,9 +207,9 @@ func TestAnAgentInheritsTheWorkersLogger(t *testing.T) {
 	seedWorkedArc(t, store)
 
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}
-	ag, err := NewAgent(nil, NewToolRegistry())
+	ag, err := NewAgentLoop(nil, NewToolRegistry())
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	var buf bytes.Buffer
 	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithLogger(bufferLogger(&buf)))
@@ -237,9 +237,9 @@ func TestAnExplicitAgentLoggerWinsOverTheWorkers(t *testing.T) {
 
 	var agentBuf bytes.Buffer
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}
-	ag, err := NewAgent(nil, NewToolRegistry(), WithLogging(bufferLogger(&agentBuf)))
+	ag, err := NewAgentLoop(nil, NewToolRegistry(), WithLogging(bufferLogger(&agentBuf)))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	var workerBuf bytes.Buffer
 	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithLogger(bufferLogger(&workerBuf)))

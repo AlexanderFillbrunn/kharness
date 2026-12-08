@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// writeTestSkill lays down one skill in the Agent Skills layout under a
+// writeTestSkill lays down one skill in the AgentLoop Skills layout under a
 // temporary root.
 func writeTestSkill(t *testing.T, root string) {
 	t.Helper()

@@ -232,11 +232,11 @@ func TestSnapshotPolicyDueReadsTheInfo(t *testing.T) {
 	}
 }
 
-func mustAgent(t *testing.T, llm LLM) *Agent {
+func mustAgent(t *testing.T, llm LLM) *AgentLoop {
 	t.Helper()
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	return agent
 }

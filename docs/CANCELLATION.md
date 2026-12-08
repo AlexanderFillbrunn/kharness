@@ -148,7 +148,7 @@ reach is scheduled instead: the cancel leaves the arc owed a run, a worker
 takes it, and stopping the arc's unfinished tasks is what working a cancelled
 arc means.
 
-`Agent.Run` reaches `stopArcTasks` for an arc that carries a cancel, before the
+`AgentLoop.Run` reaches `stopArcTasks` for an arc that carries a cancel, before the
 step loop, and asks every unfinished task to stop under the reason the cancel
 carried. That keeps task-reaching on the side that holds a registry and a
 controller, and it survives a canceller that stops after writing the record.

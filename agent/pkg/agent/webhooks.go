@@ -99,7 +99,7 @@ func NewWebhooks(cfg WebhookConfig) (*Webhooks, error) {
 // or WithWebhooks replaces the whole set. A local hook that also wants the
 // webhook fired wraps it itself with webhooks.SyncHandler / AsyncHandler.
 func WithWebhooks(w *Webhooks) AgentOption {
-	return func(a *Agent) error {
+	return func(a *AgentLoop) error {
 		if w == nil {
 			return errors.New("webhooks need a non-nil *Webhooks")
 		}

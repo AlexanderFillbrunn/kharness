@@ -383,13 +383,13 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAI("test-key", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(model.URL))
-	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user one or more questions",
 		RequestSchema: questionsContext()["questions"],
 	}}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := common.MintIdentity(store)
 	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
@@ -557,9 +557,9 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	// A turn needs a worker; the stub model answers one reply.
 	server := stubModel(t, sse(`data: {"id":"c1","model":"gpt-5","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`))
 	llm := agent.NewOpenAI("k", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(server.URL))
-	chat, err := agent.NewAgent(&agent.AgentConfig{}, agent.NewToolRegistry())
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{}, agent.NewToolRegistry())
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
@@ -730,13 +730,13 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAI("k", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(server.URL))
-	chat, err := agent.NewAgent(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user",
 		RequestSchema: map[string]any{"type": "object"},
 	}}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	msgs := make(chan tea.Msg, 1000)

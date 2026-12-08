@@ -70,9 +70,9 @@ func TestRecordResponseNamesThePersistedMessage(t *testing.T) {
 	h := userArcHistory(t)
 	persistor := &fakePersistor{next: 1}
 	_ = &scriptedLLM{}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	state := &agentState{
 		history:   h,
@@ -184,9 +184,9 @@ func TestRunCallsToolsAndClosesTheArc(t *testing.T) {
 	}}
 
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgent(&AgentConfig{}, registry)
+	agent, err := NewAgentLoop(&AgentConfig{}, registry)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	h := userArcHistory(t)
@@ -230,9 +230,9 @@ func TestRunSettlesABrokenToolAsFailed(t *testing.T) {
 	}}
 
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgent(nil, registry)
+	agent, err := NewAgentLoop(nil, registry)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	h := userArcHistory(t)
@@ -252,9 +252,9 @@ func TestRunSettlesABrokenToolAsFailed(t *testing.T) {
 func TestNewAgentBuildsWithoutAModel(t *testing.T) {
 	// The model is resolved per run (RunOptions.LLM), so an agent builds
 	// without one.
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	if agent.tools == nil || agent.config == nil {
 		t.Error("a defaulted agent is missing its registry or config")
@@ -265,9 +265,9 @@ func TestNewAgentBuildsWithoutAModel(t *testing.T) {
 // everything it decided would be lost the moment it decided it.
 func TestRunRequiresAPersistor(t *testing.T) {
 	llm := &scriptedLLM{}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: nil, History: userArcHistory(t), ArcID: testArcID}); err == nil {
 		t.Error("a run with no persistor was accepted")
@@ -283,9 +283,9 @@ func runFailing(t *testing.T, failure error) *history.History {
 	t.Helper()
 	persistor := &fakePersistor{next: 1}
 	llm := &scriptedLLM{failure: failure}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	h := userArcHistory(t)
@@ -360,9 +360,9 @@ func TestALaterTurnIsToldTheArcFailed(t *testing.T) {
 func TestACancelledRunRecordsNothing(t *testing.T) {
 	persistor := &fakePersistor{next: 1}
 	llm := &scriptedLLM{failure: fmt.Errorf("calling the model: %w", context.Canceled)}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	h := userArcHistory(t)
@@ -395,9 +395,9 @@ func TestAnUnrecordableFailureKeepsItsCause(t *testing.T) {
 	failure := errors.New("model not found")
 	persistor := &brokenPersistor{fakePersistor: fakePersistor{next: 1}}
 	llm := &scriptedLLM{failure: failure}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	err = agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: userArcHistory(t), ArcID: testArcID})
@@ -431,9 +431,9 @@ func TestAHandlerThatReturnsUnderCancellationIsStillRecorded(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{{VendorID: "call_abc", ToolName: "restart_deployment"}}}}}
-	agent, err := NewAgent(nil, registry)
+	agent, err := NewAgentLoop(nil, registry)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	h := userArcHistory(t)
@@ -477,9 +477,9 @@ func TestAToolResultIsWrittenAfterTheContextIsCancelled(t *testing.T) {
 
 	persistor := &contextPersistor{fakePersistor: fakePersistor{next: 1}}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{{VendorID: "call_abc", ToolName: "restart_deployment"}}}}}
-	agent, err := NewAgent(nil, registry)
+	agent, err := NewAgentLoop(nil, registry)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	h := userArcHistory(t)
@@ -510,9 +510,9 @@ func (p *batchPersistor) Persist(ctx context.Context, evs ...*events.Event) ([]*
 func TestAReplyAndItsCallsAreOneWrite(t *testing.T) {
 	persistor := &batchPersistor{fakePersistor: fakePersistor{next: 1}}
 	_ = &scriptedLLM{}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	h := userArcHistory(t)
 	state := &agentState{
@@ -583,9 +583,9 @@ func TestAReplyKeepsItsCallsWhenTheRunIsCancelled(t *testing.T) {
 	})
 
 	persistor := &contextPersistor{fakePersistor: fakePersistor{next: 1}}
-	agent, err := NewAgent(nil, registry)
+	agent, err := NewAgentLoop(nil, registry)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	h := userArcHistory(t)
@@ -640,9 +640,9 @@ func recoverAbandoned(t *testing.T, annotations *mcp.ToolAnnotations) (*history.
 	}
 
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
-	agent, err := NewAgent(nil, registry)
+	agent, err := NewAgentLoop(nil, registry)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	h := abandonedArc(t)
@@ -765,9 +765,9 @@ func TestATaskResultAfterTheLastReplyClosesTheOriginArc(t *testing.T) {
 	h := awaitedTaskArc(t, 5)
 	persistor := &fakePersistor{next: 10}
 	llm := &scriptedLLM{}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
@@ -790,9 +790,9 @@ func TestAResultOpenedArcGetsTheModelATurn(t *testing.T) {
 	h := awaitedTaskArc(t, 6)
 	persistor := &fakePersistor{next: 10}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "the audit found 3 things"}}}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: "arc-result"}); err != nil {
@@ -854,9 +854,9 @@ func TestAnAskOpenedArcGetsTheModelATurn(t *testing.T) {
 	h := waitingTaskArc(t, 5, false)
 	persistor := &fakePersistor{next: 10}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "which namespace should I audit?"}}}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: "arc-ask"}); err != nil {
@@ -879,9 +879,9 @@ func TestAnAskDoesNotHoldTheOriginArcOpen(t *testing.T) {
 	h := waitingTaskArc(t, 5, true)
 	persistor := &fakePersistor{next: 10}
 	llm := &scriptedLLM{}
-	agent, err := NewAgent(nil, nil)
+	agent, err := NewAgentLoop(nil, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {

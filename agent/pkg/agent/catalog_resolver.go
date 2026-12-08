@@ -27,7 +27,7 @@ type CatalogResolver struct {
 
 	mu         sync.Mutex
 	builtAt    map[string]time.Time
-	agentsByID map[string]*Agent
+	agentsByID map[string]*AgentLoop
 }
 
 // NewCatalogResolver reads agent definitions from the store, building agents
@@ -44,7 +44,7 @@ func NewCatalogResolver(agents catalog.AgentStore, toolSources map[string]ToolPr
 		secrets:      secrets,
 		options:      options,
 		builtAt:      map[string]time.Time{},
-		agentsByID:   map[string]*Agent{},
+		agentsByID:   map[string]*AgentLoop{},
 	}
 }
 
@@ -60,7 +60,7 @@ func (c *CatalogResolver) WithoutAgentCache() *CatalogResolver {
 // ResolveAgent returns the agent the catalog holds under id, rebuilding it
 // when the definition changed since the last build. An unknown id is
 // catalog.ErrNotFound.
-func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*Agent, error) {
+func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*AgentLoop, error) {
 	def, err := c.agents.GetAgent(ctx, agentID)
 	if err != nil {
 		return nil, err

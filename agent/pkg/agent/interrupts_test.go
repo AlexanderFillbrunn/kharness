@@ -66,9 +66,9 @@ func (l *offeredLLM) StreamResponse(ctx context.Context, t *history.ModelTranscr
 // schema as its input schema.
 func TestInterruptSpecBecomesATool(t *testing.T) {
 	llm := &offeredLLM{scriptedLLM: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "hi"}}}}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}))
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: userArcHistory(t), ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -103,14 +103,14 @@ func TestInterruptNameCollisions(t *testing.T) {
 		return &mcp.CallToolResult{}, nil
 	})
 	_ = &scriptedLLM{}
-	if _, err := NewAgent(&AgentConfig{}, registry, WithInterrupts([]common.InterruptSpec{askUserSpec})); err == nil {
-		t.Error("NewAgent accepted an interrupt named like a registered tool")
+	if _, err := NewAgentLoop(&AgentConfig{}, registry, WithInterrupts([]common.InterruptSpec{askUserSpec})); err == nil {
+		t.Error("NewAgentLoop accepted an interrupt named like a registered tool")
 	}
-	if _, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec, askUserSpec})); err == nil {
-		t.Error("NewAgent accepted the same interrupt twice")
+	if _, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec, askUserSpec})); err == nil {
+		t.Error("NewAgentLoop accepted the same interrupt twice")
 	}
-	if _, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{{Name: "", Description: "x"}})); err == nil {
-		t.Error("NewAgent accepted an interrupt with no name")
+	if _, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{{Name: "", Description: "x"}})); err == nil {
+		t.Error("NewAgentLoop accepted an interrupt with no name")
 	}
 }
 
@@ -133,9 +133,9 @@ func TestRunRaisesInterruptFromToolCall(t *testing.T) {
 		{ModelID: "gpt-5", Content: "deploying to prod"},
 	}}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgent(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}))
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	arc := testArcID
@@ -254,9 +254,9 @@ func TestInterruptRunsAfterTheOtherCallsOfTheStep(t *testing.T) {
 		},
 	}}}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgent(&AgentConfig{}, registry, WithInterrupts([]common.InterruptSpec{askUserSpec}))
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithInterrupts([]common.InterruptSpec{askUserSpec}))
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	h := userArcHistory(t)
 	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {

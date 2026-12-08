@@ -60,14 +60,14 @@ func testLimits() TranscriptLimits {
 	return TranscriptLimits{KeepRecentTokens: 50, MaxToolResultChars: 1000, ArcThresholdTokens: 10000}
 }
 
-func compactionAgent(t *testing.T, llm LLM, cfg *AgentConfig) *Agent {
+func compactionAgent(t *testing.T, llm LLM, cfg *AgentConfig) *AgentLoop {
 	t.Helper()
 	if cfg == nil {
 		cfg = compactionConfig()
 	}
-	agent, err := NewAgent(cfg, nil)
+	agent, err := NewAgentLoop(cfg, nil)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	return agent
 }
@@ -406,9 +406,9 @@ func TestRunSuspendsOntoItsOwnRequest(t *testing.T) {
 		{ModelID: "model-1", Content: "done", Usage: &events.TokenUsage{Input: 130}},
 	}}
 	cfg := compactionConfig()
-	agent, err := NewAgent(cfg, registry)
+	agent, err := NewAgentLoop(cfg, registry)
 	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
+		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	runErr := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(),

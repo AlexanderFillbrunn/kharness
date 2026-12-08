@@ -30,7 +30,7 @@ type Token struct {
 	End bool `json:"end,omitempty"`
 }
 
-type Agent struct {
+type AgentLoop struct {
 	config *AgentConfig
 	tools  ToolProvider
 
@@ -39,7 +39,7 @@ type Agent struct {
 	// built once serves many sessions, so no single client fits it.
 
 	// systemPrompt is the config's prompt with the skills catalog appended,
-	// built once at NewAgent rather than per run. See WithSkills.
+	// built once at NewAgentLoop rather than per run. See WithSkills.
 	systemPrompt string
 
 	// skills is the set the load_skill tool answers from. Nil for an agent
@@ -179,7 +179,7 @@ var discardLogger = slog.New(slog.DiscardHandler)
 
 // Run invokes the agent to complete an arc, i.e. a user message triggering the
 // agent.
-func (a Agent) Run(ctx context.Context, run RunOptions) (err error) {
+func (a AgentLoop) Run(ctx context.Context, run RunOptions) (err error) {
 	if run.Persistor == nil {
 		return errors.New("a run needs an event persistor")
 	}
@@ -272,7 +272,7 @@ func (a Agent) Run(ctx context.Context, run RunOptions) (err error) {
 // built-in checks as the floor. It reports whether the run may proceed. A
 // refusal or a suspension ends the run — state.outcome says which — and is
 // not an error; anything else returned is.
-func (a Agent) admit(ctx context.Context, state *agentState) (bool, error) {
+func (a AgentLoop) admit(ctx context.Context, state *agentState) (bool, error) {
 	// The BeforeRun hook runs first; its refusal ends the run before the
 	// built-in checks.
 	ok, err := a.applyBeforeRun(ctx, state)
@@ -320,7 +320,7 @@ func (a Agent) admit(ctx context.Context, state *agentState) (bool, error) {
 // likewise writes nothing: the ARC_SUSPENDED or the fatal Error the admission
 // check wrote is the record, and the run ends its in-flight period with the
 // queue item acknowledged.
-func (a Agent) recordFailure(ctx context.Context, cause error, state *agentState) error {
+func (a AgentLoop) recordFailure(ctx context.Context, cause error, state *agentState) error {
 	// A cancel reaches a run through its context or through a refused write,
 	// and neither is a failure to record.
 	if errors.Is(cause, context.Canceled) || errors.Is(cause, common.ErrCancelled) {
@@ -348,7 +348,7 @@ func (a Agent) recordFailure(ctx context.Context, cause error, state *agentState
 // steps runs the agent loop until it is the user's turn again. After every
 // round the compaction checks run: the lower budget writes the request and
 // notifies the run's listener, the higher suspends the run.
-func (a Agent) steps(ctx context.Context, state *agentState) error {
+func (a AgentLoop) steps(ctx context.Context, state *agentState) error {
 	done := false
 	for !done {
 		d, err := a.step(ctx, state)
@@ -366,7 +366,7 @@ func (a Agent) steps(ctx context.Context, state *agentState) error {
 }
 
 // Step performs one step in the agent loop.
-func (a Agent) step(ctx context.Context, state *agentState) (bool, error) {
+func (a AgentLoop) step(ctx context.Context, state *agentState) (bool, error) {
 	s, err := a.deriveArcState(state)
 	if err != nil {
 		return true, err
@@ -387,7 +387,7 @@ func (a Agent) step(ctx context.Context, state *agentState) (bool, error) {
 	return true, nil
 }
 
-func (a Agent) closeArc(ctx context.Context, state *agentState) error {
+func (a AgentLoop) closeArc(ctx context.Context, state *agentState) error {
 	// The fold rejects a close that names no message it knows.
 	if len(state.arc.Responses) == 0 {
 		return fmt.Errorf("cannot close arc %s: no response to name as its conclusion", state.arc.ID)
@@ -414,7 +414,7 @@ func (a Agent) closeArc(ctx context.Context, state *agentState) error {
 // Events passed together are written together or not at all, which is what
 // keeps two events that say one thing from becoming one event that says
 // something else.
-func (a Agent) persistAndFold(ctx context.Context, state *agentState, evs ...*events.Event) ([]*events.Event, error) {
+func (a AgentLoop) persistAndFold(ctx context.Context, state *agentState, evs ...*events.Event) ([]*events.Event, error) {
 	// A write that starts work honours the cancel, because not starting it is
 	// the point. Every other write records something that already happened,
 	// and losing one leaves the log saying less than the agent did. One event

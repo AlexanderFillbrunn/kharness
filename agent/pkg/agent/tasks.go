@@ -350,7 +350,7 @@ func lastInputRequest(task *history.AsyncTask) *history.AsyncTaskEvent {
 // launchTasks starts every task of the arc whose launch is not recorded yet:
 // an invoke without a launch-result event. One round of the loop launches them in log
 // order, then the arc goes back to the model or closes.
-func (a Agent) launchTasks(ctx context.Context, state *agentState) error {
+func (a AgentLoop) launchTasks(ctx context.Context, state *agentState) error {
 	for _, task := range state.history.TasksOfArc(state.arc.ID) {
 		if task.LaunchSeq != nil {
 			continue
@@ -370,7 +370,7 @@ func (a Agent) launchTasks(ctx context.Context, state *agentState) error {
 // controller's Start, then the launch-result event recording how the launch went. The
 // dispatch is written before Start so a run that stops mid-launch leaves the
 // marker, and the launch-result event after Start so it says what became of the work.
-func (a Agent) launchTask(ctx context.Context, task *history.AsyncTask, state *agentState) error {
+func (a AgentLoop) launchTask(ctx context.Context, task *history.AsyncTask, state *agentState) error {
 	// A previous run handed this launch off and stopped before recording it.
 	// The launch is not retried: whether the task took hold is not known.
 	if task.DispatchedSeq != nil {
@@ -490,7 +490,7 @@ type launchOutcome struct {
 // that did not happen and carries no result settles the task here:
 // ASYNC_TASK_RESULT is for the outcome of work that started, or of a policy
 // answer, which rides the launch result as its Result.
-func (a Agent) recordLaunch(ctx context.Context, task *history.AsyncTask, launch *common.TaskLaunch, out launchOutcome, state *agentState, extra ...*events.Event) error {
+func (a AgentLoop) recordLaunch(ctx context.Context, task *history.AsyncTask, launch *common.TaskLaunch, out launchOutcome, state *agentState, extra ...*events.Event) error {
 	externalRef := task.ID
 	var response any
 	if launch != nil {
@@ -543,7 +543,7 @@ type launchDecision struct {
 // decideLaunch runs BeforeTaskStart over one unlaunched task. A task whose
 // start was already asked of a human and answered runs without asking again;
 // a rejection refuses the start.
-func (a Agent) decideLaunch(ctx context.Context, task *history.AsyncTask, state *agentState) launchDecision {
+func (a AgentLoop) decideLaunch(ctx context.Context, task *history.AsyncTask, state *agentState) launchDecision {
 	if task.Interrupt != nil && task.Interrupt.ResolvedSeq != nil {
 		if task.Interrupt.Status == history.InterruptRejected {
 			return launchDecision{block: &BlockRequest{Message: "a human refused this task start"}}
@@ -584,7 +584,7 @@ func (a Agent) decideLaunch(ctx context.Context, task *history.AsyncTask, state 
 // task, which the fold hangs off the task and the arc, so the arc reads as
 // interrupted until the answer lands. A BeforeInterrupt block or policy
 // failure refuses the start instead, recorded as a failed launch.
-func (a Agent) raiseTaskAsk(ctx context.Context, task *history.AsyncTask, ask *AskRequest, state *agentState) error {
+func (a AgentLoop) raiseTaskAsk(ctx context.Context, task *history.AsyncTask, ask *AskRequest, state *agentState) error {
 	req := InterruptRequest{ToolName: task.TaskName, CallID: task.ID, ArcID: state.arc.ID, Reason: ask.Reason, Context: ask.Context}
 	changes := InterruptChanges{}
 	if hook := state.hooks.BeforeInterrupt; hook != nil {
@@ -635,7 +635,7 @@ func (a Agent) raiseTaskAsk(ctx context.Context, task *history.AsyncTask, ask *A
 // controllerFor returns the controller a launch or task operation goes
 // through: the run's, or — where the agent's task set is itself a source, as
 // one built with an option like WithA2A — the agent's own.
-func (a Agent) controllerFor(state *agentState) common.TaskController {
+func (a AgentLoop) controllerFor(state *agentState) common.TaskController {
 	if state.tasks != nil {
 		return state.tasks
 	}
@@ -659,7 +659,7 @@ func taskActor(arc *history.Arc) users.Actor {
 // the log, with who cancelled it and when; the runner is then reached through
 // the controller. What became of work already under way is the runner's to
 // report.
-func (a Agent) cancelTask(ctx context.Context, call *history.ToolCall, state *agentState) error {
+func (a AgentLoop) cancelTask(ctx context.Context, call *history.ToolCall, state *agentState) error {
 	if state.tasks == nil {
 		return a.noController(ctx, call, state)
 	}
@@ -712,7 +712,7 @@ func (a Agent) cancelTask(ctx context.Context, call *history.ToolCall, state *ag
 // the answer is in that arc's own transcript at any cutoff; the fold attaches it
 // there and it opens no other arc. The event carries the actor the invoke
 // recorded, since the answer is given under that actor.
-func (a Agent) provideTaskInput(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
+func (a AgentLoop) provideTaskInput(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
 	if state.tasks == nil {
 		return a.noController(ctx, call, state)
 	}
@@ -788,7 +788,7 @@ func (a Agent) provideTaskInput(ctx context.Context, call *history.ToolCall, arg
 
 // addressedTask finds the task a call names in the session's task table, or
 // says why it could not. The reason is written for the model to act on.
-func (a Agent) addressedTask(id string, state *agentState) (*history.AsyncTask, string) {
+func (a AgentLoop) addressedTask(id string, state *agentState) (*history.AsyncTask, string) {
 	if id == "" {
 		return nil, "no task id was given"
 	}
@@ -802,7 +802,7 @@ func (a Agent) addressedTask(id string, state *agentState) (*history.AsyncTask, 
 // noController settles a task tool call on a run that has no controller
 // bound: the tools are offered from the agent's metadata, but only a
 // controller can start or reach a task.
-func (a Agent) noController(ctx context.Context, call *history.ToolCall, state *agentState) error {
+func (a AgentLoop) noController(ctx context.Context, call *history.ToolCall, state *agentState) error {
 	return a.settleCall(ctx, call, ToolOutcome{
 		Result:  "this run has no task controller bound to it, so the task could not be reached",
 		IsError: true,

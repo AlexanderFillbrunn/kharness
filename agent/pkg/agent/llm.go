@@ -127,7 +127,7 @@ type LLM interface {
 
 // llmStep projects the arc so far and calls the LLM with the transcript, then
 // records what it replied.
-func (a Agent) llmStep(ctx context.Context, state *agentState) error {
+func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	// The message is named before the model is called rather than when the
 	// reply is written, because the text being streamed has to say which
 	// message will record it.
@@ -248,7 +248,7 @@ func (s *agentState) tokenStream(messageID string) (common.Sink[Token], func()) 
 // is the one llmStep minted before the call rather than one read back, since
 // the calls have to name it before any of them is written and the tokens had
 // to name it before that.
-func (a Agent) recordResponse(ctx context.Context, response *LLMResponse, messageID string, state *agentState) error {
+func (a AgentLoop) recordResponse(ctx context.Context, response *LLMResponse, messageID string, state *agentState) error {
 	reply := AssistantReply{
 		ArcID:     state.arc.ID,
 		MessageID: messageID,
