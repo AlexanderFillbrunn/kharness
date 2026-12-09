@@ -6,6 +6,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"log/slog"
@@ -128,13 +129,13 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// announces, the worker watches. In one process they could have been the
 	// run's own CancelFunc, but then the harness would exercise a path nothing
 	// else has.
-	cancels := common.NewMemCancels()
+	cancels := inmeminfra.NewMemCancels()
 	// One in-process queue serves both workers: the arc worker starts the
 	// compactions its runs report through it, and the compaction worker's
 	// completion scan re-enqueues the arcs a landed compaction releases. A
 	// settled item reports to the screen, so a run a report started shows
 	// as done.
-	queue := common.NewMemWorkQueue()
+	queue := inmeminfra.NewMemWorkQueue()
 	queue.OnSettled = func(_ common.WorkItem, err error) { relay.send(arcDoneMsg{err: err}) }
 	// Interrupts are disclosed as notes: a run resumed after a human answered
 	// has to be told what was asked and what was answered, which the default
@@ -147,7 +148,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NewMemArcLease(), mediaProvider, models, secrets,
+	worker, err := agent.NewArcWorker(persistor, store, resolver, inmeminfra.NewMemArcLease(), mediaProvider, models, secrets,
 		agent.WithTokenSink(screenTokens{relay: relay}),
 		agent.WithCancelWatcher(cancels),
 		agent.WithCompactionStarter(queue),
@@ -163,7 +164,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// a lease scoped to the session rather than to an arc, since a compaction
 	// names no arc.
 	compactionWorker, err := agent.NewCompactionWorker(persistor, store, resolver,
-		common.NewMemSessionLease(), queue, history.DefaultModes(), mediaProvider,
+		inmeminfra.NewMemSessionLease(), queue, history.DefaultModes(), mediaProvider,
 		agent.WithCompactionSnapshotPolicy(agent.SnapshotPolicy{Enabled: true}),
 		agent.WithCompactionLogger(logger))
 	if err != nil {
@@ -238,7 +239,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	return err
 }
 
-// The devchat work queue is common.MemWorkQueue, the same single-process
+// The devchat work queue is inmeminfra.MemWorkQueue, the same single-process
 // queue a CLI would use: one queue serves both workers, a run that finds the
 // arc's lease held is retried by the consumer, and a settled item reports to
 // the screen through the queue's OnSettled hook.

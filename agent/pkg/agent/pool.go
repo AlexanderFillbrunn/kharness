@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -43,8 +44,8 @@ const DefaultPoolWorkers = 4
 type PooledAgent struct {
 	store     Store
 	persistor common.EventPersistor
-	queue     *common.MemWorkQueue
-	cancels   *common.MemCancels
+	queue     *inmeminfra.MemWorkQueue
+	cancels   *inmeminfra.MemCancels
 	agentID   string
 
 	// reports is the task ingress built over the agent's own persistor and
@@ -160,8 +161,8 @@ func NewPooledAgent(ctx context.Context, store Store, def common.AgentDefinition
 
 	p := &PooledAgent{
 		store:   store,
-		queue:   common.NewMemWorkQueue(),
-		cancels: common.NewMemCancels(),
+		queue:   inmeminfra.NewMemWorkQueue(),
+		cancels: inmeminfra.NewMemCancels(),
 		agentID: PooledAgentID,
 		settles: newSettleHub(),
 	}
@@ -223,7 +224,7 @@ func NewPooledAgent(ctx context.Context, store Store, def common.AgentDefinition
 	}
 	// One worker for the whole pool: it holds nothing belonging to one
 	// session, and the per-arc lease keeps two runs off one arc.
-	arcWorker, err := NewArcWorker(p.persistor, store, localResolver{agent: ag}, common.NewMemArcLease(), media, FixedLLMResolver(model), nil, workerOpts...)
+	arcWorker, err := NewArcWorker(p.persistor, store, localResolver{agent: ag}, inmeminfra.NewMemArcLease(), media, FixedLLMResolver(model), nil, workerOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +242,7 @@ func NewPooledAgent(ctx context.Context, store Store, def common.AgentDefinition
 		if cfg.snapshot.Enabled {
 			compactorOpts = append(compactorOpts, WithCompactionSnapshotPolicy(cfg.snapshot))
 		}
-		compactor, err = NewCompactionWorker(p.persistor, store, localCompactionResolver{def: def, llm: model}, common.NewMemSessionLease(), p.queue, modes, media, compactorOpts...)
+		compactor, err = NewCompactionWorker(p.persistor, store, localCompactionResolver{def: def, llm: model}, inmeminfra.NewMemSessionLease(), p.queue, modes, media, compactorOpts...)
 		if err != nil {
 			return nil, err
 		}

@@ -145,6 +145,23 @@ func correlatesTo(ev *events.Event, arcID string) bool {
 	return ev.CorrelationID != nil && *ev.CorrelationID == arcID
 }
 
+// page applies ReadOptions.After/Limit to an in-order event list. After=0
+// (the zero value, "from the start") must not filter anything, whatever seq
+// base the store uses; only a positive After floors the read.
+func page(all []*events.Event, after, limit int) []*events.Event {
+	var out []*events.Event
+	for _, ev := range all {
+		if after > 0 && ev.Seq <= after {
+			continue
+		}
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+		out = append(out, ev)
+	}
+	return out
+}
+
 // TaskState is what the log says about one async task, read without folding
 // the session.
 type TaskState struct {

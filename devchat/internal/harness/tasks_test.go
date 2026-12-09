@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"path/filepath"
 	"strings"
@@ -70,8 +71,8 @@ func newHarness(t *testing.T, replies ...*agent.LLMResponse) *harness {
 	}
 
 	persistor := common.MintIdentity(common.GuardCancellation(store, store))
-	cancels := common.NewMemCancels()
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(), common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
+	cancels := inmeminfra.NewMemCancels()
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
 		agent.WithCancelWatcher(cancels),
 		agent.WithTaskController(runner))
 	if err != nil {

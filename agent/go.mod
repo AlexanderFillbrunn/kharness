@@ -2,9 +2,12 @@ module fillbrunn.ai/kube-agent/agent
 
 replace fillbrunn.ai/kube-agent/proto => ../proto
 
+replace fillbrunn.ai/kube-agent/inmeminfra => ../inmeminfra
+
 go 1.27.1
 
 require (
+	fillbrunn.ai/kube-agent/inmeminfra v0.0.0-00010101000000-000000000000
 	fillbrunn.ai/kube-agent/proto v0.0.0
 	github.com/a2aproject/a2a-go v0.3.15
 	github.com/modelcontextprotocol/go-sdk v1.8.0

@@ -25,6 +25,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"log/slog"
 	"net/http"
 	"os"
@@ -43,7 +44,7 @@ import (
 // Config is the service configuration, resolved from environment variables by
 // envconfig.
 type Config struct {
-  Addr        string `env:"ADDR" default:":8080" yaml:"addr"`
+	Addr        string `env:"ADDR" default:":8080" yaml:"addr"`
 	DatabaseURL string `env:"DATABASE_URL" yaml:"database_url"`
 	RedisURL    string `env:"REDIS_URL" required:"true" yaml:"redis_url"`
 	APIToken    string `env:"API_TOKEN" yaml:"api_token"`
@@ -101,7 +102,7 @@ func main() {
 		agents = cat.Agents
 		sessions = cat.Sessions
 	} else {
-		mem := common.NewMemStore()
+		mem := inmeminfra.NewMemStore()
 		persistor, source = mem, mem
 		agents = catalog.NewMemAgentStore()
 		sessions = catalog.NewMemSessionStore()

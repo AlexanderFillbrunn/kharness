@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/base64"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"strings"
 	"testing"
 
@@ -15,7 +16,7 @@ import (
 
 func TestEncoderResolvesMediaPartsThroughTheSessionStore(t *testing.T) {
 	ctx := context.Background()
-	sessionMedia := common.NewMemMediaStore()
+	sessionMedia := inmeminfra.NewMemMediaStore()
 	key, err := sessionMedia.Put(ctx, []byte("png-bytes"), "image/png")
 	if err != nil {
 		t.Fatalf("Put: %v", err)
@@ -77,7 +78,7 @@ func TestEncoderWithoutStoreRendersMediaAsPlaceholder(t *testing.T) {
 
 func TestOffloadToolMediaStoresImagesAndKeepsRefs(t *testing.T) {
 	ctx := context.Background()
-	sessionMedia := common.NewMemMediaStore()
+	sessionMedia := inmeminfra.NewMemMediaStore()
 	outcome := ToolOutcome{Result: []mcp.Content{
 		&mcp.TextContent{Text: "screenshot taken"},
 		&mcp.ImageContent{Data: []byte("png-bytes"), MIMEType: "image/png"},
@@ -108,7 +109,7 @@ func TestOffloadToolMediaStoresImagesAndKeepsRefs(t *testing.T) {
 
 func TestOffloadToolMediaPassesTextThrough(t *testing.T) {
 	outcome := ToolOutcome{Result: "all good"}
-	got, err := offloadToolMedia(context.Background(), common.NewMemMediaStore(), outcome)
+	got, err := offloadToolMedia(context.Background(), inmeminfra.NewMemMediaStore(), outcome)
 	if err != nil {
 		t.Fatalf("offloadToolMedia: %v", err)
 	}
@@ -148,7 +149,7 @@ func (l *mediaCapturingLLM) Response(ctx context.Context, t *history.ModelTransc
 }
 
 func TestRunCarriesSessionMediaToTheModel(t *testing.T) {
-	mediaProvider := common.NewMemMediaStoreProvider()
+	mediaProvider := inmeminfra.NewMemMediaStoreProvider()
 	sessionMedia, err := mediaProvider.Store(testSessionID)
 	if err != nil {
 		t.Fatalf("Store: %v", err)
@@ -176,7 +177,7 @@ func TestRunCarriesSessionMediaToTheModel(t *testing.T) {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	models := &mediaCapturingModels{llm: llm}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), common.NoopLease{}, mediaProvider, models, nil)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), inmeminfra.NoopLease{}, mediaProvider, models, nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -205,7 +206,7 @@ func TestRunCarriesSessionMediaToTheModel(t *testing.T) {
 
 func TestEncoderEncodesAudioAsInputAudio(t *testing.T) {
 	ctx := context.Background()
-	sessionMedia := common.NewMemMediaStore()
+	sessionMedia := inmeminfra.NewMemMediaStore()
 	key, err := sessionMedia.Put(ctx, []byte("wav-bytes"), "audio/wav")
 	if err != nil {
 		t.Fatalf("Put: %v", err)

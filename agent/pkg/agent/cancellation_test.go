@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"sync"
@@ -71,7 +72,7 @@ func runGuarded(t *testing.T, cancels *cancelledArcs) (*history.History, *fakePe
 	}
 
 	h := userArcHistory(t)
-	runErr := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: guarded, History: h, ArcID: testArcID})
+	runErr := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: guarded, History: h, ArcID: testArcID})
 	if ran && cancels.arcs[testArcID] != nil {
 		t.Error("the tool ran for a cancelled arc")
 	}
@@ -266,7 +267,7 @@ func workerOver(t *testing.T, store *logStore, controller common.TaskController,
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, append(options, WithTaskController(tasks))...)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, append(options, WithTaskController(tasks))...)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -386,7 +387,7 @@ func openArcStore(t *testing.T) *logStore {
 // dispatch, which is one tool too late. The watcher is the half that reaches
 // inside, and the tool's own account of what it did still reaches the log.
 func TestTheWatcherStopsAToolAlreadyRunning(t *testing.T) {
-	cancels := common.NewMemCancels()
+	cancels := inmeminfra.NewMemCancels()
 	running := make(chan struct{})
 	registry := registryWith(t, "wait", func(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		close(running)
@@ -403,7 +404,7 @@ func TestTheWatcherStopsAToolAlreadyRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithCancelWatcher(cancels))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithCancelWatcher(cancels))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"io"
 	"net/http"
@@ -39,19 +40,19 @@ func (f *fakeEnqueuer) Enqueue(_ context.Context, ref common.ArcRef, agentID str
 	return nil
 }
 
-func newTestServer(t *testing.T) (*Server, *common.MemStore, *fakeEnqueuer, *common.MemTokenBroker, *common.MemEventHints) {
+func newTestServer(t *testing.T) (*Server, *inmeminfra.MemStore, *fakeEnqueuer, *inmeminfra.MemTokenBroker, *inmeminfra.MemEventHints) {
 	t.Helper()
-	store := common.NewMemStore()
+	store := inmeminfra.NewMemStore()
 	enq := &fakeEnqueuer{}
-	broker := common.NewMemTokenBroker()
-	hints := common.NewMemEventHints()
+	broker := inmeminfra.NewMemTokenBroker()
+	hints := inmeminfra.NewMemEventHints()
 	// The same wiring cmd/api uses: writes announce themselves on the hint bus.
 	persistor := common.PublishEvents(store, common.HintSink(hints))
 	srv := &Server{
 		Persistor: persistor, Source: store, Enqueuer: enq,
 		Broker: broker, Hints: hints,
 		Agents: catalog.NewMemAgentStore(), Sessions: catalog.NewMemSessionStore(),
-		Media: common.NewMemMediaStoreProvider(),
+		Media: inmeminfra.NewMemMediaStoreProvider(),
 	}
 	return srv, store, enq, broker, hints
 }
@@ -607,7 +608,7 @@ func TestPostMessageAttachmentWithoutMediaProviderIsRefused(t *testing.T) {
 
 // postAttachment posts one message with one attachment and returns the media
 // ref the log now carries.
-func postAttachment(t *testing.T, srv *Server, store *common.MemStore, sid, mime, data string) events.MediaRef {
+func postAttachment(t *testing.T, srv *Server, store *inmeminfra.MemStore, sid, mime, data string) events.MediaRef {
 	t.Helper()
 	rec := do(t, srv, "POST", "/api/v1/sessions/"+sid+"/messages", apiproto.SendMessageRequest{
 		Content:     "what is this?",

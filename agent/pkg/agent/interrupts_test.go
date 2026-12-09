@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -70,7 +71,7 @@ func TestInterruptSpecBecomesATool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: userArcHistory(t), ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: &fakePersistor{next: 1}, History: userArcHistory(t), ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(llm.offered) != 1 {
@@ -150,7 +151,7 @@ func TestRunRaisesInterruptFromToolCall(t *testing.T) {
 
 	modes := history.DefaultModes()
 	modes.Interrupt = history.TreatmentNote
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: arc, Modes: modes}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: arc, Modes: modes}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if llm.calls != 1 {
@@ -209,7 +210,7 @@ func TestRunRaisesInterruptFromToolCall(t *testing.T) {
 		t.Fatalf("replay with the answer: %v", err)
 	}
 	persistor.next = result.Seq + 2
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h2, ArcID: arc, Modes: modes}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h2, ArcID: arc, Modes: modes}); err != nil {
 		t.Fatalf("Run after the answer: %v", err)
 	}
 	if llm.calls != 2 {
@@ -259,7 +260,7 @@ func TestInterruptRunsAfterTheOtherCallsOfTheStep(t *testing.T) {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if !invoked {

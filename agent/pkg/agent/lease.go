@@ -24,7 +24,7 @@ type ArcLease interface {
 	Acquire(ctx context.Context, ref common.ArcRef) (release func(), ok bool, err error)
 }
 
-// The in-process implementation is common.MemArcLease; a multi-process one
+// The in-process implementation is inmeminfra.MemArcLease; a multi-process one
 // lives with the rest of the infra (e.g. redisinfra).
 
 // SessionLease keeps two workers off one session's compaction. It is scoped
@@ -34,4 +34,4 @@ type SessionLease interface {
 	Acquire(ctx context.Context, sessionID string) (release func(), ok bool, err error)
 }
 
-// The in-process implementation is common.MemSessionLease.
+// The in-process implementation is inmeminfra.MemSessionLease.

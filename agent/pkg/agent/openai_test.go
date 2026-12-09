@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"io"
 	"net/http"
@@ -54,7 +55,7 @@ func newTestServer(t *testing.T, body string, captured *openAIRequest) *httptest
 
 func newTestLLM(t *testing.T, server *httptest.Server) *OpenAI {
 	t.Helper()
-	return NewOpenAI("test-key", "gpt-5", common.NewMemMediaStore(), WithBaseURL(server.URL))
+	return NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 }
 
 // userArcHistory returns a history holding one arc and nothing else.
@@ -328,7 +329,7 @@ func TestEncodeCarriesATaskArcUnderTheConfiguredRole(t *testing.T) {
 
 	var captured openAIRequest
 	captureServer := newTestServer(t, body, &captured)
-	def := NewOpenAI("test-key", "gpt-5", common.NewMemMediaStore(), WithBaseURL(captureServer.URL))
+	def := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(captureServer.URL))
 	if _, err := def.Response(context.Background(), projectLast(t, h), &LLMOptions{}); err != nil {
 		t.Fatalf("default Response: %v", err)
 	}
@@ -345,7 +346,7 @@ func TestEncodeCarriesATaskArcUnderTheConfiguredRole(t *testing.T) {
 
 	captured = openAIRequest{}
 	captureServer = newTestServer(t, body, &captured)
-	dev := NewOpenAI("test-key", "gpt-5", common.NewMemMediaStore(), WithBaseURL(captureServer.URL), WithTaskRole(openAIRoleDeveloper))
+	dev := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(captureServer.URL), WithTaskRole(openAIRoleDeveloper))
 	if _, err := dev.Response(context.Background(), projectLast(t, h), &LLMOptions{}); err != nil {
 		t.Fatalf("developer Response: %v", err)
 	}
@@ -401,7 +402,7 @@ func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
 
 	var captured openAIRequest
 	captureServer := newTestServer(t, body, &captured)
-	def := NewOpenAI("test-key", "gpt-5", common.NewMemMediaStore(), WithBaseURL(captureServer.URL))
+	def := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(captureServer.URL))
 	if _, err := def.Response(context.Background(), projectLast(t, h), &LLMOptions{}); err != nil {
 		t.Fatalf("Response: %v", err)
 	}
@@ -447,7 +448,7 @@ func TestWithTaskRoleRefusesAnUnknownRole(t *testing.T) {
 			t.Error("WithTaskRole accepted a role OpenAI does not define")
 		}
 	}()
-	NewOpenAI("test-key", "gpt-5", common.NewMemMediaStore(), WithTaskRole("bogus"))
+	NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithTaskRole("bogus"))
 }
 
 // A final length stop is a context-budget signal: the partial reply comes
@@ -489,7 +490,7 @@ func TestErrorResponseIsTyped(t *testing.T) {
 		io.WriteString(w, `{"error":{"message":"This model's maximum context length is 32000 tokens","type":"invalid_request_error","code":"context_length_exceeded"}}`)
 	}))
 	t.Cleanup(server.Close)
-	llm := NewOpenAI("k", "gpt-5", common.NewMemMediaStore(), WithBaseURL(server.URL))
+	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 
 	_, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{})
 	var overflow *ContextOverflowError
@@ -513,7 +514,7 @@ func TestNonOverflowErrorStaysPlain(t *testing.T) {
 		io.WriteString(w, `{"error":{"message":"some other complaint","type":"invalid_request_error","code":"bad_request"}}`)
 	}))
 	t.Cleanup(server.Close)
-	llm := NewOpenAI("k", "gpt-5", common.NewMemMediaStore(), WithBaseURL(server.URL))
+	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 
 	_, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{})
 	var lerr *LLMError

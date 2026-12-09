@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"io"
 	"strings"
 	"sync"
@@ -73,7 +74,7 @@ func TestProgramAnswerFormSubmitSticks(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	llm := agent.NewOpenAI("k", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(server.URL))
+	llm := agent.NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
 	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user",
@@ -85,7 +86,7 @@ func TestProgramAnswerFormSubmitSticks(t *testing.T) {
 
 	relay := &sender{}
 	persistor := common.PublishEvents(common.MintIdentity(common.GuardCancellation(store, store)), screenEvents{relay: relay})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(), common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
 		agent.WithTokenSink(screenTokens{relay: relay}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

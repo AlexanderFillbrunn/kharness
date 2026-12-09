@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"io"
 	"net/http"
@@ -74,14 +75,14 @@ func TestTurnWritesAWholeArc(t *testing.T) {
 	// the worker.
 	shown := newTranscript()
 	var tokens strings.Builder
-	llm := agent.NewOpenAI("test-key", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(model.URL))
+	llm := agent.NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(model.URL))
 	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := common.PublishEvents(common.MintIdentity(store), captureEvents{shown: shown})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
 		agent.WithTokenSink(captureTokens{text: &tokens}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -197,14 +198,14 @@ func TestSecondTurnReplaysTheFirst(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	llm := agent.NewOpenAI("test-key", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(recorder.URL))
+	llm := agent.NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(recorder.URL))
 	chat, err := agent.NewAgentLoop(nil, registry)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

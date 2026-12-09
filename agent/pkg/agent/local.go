@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fmt"
 	"log/slog"
 
@@ -13,7 +14,7 @@ import (
 )
 
 // Store is the log a Local runs on: write, read, and the cancel checks the
-// write guard makes. common.MemStore and common.FileStore satisfy it as they
+// write guard makes. inmeminfra.MemStore and common.FileStore satisfy it as they
 // stand; a service's store (pginfra, redisinfra) satisfies it the same way.
 type Store interface {
 	common.EventPersistor
@@ -73,8 +74,8 @@ type SynchronousAgent struct {
 	store     Store
 	persistor common.EventPersistor
 	worker    *ArcWorker
-	queue     *common.DirectWorkQueue
-	cancels   *common.MemCancels
+	queue     *inmeminfra.DirectWorkQueue
+	cancels   *inmeminfra.MemCancels
 	agentID   string
 
 	logger *slog.Logger
@@ -132,8 +133,8 @@ func NewSynchronousAgent(ctx context.Context, store Store, def common.AgentDefin
 	}
 	l := &SynchronousAgent{
 		store:   store,
-		queue:   common.NewDirectWorkQueue(),
-		cancels: common.NewMemCancels(),
+		queue:   inmeminfra.NewDirectWorkQueue(),
+		cancels: inmeminfra.NewMemCancels(),
 		agentID: LocalAgentID,
 		media:   media,
 	}
@@ -166,7 +167,7 @@ func NewSynchronousAgent(ctx context.Context, store Store, def common.AgentDefin
 	if l.tasks != nil {
 		workerOpts = append(workerOpts, WithTaskController(l.tasks))
 	}
-	worker, err := NewArcWorker(l.persistor, store, resolver, common.NewMemArcLease(), l.media, models, nil, workerOpts...)
+	worker, err := NewArcWorker(l.persistor, store, resolver, inmeminfra.NewMemArcLease(), l.media, models, nil, workerOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +179,7 @@ func NewSynchronousAgent(ctx context.Context, store Store, def common.AgentDefin
 		if modes == (history.Modes{}) {
 			modes = history.DefaultModes()
 		}
-		compactor, err = NewCompactionWorker(l.persistor, store, localCompactionResolver{def: def, llm: model}, common.NewMemSessionLease(), l.queue, modes, l.media)
+		compactor, err = NewCompactionWorker(l.persistor, store, localCompactionResolver{def: def, llm: model}, inmeminfra.NewMemSessionLease(), l.queue, modes, l.media)
 		if err != nil {
 			return nil, err
 		}

@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"strings"
 	"sync"
 	"testing"
@@ -202,7 +203,7 @@ func reportsFor(t *testing.T, store *logStore, enqueuer *recordingEnqueuer, repl
 	if err != nil {
 		t.Fatalf("agent.NewAgentLoop: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}
@@ -464,7 +465,7 @@ func TestALateReportOnASettledTaskIsRefused(t *testing.T) {
 
 func TestALeaseIsReleased(t *testing.T) {
 	ctx := context.Background()
-	lease := common.NewMemArcLease()
+	lease := inmeminfra.NewMemArcLease()
 	first := common.ArcRef{SessionID: testSessionID, ArcID: "arc-1"}
 	second := common.ArcRef{SessionID: testSessionID, ArcID: "arc-2"}
 
@@ -491,7 +492,7 @@ func TestALeaseIsReleased(t *testing.T) {
 // session on the first.
 func TestALeaseKeysOnTheSessionToo(t *testing.T) {
 	ctx := context.Background()
-	lease := common.NewMemArcLease()
+	lease := inmeminfra.NewMemArcLease()
 
 	if _, ok, err := lease.Acquire(ctx, common.ArcRef{SessionID: "one", ArcID: testArcID}); err != nil || !ok {
 		t.Fatalf("a free arc could not be taken: held=%v err=%v", !ok, err)
@@ -516,7 +517,7 @@ func TestAWorkerReportsALeaseItCouldNotReach(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent.NewAgentLoop: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), refusingLease{err: errors.New("no route to the lock service")}, common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), refusingLease{err: errors.New("no route to the lock service")}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}
@@ -539,7 +540,7 @@ func TestAWorkerRefusesAnArcFromAnotherSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent.NewAgentLoop: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}

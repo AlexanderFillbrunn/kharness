@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"testing"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
@@ -11,7 +12,7 @@ import (
 )
 
 // MemStore satisfies the Store a Local runs on.
-var _ Store = (*common.MemStore)(nil)
+var _ Store = (*inmeminfra.MemStore)(nil)
 
 func testProvider(llm LLM) LLM {
 	return llm
@@ -28,7 +29,7 @@ func newTestLocal(t *testing.T, llm LLM) *SynchronousAgent {
 
 func newTestLocalOpts(t *testing.T, llm LLM, def common.AgentDefinition, opts []LocalOption) *SynchronousAgent {
 	t.Helper()
-	local, err := NewSynchronousAgent(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider(), opts...)
+	local, err := NewSynchronousAgent(context.Background(), inmeminfra.NewMemStore(), def, testProvider(llm), Sources{}, inmeminfra.NewMemMediaStoreProvider(), opts...)
 	if err != nil {
 		t.Fatalf("NewSynchronousAgent: %v", err)
 	}
@@ -165,16 +166,16 @@ func TestLocalAnswerInterrupt(t *testing.T) {
 func TestNewSynchronousAgentRefusesIncompleteParts(t *testing.T) {
 	llm := &streamingLLM{}
 	def := testDef()
-	if _, err := NewSynchronousAgent(context.Background(), nil, def, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider()); err == nil {
+	if _, err := NewSynchronousAgent(context.Background(), nil, def, testProvider(llm), Sources{}, inmeminfra.NewMemMediaStoreProvider()); err == nil {
 		t.Error("nil store accepted")
 	}
-	if _, err := NewSynchronousAgent(context.Background(), common.NewMemStore(), common.AgentDefinition{}, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider()); err == nil {
+	if _, err := NewSynchronousAgent(context.Background(), inmeminfra.NewMemStore(), common.AgentDefinition{}, testProvider(llm), Sources{}, inmeminfra.NewMemMediaStoreProvider()); err == nil {
 		t.Error("unnamed definition accepted")
 	}
-	if _, err := NewSynchronousAgent(context.Background(), common.NewMemStore(), def, nil, Sources{}, common.NewMemMediaStoreProvider()); err == nil {
+	if _, err := NewSynchronousAgent(context.Background(), inmeminfra.NewMemStore(), def, nil, Sources{}, inmeminfra.NewMemMediaStoreProvider()); err == nil {
 		t.Error("provider without a model accepted")
 	}
-	if _, err := NewSynchronousAgent(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, nil); err == nil {
+	if _, err := NewSynchronousAgent(context.Background(), inmeminfra.NewMemStore(), def, testProvider(llm), Sources{}, nil); err == nil {
 		t.Error("nil media store provider accepted")
 	}
 }
