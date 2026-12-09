@@ -8,20 +8,35 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
+// InterruptSpec is one configured interrupt: a tool the model may call to
+// hold the arc until a human answers. The request schema is the tool's input
+// schema verbatim; the call's arguments land in the interrupt's Context, and
+// the description is what the human is asked, in words.
+//
+// There is deliberately no response schema: the answer is information the
+// model reads as a note, never something the agent validates.
+type InterruptSpec struct {
+	Name        string `json:"name" yaml:"name"`
+	Description string `json:"description" yaml:"description"`
+
+	// RequestSchema is the tool's input schema, a JSON schema as the MCP
+	// tools carry them.
+	RequestSchema any `json:"request_schema,omitempty" yaml:"request_schema,omitempty"`
+}
+
 // WithInterrupts gives an agent the interrupts its definition names. Each
 // becomes a tool that raises an arc-wide interrupt when called.
-func WithInterrupts(specs []common.InterruptSpec) AgentOption {
+func WithInterrupts(specs []InterruptSpec) AgentOption {
 	return func(a *AgentLoop) error {
 		for i, spec := range specs {
 			if spec.Name == "" {
 				return errors.New("an interrupt needs a name")
 			}
-			if slices.ContainsFunc(specs[:i], func(prev common.InterruptSpec) bool { return prev.Name == spec.Name }) {
+			if slices.ContainsFunc(specs[:i], func(prev InterruptSpec) bool { return prev.Name == spec.Name }) {
 				return fmt.Errorf("interrupt %s is declared twice", spec.Name)
 			}
 		}
@@ -33,7 +48,7 @@ func WithInterrupts(specs []common.InterruptSpec) AgentOption {
 // interruptToolSet offers one tool per configured interrupt. The tools are
 // synthesized, since they are the same whatever the interrupt asks about.
 type interruptToolSet struct {
-	specs []common.InterruptSpec
+	specs []InterruptSpec
 }
 
 // All returns one tool per interrupt, in declaration order.
@@ -55,7 +70,7 @@ func (s interruptToolSet) All() []*mcp.Tool {
 // operation says what a call by this name is: a configured interrupt, a task
 // operation, or an ordinary tool.
 func (a AgentLoop) operation(name string) taskOperation {
-	if slices.ContainsFunc(a.interruptSpecs, func(spec common.InterruptSpec) bool { return spec.Name == name }) {
+	if slices.ContainsFunc(a.interruptSpecs, func(spec InterruptSpec) bool { return spec.Name == name }) {
 		return opInterrupt
 	}
 	return classify(a.tasks, name)
@@ -108,11 +123,11 @@ func (a AgentLoop) raiseInterrupt(ctx context.Context, call *history.ToolCall, s
 }
 
 // interruptSpec returns the spec a call's name was configured with.
-func (a AgentLoop) interruptSpec(name string) common.InterruptSpec {
+func (a AgentLoop) interruptSpec(name string) InterruptSpec {
 	for _, spec := range a.interruptSpecs {
 		if spec.Name == name {
 			return spec
 		}
 	}
-	return common.InterruptSpec{}
+	return InterruptSpec{}
 }

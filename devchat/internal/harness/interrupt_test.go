@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"io"
 	"net/http"
@@ -47,7 +48,7 @@ func interruptibleModel(t *testing.T, arc string) (model, *common.FileStore) {
 		t.Fatalf("Persist: %v", err)
 	}
 
-	settings := common.AgentDefinition{Model: "openai/gpt-5"}
+	settings := catalog.AgentDefinition{Model: "openai/gpt-5"}
 	m := newModel(s, &sender{}, settings, "", newTranscript()).resize(80, 24)
 	return m, store
 }
@@ -384,7 +385,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(model.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]agent.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user one or more questions",
 		RequestSchema: questionsContext()["questions"],
@@ -644,7 +645,7 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	resolver := agent.NewFileResolver(settingsPath,
+	resolver := catalog.NewFileResolver(settingsPath,
 		map[string]agent.ToolProvider{"local": registry},
 		nil, nil,
 		agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (agent.LLM, error) {
@@ -731,7 +732,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]agent.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user",
 		RequestSchema: map[string]any{"type": "object"},
@@ -751,7 +752,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 		actor: users.Actor{UserID: "dev", TenantID: "dev"},
 	}
 
-	m := newModel(s, &sender{}, common.AgentDefinition{}, "", newTranscript()).resize(80, 24)
+	m := newModel(s, &sender{}, catalog.AgentDefinition{}, "", newTranscript()).resize(80, 24)
 
 	ctx := context.Background()
 	arc := s.newArcID()

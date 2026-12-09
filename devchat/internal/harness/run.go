@@ -6,6 +6,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
@@ -105,7 +106,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// "local" is the one task source this harness holds: the canned tasks
 	// compiled into it. Like the tools, a settings file may name no other.
 	taskSources := map[string]agent.TaskSource{"local": runner}
-	resolver := agent.NewFileResolver(settingsPath, sources, skillSources, taskSources, models, agent.DefaultModelCatalog, secrets, agent.WithLogging(logger))
+	resolver := catalog.NewFileResolver(settingsPath, sources, skillSources, taskSources, models, nil, secrets, agent.WithLogging(logger))
 
 	// The sinks report into the interface, and the interface cannot exist
 	// until the model is built, so they go through a sender that is pointed at
@@ -254,17 +255,17 @@ func writeDefaultSettings(path string) error {
 	if err := writeDefaultSkill(skillsRoot); err != nil {
 		return err
 	}
-	settings := common.AgentDefinition{
+	settings := catalog.AgentDefinition{
 		SystemPrompt: defaultSystemPrompt,
 		Model:        "openai/gpt-5",
-		Tools: []common.ToolBinding{
+		Tools: []catalog.ToolBinding{
 			{Source: "local", Name: "list_pods"},
 			{Source: "local", Name: "wait"},
 			{Source: "local", Name: "restart_deployment"},
 		},
-		Skills: []common.SkillBinding{{Source: "local", Name: defaultSkillName}},
-		Tasks:  []common.TaskBinding{{Source: "local", Name: auditTaskName}},
-		Interrupts: []common.InterruptSpec{{
+		Skills: []catalog.SkillBinding{{Source: "local", Name: defaultSkillName}},
+		Tasks:  []catalog.TaskBinding{{Source: "local", Name: auditTaskName}},
+		Interrupts: []agent.InterruptSpec{{
 			Name:        "ask_user",
 			Description: "Ask the user one or more questions. The conversation is held until they answer.",
 			RequestSchema: map[string]any{
@@ -354,14 +355,14 @@ func writeDefaultSkill(root string) error {
 // readSettings parses the settings file, for the interface as much as the
 // resolver: the header shows the model the definition names, not one the
 // process holds a pointer to.
-func readSettings(path string) (common.AgentDefinition, error) {
+func readSettings(path string) (catalog.AgentDefinition, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return common.AgentDefinition{}, err
+		return catalog.AgentDefinition{}, err
 	}
-	var settings common.AgentDefinition
+	var settings catalog.AgentDefinition
 	if err := json.Unmarshal(raw, &settings); err != nil {
-		return common.AgentDefinition{}, fmt.Errorf("parse agent definition %s: %w", path, err)
+		return catalog.AgentDefinition{}, fmt.Errorf("parse agent definition %s: %w", path, err)
 	}
 	return settings, nil
 }
@@ -369,7 +370,7 @@ func readSettings(path string) (common.AgentDefinition, error) {
 // writeSettings puts the settings back, which is how /model changes the model:
 // the file is the definition, the resolver rereads it on the next arc, and one
 // run never changes the model another arc is already asking.
-func writeSettings(path string, settings common.AgentDefinition) error {
+func writeSettings(path string, settings catalog.AgentDefinition) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}

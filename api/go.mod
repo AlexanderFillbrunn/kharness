@@ -6,12 +6,15 @@ replace fillbrunn.ai/kube-agent/proto => ../proto
 
 replace fillbrunn.ai/kube-agent/inmeminfra => ../inmeminfra
 
+replace fillbrunn.ai/kube-agent/catalog => ../catalog
+
 replace (
 	fillbrunn.ai/kube-agent/pginfra => ../pginfra
 	fillbrunn.ai/kube-agent/redisinfra => ../redisinfra
 )
 
 require (
+	fillbrunn.ai/kube-agent/catalog v0.0.0-00010101000000-000000000000
 	fillbrunn.ai/kube-agent/inmeminfra v0.0.0-00010101000000-000000000000
 	fillbrunn.ai/kube-agent/pginfra v0.0.0
 	fillbrunn.ai/kube-agent/proto v0.0.0

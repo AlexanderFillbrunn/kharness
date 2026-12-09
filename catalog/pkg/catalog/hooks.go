@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -30,7 +29,7 @@ var ErrForbidden = errors.New("forbidden")
 
 // AuthorizeRequest is one authorization question: who (Actor) wants to do
 // what (Op) to which target. Target is a *Session for session.* ops and a
-// string agent name (or *common.AgentDefinition where the hook has it) for agent.* ops.
+// string agent name (or *AgentDefinition where the hook has it) for agent.* ops.
 type AuthorizeRequest struct {
 	Actor  users.Actor
 	Op     Op
@@ -51,7 +50,7 @@ type AuthorizeDecision struct {
 type Change struct {
 	Block  bool
 	Reason string
-	Set    any `json:"set,omitempty"` // *Session or *common.AgentDefinition, as the hook's target
+	Set    any `json:"set,omitempty"` // *Session or *AgentDefinition, as the hook's target
 }
 
 // Validate checks a Change: a block must carry a reason.
@@ -98,10 +97,10 @@ type Hooks struct {
 	BeforeSessionDelete func(ctx context.Context, s *Session) (Change, error)
 	AfterSessionDelete  func(ctx context.Context, id string)
 
-	BeforeAgentCreate func(ctx context.Context, a *common.AgentDefinition) (Change, error)
-	AfterAgentCreate  func(ctx context.Context, a *common.AgentDefinition)
-	BeforeAgentUpdate func(ctx context.Context, a *common.AgentDefinition) (Change, error)
-	AfterAgentUpdate  func(ctx context.Context, a *common.AgentDefinition)
+	BeforeAgentCreate func(ctx context.Context, a *AgentDefinition) (Change, error)
+	AfterAgentCreate  func(ctx context.Context, a *AgentDefinition)
+	BeforeAgentUpdate func(ctx context.Context, a *AgentDefinition) (Change, error)
+	AfterAgentUpdate  func(ctx context.Context, a *AgentDefinition)
 	BeforeAgentDelete func(ctx context.Context, name string) (Change, error)
 	AfterAgentDelete  func(ctx context.Context, name string)
 

@@ -37,19 +37,19 @@ func snapshotLog(t *testing.T, store *RedisEventStore) []*events.Event {
 	}
 	compacted := &events.Event{
 		SessionID: "session", ID: "compacted-1", Timestamp: time.Now().UTC(),
-		Typ: events.CompactedEventType, // no correlation ID: a fact about the session
+		Typ:     events.CompactedEventType, // no correlation ID: a fact about the session
 		Payload: events.CompactedPayload{ThroughSeq: 1, Summary: "summary", Method: "prune"},
 	}
 
 	var stored []*events.Event
 	for _, ev := range []*events.Event{
 		userMessage("session", arc1, "audit the cluster"),       // seq 0
-		assistantMessage("session", arc1, "starting the audit"),  // seq 1
-		invoke,                                                   // seq 2
-		noise("n-1"),                                             // seq 3, correlated to the task
-		userMessage("session", arc2, "what happened?"),           // seq 4
-		compacted,                                                // seq 5
-		noise("n-2"),                                             // seq 6, correlated to the task
+		assistantMessage("session", arc1, "starting the audit"), // seq 1
+		invoke,       // seq 2
+		noise("n-1"), // seq 3, correlated to the task
+		userMessage("session", arc2, "what happened?"), // seq 4
+		compacted,    // seq 5
+		noise("n-2"), // seq 6, correlated to the task
 	} {
 		persisted, err := store.Persist(ctx, ev)
 		if err != nil {

@@ -49,7 +49,8 @@ holding everything only framework consumers need: the storage contracts
 (`AgentStore`/`SessionStore`/`Session`/mem stores, moved from
 `proto/pkg/catalog`), the API DTOs (from `proto/pkg/api`), the definition
 types (moved from `proto/pkg/common/definition.go`), `ModelCatalog` +
-`LookupModel` + `DefaultModelCatalog`, and the resolver layer moved out of
+`LookupModel` (no built-in catalog of well-known models — the facts go stale),
+and the resolver layer moved out of
 agent core (`FileResolver`, `CatalogResolver`, `buildAgent`, `Select*`,
 `enrichConfig`, the definition-based compactor builder). api and devchat
 import this instead of reaching into agent for resolvers.
@@ -188,8 +189,8 @@ internal `inmeminfra.MemWorkQueue` (leases and cancels stay in-memory and
 hidden),
 with `Ask` (persist + enqueue, returns the arc ID), `AskAndWait` (waits on
 the queue's settled hook), `AnswerInterrupt`, `Cancel`, `History`, `Stop`
-(drains), and `Reports()` — the task ingress built inside over the pool's
-own persistor and queue, which a task runner attaches to.
+(drains), and `Report` — the one way into the task ingress built inside over
+the pool's own persistor and queue; the agent ID is stamped by the agent.
 
 Migration order
 --------------------

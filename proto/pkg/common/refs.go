@@ -9,6 +9,21 @@
 // can depend on it without depending on the agent.
 package common
 
+import (
+	"fmt"
+	"strings"
+)
+
+// SplitRef splits a "<source>/<name>" reference on the first "/". A ref
+// without "/" is an error, never a guess.
+func SplitRef(ref string) (source, name string, err error) {
+	source, name, ok := strings.Cut(ref, "/")
+	if !ok || source == "" || name == "" {
+		return "", "", fmt.Errorf("catalog: %q is not a \"<source>/<name>\" reference", ref)
+	}
+	return source, name, nil
+}
+
 // ArcRef names one arc well enough to find it from any process. An arc ID is
 // unique on its own, but nothing that stores, locks or routes by arc can be
 // partitioned by session without being told the session as well, and a worker

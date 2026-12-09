@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	apiproto "fillbrunn.ai/kube-agent/proto/pkg/api"
+	apiproto "fillbrunn.ai/kube-agent/catalog/pkg/api"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -505,7 +505,7 @@ func TestAgentAccessModes(t *testing.T) {
 
 	srv2, _, _, _, _ := newTestServer(t)
 	srv2.AgentAccess = AgentReadOnly
-	if err := srv2.Agents.CreateAgent(context.Background(), common.AgentDefinition{Name: "a1"}); err != nil {
+	if err := srv2.Agents.CreateAgent(context.Background(), catalog.AgentDefinition{Name: "a1"}); err != nil {
 		t.Fatal(err)
 	}
 	if rec := do(t, srv2, "GET", "/api/v1/agents/a1", nil); rec.Code != http.StatusOK {

@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 
-	apiproto "fillbrunn.ai/kube-agent/proto/pkg/api"
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	apiproto "fillbrunn.ai/kube-agent/catalog/pkg/api"
+	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"

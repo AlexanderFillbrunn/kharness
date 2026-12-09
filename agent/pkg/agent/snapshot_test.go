@@ -178,7 +178,7 @@ func TestCompactionWorkerSavesASnapshotAfterTheCompacted(t *testing.T) {
 		requestEvent(5, "a1", "req-1", -1),
 		suspendEvent(6, "a1", "req-1"),
 	)
-	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(prunePlan()),
+	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(pruneCompaction()),
 		inmeminfra.NewMemSessionLease(), &fakeArcEnqueuer{}, history.DefaultModes(), inmeminfra.NewMemMediaStoreProvider(),
 		WithCompactionSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {

@@ -3,9 +3,11 @@ go 1.27.1
 use (
 	./agent
 	./api
+	./catalog
 	./devchat
 	./inmeminfra
 	./pginfra
 	./proto
+	./ready
 	./redisinfra
 )

@@ -64,5 +64,3 @@ func TestTokenBrokerRoutesBySession(t *testing.T) {
 	default:
 	}
 }
-
-

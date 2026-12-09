@@ -6,8 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -51,7 +50,7 @@ func TestCatalogRoundTripAndFK(t *testing.T) {
 	}
 
 	c := NewCatalog(db)
-	def := common.AgentDefinition{Name: "helper", Description: "d", Data: map[string]any{"tier": "gold"}}
+	def := catalog.AgentDefinition{Name: "helper", Description: "d", Data: map[string]any{"tier": "gold"}}
 	if err := c.Agents.CreateAgent(ctx, def); err != nil {
 		t.Fatalf("CreateAgent: %v", err)
 	}
