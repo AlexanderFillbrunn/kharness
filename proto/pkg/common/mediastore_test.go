@@ -7,9 +7,7 @@ import (
 )
 
 // The in-memory media store and provider (MemMediaStore,
-// MemMediaStoreProvider) and their tests, including the
-// PrefixMediaStoreProvider decoration test that uses them as the base, live
-// in the inmeminfra module.
+// MemMediaStoreProvider) live in the inmeminfra module.
 
 func TestFileMediaStoreProviderNamespacesByDirectory(t *testing.T) {
 	ctx := context.Background()

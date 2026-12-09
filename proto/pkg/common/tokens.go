@@ -53,5 +53,4 @@ type TokenBroker interface {
 	Subscribe(ctx context.Context, sessionID string) (<-chan StreamToken, func(), error)
 }
 
-// MemTokenBroker, the in-memory TokenBroker, lives in the inmeminfra module,
-// like every in-memory implementation of these contracts.
+// MemTokenBroker, the in-memory TokenBroker, lives in the inmeminfra module.

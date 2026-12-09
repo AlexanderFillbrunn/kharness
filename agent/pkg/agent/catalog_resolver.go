@@ -49,8 +49,8 @@ func NewCatalogResolver(agents catalog.AgentStore, toolSources map[string]ToolPr
 
 // WithoutAgentCache disables the built-agent cache and returns the resolver:
 // every ResolveAgent then reads the definition and rebuilds, so a changed
-// definition is picked up immediately at the cost of a build per arc. The
-// default caches per definition and rebuilds only when UpdatedAt moves.
+// definition is picked up immediately. The default caches per definition
+// and rebuilds only when UpdatedAt moves.
 func (c *CatalogResolver) WithoutAgentCache() *CatalogResolver {
 	c.cache = false
 	return c

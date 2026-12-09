@@ -70,9 +70,7 @@ return 0
 // own token. The TTL is the backstop for a holder that dies without
 // releasing, and it is also the honest limit of what the lease promises: the
 // lease contracts in pkg/agent have no fencing, so a holder whose TTL
-// expired can still be writing, and the persistor cannot detect it. A
-// generous TTL makes that a run finishing late rather than a run overlapping
-// its successor, which is why the default is minutes and not seconds.
+// expired can still be writing, and the persistor cannot detect it.
 type keyLease struct {
 	client *redis.Client
 	ttl    time.Duration

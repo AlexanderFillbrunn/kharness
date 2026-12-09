@@ -158,9 +158,7 @@ func TestTheGuardOnlyAsksAboutWritesThatStartWork(t *testing.T) {
 	}
 }
 
-// The guard holds nothing between writes. It used to remember the arcs it had
-// refused, which raced between the runs sharing one persistor and saved about
-// one read, since a refusal ends the run at the first dispatch it reaches.
+// The guard holds nothing between writes.
 func TestTheGuardRemembersNothingBetweenWrites(t *testing.T) {
 	cancels := &cancelledArcs{arcs: map[string]*events.Event{testArcID: cancelOf(testArcID)}}
 	guarded := common.GuardCancellation(&fakePersistor{next: 1}, cancels)

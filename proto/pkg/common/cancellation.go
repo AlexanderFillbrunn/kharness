@@ -41,11 +41,8 @@ type CancelSource interface {
 // task the log shows cancelled is refused the same way — the whole batch,
 // ErrCancelled, nothing written.
 //
-// It remembers nothing between writes. A cancelled arc or task is read again
-// on every guarded write, which costs one read for a run that is about to end
-// anyway: the refusal ends the run at the first dispatch it reaches, so a
-// cache of already-cancelled records saved about one read while racing between
-// the runs that share a persistor and growing for the life of the process.
+// It remembers nothing between writes: a cancelled arc or task is read again
+// on every guarded write.
 func GuardCancellation(persistor EventPersistor, cancels CancelSource) EventPersistor {
 	return &guardedPersistor{persistor: persistor, cancels: cancels}
 }

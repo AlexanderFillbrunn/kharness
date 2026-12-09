@@ -78,8 +78,7 @@ func (failingPersistor) SaveSnapshot(context.Context, string, *history.History) 
 
 // sliceStore is a minimal in-test EventPersistor plus the one session read:
 // events appended in order with the session's next seq, read back whole. The
-// real in-memory log store lives in the inmeminfra module; proto's tests only
-// need this much.
+// real in-memory log store lives in the inmeminfra module.
 type sliceStore struct {
 	mu   sync.Mutex
 	logs map[string][]*events.Event

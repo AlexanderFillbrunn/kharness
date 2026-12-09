@@ -14,8 +14,8 @@ import (
 )
 
 // Store is the log a Local runs on: write, read, and the cancel checks the
-// write guard makes. inmeminfra.MemStore and common.FileStore satisfy it as they
-// stand; a service's store (pginfra, redisinfra) satisfies it the same way.
+// write guard makes. inmeminfra.MemStore and common.FileStore satisfy it; a
+// service's store (pginfra, redisinfra) satisfies it the same way.
 type Store interface {
 	common.EventPersistor
 	common.EventSource
