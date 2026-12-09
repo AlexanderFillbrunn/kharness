@@ -31,64 +31,6 @@ type Model struct {
 	DefaultTaskRole string `yaml:"default_task_role"`
 }
 
-// DefaultContextWindow is the context window a model unknown to the catalog
-// is assumed to have.
-const DefaultContextWindow = 32000
-
-// ModelCatalog looks up the facts of a model by its "<source>/<name>"
-// reference. A miss is not an error: the caller falls back to DefaultModel.
-type ModelCatalog interface {
-	Lookup(ref string) (Model, bool)
-}
-
-// MapModelCatalog is a ModelCatalog over a static map, keyed by
-// "<source>/<name>" or by the bare model name.
-type MapModelCatalog map[string]Model
-
-// Lookup returns the model the ref names, or false. The full
-// "<source>/<name>" key wins over the bare model name.
-func (m MapModelCatalog) Lookup(ref string) (Model, bool) {
-	if v, ok := m[ref]; ok {
-		return v, true
-	}
-	_, name, err := common.SplitRef(ref)
-	if err != nil {
-		return Model{}, false
-	}
-	if v, ok := m[name]; ok {
-		return v, true
-	}
-	return Model{}, false
-}
-
-// DefaultModel is the fallback for a model the catalog does not know: it
-// still runs, with the default context window and the default API.
-func DefaultModel(ref string) Model {
-	return Model{Ref: ref, API: APIOpenAIChat, ContextWindow: DefaultContextWindow, DefaultTaskRole: "user"}
-}
-
-// DefaultModelCatalog is the built-in catalog of well-known models.
-var DefaultModelCatalog = MapModelCatalog{
-	"gpt-5":           {Ref: "gpt-5", API: APIOpenAIResponses, ContextWindow: 400000, Reasoning: true, DefaultTaskRole: "developer"},
-	"gpt-5-mini":      {Ref: "gpt-5-mini", API: APIOpenAIResponses, ContextWindow: 400000, Reasoning: true, DefaultTaskRole: "developer"},
-	"gpt-4o":          {Ref: "gpt-4o", API: APIOpenAIChat, ContextWindow: 128000, DefaultTaskRole: "developer"},
-	"gpt-4o-mini":     {Ref: "gpt-4o-mini", API: APIOpenAIChat, ContextWindow: 128000, DefaultTaskRole: "developer"},
-	"claude-sonnet-4": {Ref: "claude-sonnet-4", API: APIAnthropic, ContextWindow: 200000, Reasoning: true, DefaultTaskRole: "user"},
-	"claude-opus-4":   {Ref: "claude-opus-4", API: APIAnthropic, ContextWindow: 200000, Reasoning: true, DefaultTaskRole: "user"},
-}
-
-// LookupModel resolves a "<source>/<name>" ref to its catalog facts, falling
-// back to DefaultModel where the catalog does not know it.
-func LookupModel(c ModelCatalog, ref string) Model {
-	if c != nil {
-		if m, ok := c.Lookup(ref); ok {
-			m.Ref = ref
-			return m
-		}
-	}
-	return DefaultModel(ref)
-}
-
 // ModelFactory builds the model for one model of a source from an
 // already-resolved credential: the source's base URL & co. are captured in
 // the closure, and the credential, the session-scoped media store and the

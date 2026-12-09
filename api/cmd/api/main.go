@@ -34,8 +34,8 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"fillbrunn.ai/kube-agent/api/pkg/api"
+	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"fillbrunn.ai/kube-agent/pginfra/pkg/pginfra"
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/webhooks"
 	"fillbrunn.ai/kube-agent/redisinfra/pkg/redisinfra"

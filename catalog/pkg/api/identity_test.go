@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	apiproto "fillbrunn.ai/kube-agent/proto/pkg/api"
+	apiproto "fillbrunn.ai/kube-agent/catalog/pkg/api"
 )
 
 func TestHeaderIdentityDefaults(t *testing.T) {

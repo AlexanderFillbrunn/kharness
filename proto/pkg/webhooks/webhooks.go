@@ -1,6 +1,6 @@
 // Package webhooks is the generic webhook delivery core shared by the agent's
 // run hooks (agent/pkg/agent) and the catalog's lifecycle hooks
-// (proto/pkg/catalog): a Dispatcher POSTs JSON envelopes to per-event URLs,
+// (catalog/pkg/catalog): a Dispatcher POSTs JSON envelopes to per-event URLs,
 // synchronously (deciding) or queued asynchronously (notifying), with HMAC
 // signing, retries with backoff, a circuit breaker per URL and a bounded
 // queue that drops the newest delivery, logged, when full. Unlike the rest of

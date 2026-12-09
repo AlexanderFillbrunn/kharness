@@ -1,7 +1,9 @@
-// Package catalog holds the contracts of the agent/session catalog: the
-// records, the store interfaces, and the in-memory stores for tests and
-// single-process runs. The api module is one implementation of the API on
-// top of these; another host can build its own on the same contracts.
+// Package catalog holds everything only framework consumers need: the
+// agent/session catalog contracts (records, store interfaces, in-memory
+// stores), the agent definition types, the model catalog, the resolver layer
+// (FileResolver, CatalogResolver, Select*, buildAgent) and the
+// definition-based compactor builder. The api module is one consumer of
+// these contracts; another host can build its own.
 //
 // Data on both records is the overflow channel for custom tables: the harness
 // never reads it, only lifecycle hooks do. Built-in tables keep a data jsonb
@@ -16,12 +18,11 @@ import (
 	"sync"
 	"time"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
-// common.AgentDefinition is one agent definition as the stores keep it; see
+// AgentDefinition is one agent definition as the stores keep it; see
 // definition.go.
 
 // Session is one conversation with one agent, as the stores keep it. The
@@ -52,10 +53,10 @@ var ErrNotFound = errors.New("not found")
 
 // AgentStore keeps agent definitions.
 type AgentStore interface {
-	CreateAgent(ctx context.Context, def common.AgentDefinition) error
-	ListAgents(ctx context.Context) ([]common.AgentDefinition, error)
-	GetAgent(ctx context.Context, name string) (*common.AgentDefinition, error)
-	UpdateAgent(ctx context.Context, def common.AgentDefinition) error
+	CreateAgent(ctx context.Context, def AgentDefinition) error
+	ListAgents(ctx context.Context) ([]AgentDefinition, error)
+	GetAgent(ctx context.Context, name string) (*AgentDefinition, error)
+	UpdateAgent(ctx context.Context, def AgentDefinition) error
 	DeleteAgent(ctx context.Context, name string) error
 }
 
@@ -73,15 +74,15 @@ type SessionStore interface {
 // runs.
 type MemAgentStore struct {
 	mu     sync.Mutex
-	agents map[string]common.AgentDefinition
+	agents map[string]AgentDefinition
 }
 
 // NewMemAgentStore returns an empty in-memory agent store.
 func NewMemAgentStore() *MemAgentStore {
-	return &MemAgentStore{agents: map[string]common.AgentDefinition{}}
+	return &MemAgentStore{agents: map[string]AgentDefinition{}}
 }
 
-func (c *MemAgentStore) CreateAgent(_ context.Context, def common.AgentDefinition) error {
+func (c *MemAgentStore) CreateAgent(_ context.Context, def AgentDefinition) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
@@ -93,10 +94,10 @@ func (c *MemAgentStore) CreateAgent(_ context.Context, def common.AgentDefinitio
 	return nil
 }
 
-func (c *MemAgentStore) ListAgents(_ context.Context) ([]common.AgentDefinition, error) {
+func (c *MemAgentStore) ListAgents(_ context.Context) ([]AgentDefinition, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := make([]common.AgentDefinition, 0, len(c.agents))
+	out := make([]AgentDefinition, 0, len(c.agents))
 	for _, a := range c.agents {
 		out = append(out, a)
 	}
@@ -104,7 +105,7 @@ func (c *MemAgentStore) ListAgents(_ context.Context) ([]common.AgentDefinition,
 	return out, nil
 }
 
-func (c *MemAgentStore) GetAgent(_ context.Context, name string) (*common.AgentDefinition, error) {
+func (c *MemAgentStore) GetAgent(_ context.Context, name string) (*AgentDefinition, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	a, ok := c.agents[name]
@@ -114,7 +115,7 @@ func (c *MemAgentStore) GetAgent(_ context.Context, name string) (*common.AgentD
 	return &a, nil
 }
 
-func (c *MemAgentStore) UpdateAgent(_ context.Context, def common.AgentDefinition) error {
+func (c *MemAgentStore) UpdateAgent(_ context.Context, def AgentDefinition) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	old, ok := c.agents[def.Name]

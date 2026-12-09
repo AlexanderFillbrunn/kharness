@@ -55,7 +55,7 @@ type AgentLoop struct {
 	// interruptSpecs are the configured interrupts, in declaration order.
 	// Nil and empty for an agent with no interrupts configured, in which
 	// case no tool raises one.
-	interruptSpecs []common.InterruptSpec
+	interruptSpecs []InterruptSpec
 
 	// hooks are the agent's extension points, consulted at the points the
 	// Hooks struct names. The zero value has no hooks and changes nothing.

@@ -1,9 +1,9 @@
-package common
+package catalog
 
 import (
-	"fmt"
-	"strings"
 	"time"
+
+	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 )
 
 // AgentDefinition is one agent as the catalog stores it and as a settings
@@ -29,10 +29,8 @@ type AgentDefinition struct {
 	UpdatedAt time.Time      `json:"updated_at,omitempty" yaml:"updated_at,omitempty"`
 }
 
-// ToolBinding names one tool a definition wants — the source that runs it
-// and the tool's name there — plus agent-level settings for it (approval,
-// timeouts, ...) added as fields later. A source is a provider the process
-// already holds, so a definition can pick its tools but never invent them.
+// ToolBinding names one tool a definition wants: the source holds the tool,
+// the name is what the model calls.
 type ToolBinding struct {
 	Source string `json:"source" yaml:"source"`
 	Name   string `json:"name" yaml:"name"`
@@ -53,20 +51,9 @@ type TaskBinding struct {
 }
 
 // InterruptSpec is one configured interrupt: a tool the model may call to
-// hold the arc until a human answers. The request schema is the tool's input
-// schema verbatim; the call's arguments land in the interrupt's Context, and
-// the description is what the human is asked, in words.
-//
-// There is deliberately no response schema: the answer is information the
-// model reads as a note, never something the agent validates.
-type InterruptSpec struct {
-	Name        string `json:"name" yaml:"name"`
-	Description string `json:"description" yaml:"description"`
-
-	// RequestSchema is the tool's input schema, a JSON schema as the MCP
-	// tools carry them.
-	RequestSchema any `json:"request_schema,omitempty" yaml:"request_schema,omitempty"`
-}
+// hold the arc until a human answers. It is the agent's own type, so a
+// definition and the agent that runs it share one shape.
+type InterruptSpec = agent.InterruptSpec
 
 // CompactionDefinition is what a definition says about compaction. Empty
 // Method disables compaction.
@@ -95,14 +82,4 @@ type CompactionDefinition struct {
 	// ArcThresholdTokens is the arc size that moves the cut to the arc's
 	// live boundary.
 	ArcThresholdTokens int `json:"arc_threshold_tokens,omitempty" yaml:"arc_threshold_tokens,omitempty"`
-}
-
-// SplitRef splits a "<source>/<name>" reference on the first "/". A ref
-// without "/" is an error, never a guess.
-func SplitRef(ref string) (source, name string, err error) {
-	source, name, ok := strings.Cut(ref, "/")
-	if !ok || source == "" || name == "" {
-		return "", "", fmt.Errorf("catalog: %q is not a \"<source>/<name>\" reference", ref)
-	}
-	return source, name, nil
 }
