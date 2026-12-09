@@ -357,6 +357,11 @@ type Arc struct {
 	// order: each one holds the whole arc until a human answers it. A call
 	// interrupted individually carries its own interrupt on the call.
 	Interrupts []*Interrupt `json:"interrupts,omitempty"`
+
+	// ActivatedDeferredTools holds the names of the arc's deferred tools that
+	// ACTIVATE_DEFERRED_TOOLS records have declared to the model, so the fold
+	// alone says which deferred tools this branch offers.
+	ActivatedDeferredTools map[string]bool `json:"activated_deferred_tools,omitempty"`
 }
 
 // Status computes the status of an arc. It is not a field lookup and should be
@@ -766,6 +771,7 @@ var applyFuncs = map[events.EventType]applyFunc{
 	events.CompactionRequestedEventType:     (*History).applyCompactionRequested,
 	events.ArcSuspendedEventType:            (*History).applyArcSuspended,
 	events.CompactedEventType:               (*History).applyCompacted,
+	events.ActivateDeferredToolsEventType:   (*History).applyActivateDeferredTools,
 }
 
 // applyEvent routes an event to its fold function.

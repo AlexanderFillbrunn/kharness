@@ -30,10 +30,13 @@ type AgentDefinition struct {
 }
 
 // ToolBinding names one tool a definition wants: the source holds the tool,
-// the name is what the model calls.
+// the name is what the model calls. A deferred binding is not declared to the
+// model up front; it is offered through the search_tools tool and declared
+// only once an ACTIVATE_DEFERRED_TOOLS record activates it.
 type ToolBinding struct {
-	Source string `json:"source" yaml:"source"`
-	Name   string `json:"name" yaml:"name"`
+	Source   string `json:"source" yaml:"source"`
+	Name     string `json:"name" yaml:"name"`
+	Deferred bool   `json:"deferred,omitempty" yaml:"deferred,omitempty"`
 }
 
 // SkillBinding names one skill a definition wants, like a tool binding.

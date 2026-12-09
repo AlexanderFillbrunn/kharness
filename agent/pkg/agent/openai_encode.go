@@ -268,12 +268,19 @@ func vendorToolCallIDs(t *history.ModelTranscript) map[string]string {
 	return ids
 }
 
-// encodeTools renders the registry as the request's tool list.
+// encodeTools renders the registry as the request's tool list. The Chat
+// Completions wire format has a single tools array, so deferred tools activated
+// for this request are appended after the top-level tools: the array's
+// top-level prefix then stays byte-identical across activations, which is what
+// a provider's prefix cache keys on. Encoders for APIs with a native
+// additional-tools channel should send SplitRequestTools' second list there
+// instead.
 func encodeTools(set ToolSet) []openAITool {
 	if set == nil {
 		return nil
 	}
-	tools := set.All()
+	topLevel, deferredActivated := SplitRequestTools(set.All())
+	tools := append(topLevel, deferredActivated...)
 	encoded := make([]openAITool, 0, len(tools))
 	for _, tool := range tools {
 		encoded = append(encoded, openAITool{

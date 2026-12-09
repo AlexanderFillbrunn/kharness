@@ -83,6 +83,9 @@ func (JSONCodec) Decode(t EventType, data []byte) (EventPayload, error) {
 	case CompactedEventType:
 		var p CompactedPayload
 		return p, json.Unmarshal(data, &p)
+	case ActivateDeferredToolsEventType:
+		var p ActivateDeferredToolsPayload
+		return p, json.Unmarshal(data, &p)
 	default:
 		return nil, fmt.Errorf("unrecognized event type %q", t)
 	}

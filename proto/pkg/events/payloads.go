@@ -511,3 +511,16 @@ func (CompactedPayload) EventType() EventType {
 	return CompactedEventType
 }
 func (CompactedPayload) eventPayload() {}
+
+// ActivateDeferredToolsPayload records that the search_tools call named by the
+// event's causation ID activated deferred tools: each name is a tool that was
+// deferred at binding time and is declared to the model from here on, on this
+// arc's branch. The event correlates to the arc the activation belongs to.
+type ActivateDeferredToolsPayload struct {
+	ToolNames []string `json:"tool_names"`
+}
+
+func (ActivateDeferredToolsPayload) EventType() EventType {
+	return ActivateDeferredToolsEventType
+}
+func (ActivateDeferredToolsPayload) eventPayload() {}
