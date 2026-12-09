@@ -8,23 +8,28 @@ import (
 // The deferred-tool activation record round-trips through the JSON codec as
 // its concrete payload type, so a log line written by one process decodes in
 // another.
-func TestActivateDeferredToolsPayloadRoundTrip(t *testing.T) {
+func TestDeferredToolsPayloadsRoundTrip(t *testing.T) {
 	codec := JSONCodec{}
-	payload := ActivateDeferredToolsPayload{ToolNames: []string{"restart_deployment", "list_pods"}}
-	encoded, err := codec.Encode(payload)
-	if err != nil {
-		t.Fatalf("encode: %v", err)
+	payloads := []EventPayload{
+		ActivateDeferredToolsPayload{ToolNames: []string{"restart_deployment", "list_pods"}},
+		DeactivateDeferredToolsPayload{ToolNames: []string{"list_pods"}},
 	}
-	decoded, err := codec.Decode(ActivateDeferredToolsEventType, encoded)
-	if err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	again, err := json.Marshal(decoded)
-	if err != nil {
-		t.Fatalf("re-marshal: %v", err)
-	}
-	if string(again) != string(encoded) {
-		t.Errorf("round trip changed the payload:\n got %s\nwant %s", again, encoded)
+	for _, payload := range payloads {
+		encoded, err := codec.Encode(payload)
+		if err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+		decoded, err := codec.Decode(payload.EventType(), encoded)
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		again, err := json.Marshal(decoded)
+		if err != nil {
+			t.Fatalf("re-marshal: %v", err)
+		}
+		if string(again) != string(encoded) {
+			t.Errorf("round trip changed the payload:\n got %s\nwant %s", again, encoded)
+		}
 	}
 }
 

@@ -37,6 +37,34 @@ func TestFoldCollectsActivatedDeferredToolsSessionWide(t *testing.T) {
 	}
 }
 
+// A DEACTIVATE_DEFERRED_TOOLS record removes names from the session-level set;
+// removing a name that is not active changes nothing.
+func TestFoldDeactivatesDeferredTools(t *testing.T) {
+	start := time.Date(2026, time.November, 19, 9, 0, 0, 0, time.UTC)
+	arc := "arc-1"
+	user := users.Actor{UserID: "user-1", TenantID: "tenant-1"}
+
+	log := []*events.Event{
+		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("hi"), Actor: user}},
+		{ID: "act-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.ActivateDeferredToolsEventType, CorrelationID: &arc, Payload: events.ActivateDeferredToolsPayload{ToolNames: []string{"restart_deployment", "list_pods", "scale"}}},
+		{ID: "deact-1", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.DeactivateDeferredToolsEventType, CorrelationID: &arc, Payload: events.DeactivateDeferredToolsPayload{ToolNames: []string{"list_pods", "never-active"}}},
+	}
+
+	h := foldEvents(t, log)
+	got := h.ActivatedDeferredTools
+	if got["list_pods"] {
+		t.Errorf("list_pods still active after deactivation")
+	}
+	for _, name := range []string{"restart_deployment", "scale"} {
+		if !got[name] {
+			t.Errorf("activated[%s] = false, want true", name)
+		}
+	}
+	if len(got) != 2 {
+		t.Errorf("activated = %v, want exactly restart_deployment and scale", got)
+	}
+}
+
 // An activation against an arc the fold does not know is rejected, like the
 // other arc-scoped records.
 func TestFoldRejectsActivationForAnUnknownArc(t *testing.T) {

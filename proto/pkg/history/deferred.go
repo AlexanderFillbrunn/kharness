@@ -32,3 +32,23 @@ func (h *History) applyActivateDeferredTools(ev *events.Event, state *FoldState)
 	}
 	return nil
 }
+
+// applyDeactivateDeferredTools withdraws deferred tools from the session's
+// declared set, the inverse of applyActivateDeferredTools. Removing a name that
+// is not active changes nothing.
+func (h *History) applyDeactivateDeferredTools(ev *events.Event, state *FoldState) error {
+	pl, ok := ev.Payload.(events.DeactivateDeferredToolsPayload)
+	if !ok {
+		return errors.New("expected payload type to be DeactivateDeferredToolsPayload")
+	}
+	if ev.CorrelationID == nil {
+		return fmt.Errorf("event %q of type %q has no correlation ID", ev.ID, ev.Typ)
+	}
+	if _, ok := state.arcs[*ev.CorrelationID]; !ok {
+		return fmt.Errorf("no arc with ID=%s found for deferred tool deactivation", *ev.CorrelationID)
+	}
+	for _, name := range pl.ToolNames {
+		delete(h.ActivatedDeferredTools, name)
+	}
+	return nil
+}

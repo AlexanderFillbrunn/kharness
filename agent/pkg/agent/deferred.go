@@ -58,8 +58,9 @@ func MarkDeferredTool(tool *mcp.Tool, value string) *mcp.Tool {
 	return &marked
 }
 
-// searchToolsTool is the one synthesized tool a deferred binding adds to the
-// request: it searches the deferred tools and activates the matches.
+// searchToolsTool and removeToolsTool are the synthesized tools a deferred
+// binding adds to the request: they activate and deactivate deferred tools.
+// Both are offered only when deferred tools exist.
 func searchToolsTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name: events.SearchToolsToolName,
@@ -74,6 +75,26 @@ func searchToolsTool() *mcp.Tool {
 				},
 			},
 			"required": []string{"query"},
+		},
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}
+}
+
+func removeToolsTool() *mcp.Tool {
+	return &mcp.Tool{
+		Name: events.RemoveToolsToolName,
+		Description: "Deactivate tools that were activated earlier, so they are no longer offered to you. " +
+			"Only activated deferred tools can be removed.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"names": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string"},
+					"description": "The names of the activated tools to remove.",
+				},
+			},
+			"required": []string{"names"},
 		},
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}
@@ -110,7 +131,7 @@ func (a AgentLoop) requestTools(state *agentState) []*mcp.Tool {
 	if len(deferred) == 0 {
 		return top
 	}
-	top = append(top, searchToolsTool())
+	top = append(top, searchToolsTool(), removeToolsTool())
 	activated := state.history.ActivatedDeferredTools
 	var active []*mcp.Tool
 	for _, tool := range deferred {
@@ -198,4 +219,59 @@ func searchResult(query string, matches []*mcp.Tool) string {
 		names = append(names, tool.Name)
 	}
 	return fmt.Sprintf("activated deferred tools for %q: %s. They are available from the next turn on.", query, strings.Join(names, ", "))
+}
+
+// removeDeferredTools runs a remove_tools call: it withdraws the named tools
+// from the session's activated set, recording a DEACTIVATE_DEFERRED_TOOLS event
+// for the ones that were active, and settles the call with what was removed.
+// The event and the call's result go in one write, like searchDeferredTools.
+func (a AgentLoop) removeDeferredTools(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
+	names := stringSliceArg(args, "names")
+	activated := state.history.ActivatedDeferredTools
+	var removed []string
+	for _, name := range names {
+		if activated[name] {
+			removed = append(removed, name)
+		}
+	}
+	slices.Sort(removed)
+
+	var evs []*events.Event
+	if len(removed) > 0 {
+		evs = append(evs, &events.Event{
+			Typ:           events.DeactivateDeferredToolsEventType,
+			CorrelationID: &state.arc.ID,
+			Payload:       events.DeactivateDeferredToolsPayload{ToolNames: removed},
+		})
+	}
+	evs = append(evs, callResult(call, ToolOutcome{Result: removeResult(names, removed)}, state.arc.ID))
+	_, err := a.persistAndFold(ctx, state, evs...)
+	return err
+}
+
+func removeResult(requested, removed []string) string {
+	if len(removed) == 0 {
+		return fmt.Sprintf("none of %v is an activated deferred tool; nothing was removed", requested)
+	}
+	return fmt.Sprintf("deactivated deferred tools: %s. They are no longer offered from the next turn on.", strings.Join(removed, ", "))
+}
+
+// stringSliceArg reads one string-array argument out of a call's arguments,
+// which the log holds as decoded JSON.
+func stringSliceArg(args any, key string) []string {
+	fields, ok := args.(map[string]any)
+	if !ok {
+		return nil
+	}
+	items, ok := fields[key].([]any)
+	if !ok {
+		return nil
+	}
+	values := make([]string, 0, len(items))
+	for _, item := range items {
+		if value, ok := item.(string); ok && value != "" {
+			values = append(values, value)
+		}
+	}
+	return values
 }

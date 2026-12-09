@@ -774,6 +774,7 @@ var applyFuncs = map[events.EventType]applyFunc{
 	events.ArcSuspendedEventType:            (*History).applyArcSuspended,
 	events.CompactedEventType:               (*History).applyCompacted,
 	events.ActivateDeferredToolsEventType:   (*History).applyActivateDeferredTools,
+	events.DeactivateDeferredToolsEventType: (*History).applyDeactivateDeferredTools,
 }
 
 // applyEvent routes an event to its fold function.

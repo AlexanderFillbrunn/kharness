@@ -182,6 +182,8 @@ func (a AgentLoop) runCall(ctx context.Context, call *history.ToolCall, args any
 		return a.raiseInterrupt(ctx, call, state)
 	case opSearchTools:
 		return a.searchDeferredTools(ctx, call, args, state)
+	case opRemoveTools:
+		return a.removeDeferredTools(ctx, call, args, state)
 	default:
 		return a.runToolCall(ctx, call, args, state)
 	}

@@ -524,3 +524,15 @@ func (ActivateDeferredToolsPayload) EventType() EventType {
 	return ActivateDeferredToolsEventType
 }
 func (ActivateDeferredToolsPayload) eventPayload() {}
+
+// DeactivateDeferredToolsPayload records that deferred tools activated earlier
+// are withdrawn from the model again, the inverse of ActivateDeferredToolsPayload.
+// The event correlates to the arc the remove_tools call ran in.
+type DeactivateDeferredToolsPayload struct {
+	ToolNames []string `json:"tool_names"`
+}
+
+func (DeactivateDeferredToolsPayload) EventType() EventType {
+	return DeactivateDeferredToolsEventType
+}
+func (DeactivateDeferredToolsPayload) eventPayload() {}

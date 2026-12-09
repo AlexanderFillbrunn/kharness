@@ -310,6 +310,9 @@ const (
 	// opSearchTools is a call to the search_tools tool: it activates deferred
 	// tools on the arc, recorded as ACTIVATE_DEFERRED_TOOLS.
 	opSearchTools
+	// opRemoveTools is a call to the remove_tools tool: it withdraws activated
+	// deferred tools, recorded as DEACTIVATE_DEFERRED_TOOLS.
+	opRemoveTools
 )
 
 // classify says what a call by this name is. A name that is neither a task's

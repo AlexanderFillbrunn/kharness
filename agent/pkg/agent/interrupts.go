@@ -73,6 +73,9 @@ func (a AgentLoop) operation(name string) taskOperation {
 	if name == events.SearchToolsToolName {
 		return opSearchTools
 	}
+	if name == events.RemoveToolsToolName {
+		return opRemoveTools
+	}
 	if slices.ContainsFunc(a.interruptSpecs, func(spec InterruptSpec) bool { return spec.Name == name }) {
 		return opInterrupt
 	}

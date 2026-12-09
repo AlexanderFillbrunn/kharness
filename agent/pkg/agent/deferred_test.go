@@ -33,16 +33,16 @@ func toolNamesOf(tools []*mcp.Tool) []string {
 	return names
 }
 
-// A request offers the ordinary tools plus search_tools when deferred tools
-// exist, and only the ordinary tools when they do not. Activated deferred
-// tools are appended after search_tools, sorted, stamped activated; the
-// top-level prefix is the same with and without activations.
+// A request offers the ordinary tools plus search_tools and remove_tools when
+// deferred tools exist, and only the ordinary tools when they do not.
+// Activated deferred tools are appended after them, sorted, stamped activated;
+// the top-level prefix is the same with and without activations.
 func TestRequestToolsSplitsTopLevelFromActivatedDeferred(t *testing.T) {
 	loop := deferredTestLoop(t, "scale", "restart_deployment")
 
 	plain := &agentState{history: &history.History{}, arc: &history.Arc{ID: "arc-1"}}
 	got := toolNamesOf(loop.requestTools(plain))
-	want := []string{"read_file", "run_bash", events.SearchToolsToolName}
+	want := []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName}
 	if len(got) != len(want) {
 		t.Fatalf("tools without activations = %v, want %v", got, want)
 	}
@@ -57,7 +57,7 @@ func TestRequestToolsSplitsTopLevelFromActivatedDeferred(t *testing.T) {
 		arc:     &history.Arc{ID: "arc-1"},
 	}
 	got = toolNamesOf(loop.requestTools(activated))
-	want = []string{"read_file", "run_bash", events.SearchToolsToolName, "restart_deployment", "scale"}
+	want = []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName, "restart_deployment", "scale"}
 	if len(got) != len(want) {
 		t.Fatalf("tools with activations = %v, want %v", got, want)
 	}
@@ -67,21 +67,21 @@ func TestRequestToolsSplitsTopLevelFromActivatedDeferred(t *testing.T) {
 		}
 	}
 
-	// The activated tools carry the activated marker; the top-level tools and
-	// search_tools do not.
+	// The activated tools carry the activated marker; the top-level tools,
+	// search_tools and remove_tools do not.
 	tools := loop.requestTools(activated)
-	for _, tool := range tools[3:] {
+	for _, tool := range tools[4:] {
 		if value, ok := tool.Meta[DeferredToolMetaKey].(string); !ok || value != DeferredMetaActivated {
 			t.Errorf("tool %s marker = %v, want %q", tool.Name, tool.Meta[DeferredToolMetaKey], DeferredMetaActivated)
 		}
 	}
-	for _, tool := range tools[:3] {
+	for _, tool := range tools[:4] {
 		if _, ok := tool.Meta[DeferredToolMetaKey]; ok {
 			t.Errorf("top-level tool %s carries a deferred marker", tool.Name)
 		}
 	}
 
-	// No deferred tools: no search_tools, and the list is the plain one.
+	// No deferred tools: neither search_tools nor remove_tools is offered.
 	plainLoop := deferredTestLoop(t)
 	if got := toolNamesOf(plainLoop.requestTools(plain)); len(got) != 2 {
 		t.Errorf("tools with no deferred bindings = %v, want the two ordinary tools", got)

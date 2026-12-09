@@ -33,6 +33,7 @@ const (
 	ArcSuspendedEventType            EventType = "ARC_SUSPENDED"
 	CompactedEventType               EventType = "COMPACTED"
 	ActivateDeferredToolsEventType   EventType = "ACTIVATE_DEFERRED_TOOLS"
+	DeactivateDeferredToolsEventType EventType = "DEACTIVATE_DEFERRED_TOOLS"
 )
 
 // The names of the tools every task-carrying agent offers to the model to
@@ -46,6 +47,7 @@ const (
 	ProvideTaskInputToolName = "provide_task_input"
 	PollTaskStateToolName    = "poll_task_state"
 	SearchToolsToolName      = "search_tools"
+	RemoveToolsToolName      = "remove_tools"
 )
 
 type EventPayload interface {
