@@ -286,8 +286,8 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 
 // updateSession applies a PATCH: modes and data, gated by OpSessionUpdate and
 // the Before/AfterSessionUpdate hooks. Note that modes are meant to be fixed
-// at session creation — changing them mid-session works, but the transcripts
-// of earlier arcs were projected under the old modes, which can be confusing.
+// at session creation — changing them mid-session does not re-project the
+// transcripts of earlier arcs.
 func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 	sess := s.sessionOr404(w, r, r.PathValue("sid"))
 	if sess == nil {

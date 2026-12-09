@@ -62,9 +62,8 @@ func (c *AgentConfig) compactionEnabled() bool {
 }
 
 // TranscriptLimits are the projection limits the run and the compaction
-// worker draw their transcripts of the log under. The compaction cut also
-// leaves the KeepRecentTokens tail above it, which is why the field lives
-// here rather than in history.ProjectionOptions. CompactionConfig embeds
+// worker draw their transcripts of the log under; the compaction cut also
+// leaves the KeepRecentTokens tail above it. CompactionConfig embeds
 // them for the run and for the compaction worker alike.
 type TranscriptLimits struct {
 	// KeepRecentTokens is the tail of the log the cut must leave above it.

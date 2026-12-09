@@ -247,9 +247,8 @@ func statusOfOutcome(outcome events.AsyncTaskOutcome) events.TaskStatus {
 
 // EventSink is told about events once they have been written. It is the
 // notification half of a write and never part of it, and it is a
-// Sink[events.Event]: a sink returns nothing, so it cannot fail a write —
-// that is the point rather than an oversight, since a screen that had gone
-// away must not be able to end a run — and it must return promptly, so an
+// Sink[events.Event]: a sink returns nothing, so it cannot fail a write,
+// and it must return promptly, so an
 // implementation that talks to something remote buffers internally and drops
 // rather than blocking. A subscriber is owed nothing: every event carries its
 // session, its arc and its sequence number, so a gap is the subscriber's cue

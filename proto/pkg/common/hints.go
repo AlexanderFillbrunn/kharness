@@ -84,4 +84,4 @@ func BrokerTokenSink(b TokenBroker) TokenSink {
 }
 
 // MemEventHints, the in-memory EventHintBroker, lives in the inmeminfra
-// module, like every in-memory implementation of these contracts.
+// module.
