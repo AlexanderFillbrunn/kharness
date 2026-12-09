@@ -140,7 +140,7 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	if err != nil {
 		return fmt.Errorf("project arc %s: %w", state.arc.ID, err)
 	}
-	tools := CombineTools(a.tools, taskToolSet{a.tasks}, interruptToolSet{a.interruptSpecs}).All()
+	tools := a.requestTools(state)
 	req := AssistantRequest{
 		ArcID:           state.arc.ID,
 		Modes:           state.modes,

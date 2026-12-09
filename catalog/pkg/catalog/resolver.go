@@ -181,7 +181,7 @@ func enrichConfig(def AgentDefinition, model agent.Model) *agent.AgentConfig {
 // do not exist. The same goes for a tool named twice, since the model picks
 // by name and the agent routes by name, so one name must mean one tool.
 func SelectTools(bindings []ToolBinding, sources map[string]agent.ToolProvider) (agent.ToolProvider, error) {
-	selected := selectedTools{order: []string{}, byName: map[string]agent.ToolProvider{}}
+	selected := selectedTools{order: []string{}, byName: map[string]agent.ToolProvider{}, deferred: map[string]bool{}}
 	for _, ref := range bindings {
 		source, ok := sources[ref.Source]
 		if !ok {
@@ -195,6 +195,7 @@ func SelectTools(bindings []ToolBinding, sources map[string]agent.ToolProvider) 
 		}
 		selected.byName[ref.Name] = source
 		selected.order = append(selected.order, ref.Name)
+		selected.deferred[ref.Name] = ref.Deferred
 	}
 	return selected, nil
 }
@@ -202,14 +203,20 @@ func SelectTools(bindings []ToolBinding, sources map[string]agent.ToolProvider) 
 // selectedTools offers the tools a definition named, each answered by the
 // source that holds it.
 type selectedTools struct {
-	order  []string
-	byName map[string]agent.ToolProvider
+	order    []string
+	byName   map[string]agent.ToolProvider
+	deferred map[string]bool
 }
 
 func (s selectedTools) All() []*mcp.Tool {
 	tools := make([]*mcp.Tool, 0, len(s.order))
 	for _, name := range s.order {
 		if tool, ok := s.byName[name].Get(name); ok {
+			if s.deferred[name] {
+				// The marker rides on a copy: the source's tool is shared by
+				// every agent that binds it, and must not be mutated here.
+				tool = agent.MarkDeferredTool(tool, agent.DeferredMetaBinding)
+			}
 			tools = append(tools, tool)
 		}
 	}

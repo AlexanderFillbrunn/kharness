@@ -70,6 +70,12 @@ func (s interruptToolSet) All() []*mcp.Tool {
 // operation says what a call by this name is: a configured interrupt, a task
 // operation, or an ordinary tool.
 func (a AgentLoop) operation(name string) taskOperation {
+	if name == events.SearchToolsToolName {
+		return opSearchTools
+	}
+	if name == events.RemoveToolsToolName {
+		return opRemoveTools
+	}
 	if slices.ContainsFunc(a.interruptSpecs, func(spec InterruptSpec) bool { return spec.Name == name }) {
 		return opInterrupt
 	}

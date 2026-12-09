@@ -570,6 +570,13 @@ type History struct {
 	// event ID, in the order they were written. A request is satisfied once a
 	// COMPACTED covering its watermark has landed.
 	CompactionRequests []*CompactionRequest `json:"compaction_requests,omitempty"`
+
+	// ActivatedDeferredTools holds the names of the deferred tools that
+	// ACTIVATE_DEFERRED_TOOLS records have declared to the model. It is
+	// session-level, not arc-level: each user message opens a new arc, and an
+	// activation must stay in force for the arcs that follow it, so the fold
+	// alone says which deferred tools the session offers.
+	ActivatedDeferredTools map[string]bool `json:"activated_deferred_tools,omitempty"`
 }
 
 // NewHistory returns an empty history. LastSeq starts at -1 so that the
@@ -766,6 +773,8 @@ var applyFuncs = map[events.EventType]applyFunc{
 	events.CompactionRequestedEventType:     (*History).applyCompactionRequested,
 	events.ArcSuspendedEventType:            (*History).applyArcSuspended,
 	events.CompactedEventType:               (*History).applyCompacted,
+	events.ActivateDeferredToolsEventType:   (*History).applyActivateDeferredTools,
+	events.DeactivateDeferredToolsEventType: (*History).applyDeactivateDeferredTools,
 }
 
 // applyEvent routes an event to its fold function.
