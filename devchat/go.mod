@@ -7,6 +7,7 @@ require (
 	charm.land/bubbletea/v2 v2.0.9
 	charm.land/lipgloss/v2 v2.0.6
 	fillbrunn.ai/kube-agent/agent v0.0.0
+	fillbrunn.ai/kube-agent/catalog v0.0.0-00010101000000-000000000000
 	fillbrunn.ai/kube-agent/inmeminfra v0.0.0-00010101000000-000000000000
 	fillbrunn.ai/kube-agent/proto v0.0.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
@@ -47,6 +48,7 @@ require (
 
 replace (
 	fillbrunn.ai/kube-agent/agent => ../agent
+	fillbrunn.ai/kube-agent/catalog => ../catalog
 	fillbrunn.ai/kube-agent/inmeminfra => ../inmeminfra
 	fillbrunn.ai/kube-agent/proto => ../proto
 )

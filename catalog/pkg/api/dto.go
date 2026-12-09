@@ -10,18 +10,18 @@ import (
 	"strings"
 	"time"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
 // AgentRequest creates or replaces one agent definition: the typed
-// common.AgentDefinition on the wire.
-type AgentRequest = common.AgentDefinition
+// catalog.AgentDefinition on the wire.
+type AgentRequest = catalog.AgentDefinition
 
 // AgentDTO is one agent definition as the API returns it.
-type AgentDTO = common.AgentDefinition
+type AgentDTO = catalog.AgentDefinition
 
 // CreateSessionRequest opens a session: one conversation with one agent.
 // The actor is not in the body — it comes from the server's

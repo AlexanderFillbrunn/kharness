@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	catalog "fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 	"fillbrunn.ai/kube-agent/proto/pkg/webhooks"
 )

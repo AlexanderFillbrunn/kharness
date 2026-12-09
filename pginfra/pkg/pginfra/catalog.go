@@ -10,8 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 )
 
 //go:embed catalog.sql
@@ -132,7 +131,7 @@ func NewAgentStore(db *sql.DB) *AgentStore {
 	return &AgentStore{db: db}
 }
 
-func (c *AgentStore) CreateAgent(ctx context.Context, def common.AgentDefinition) error {
+func (c *AgentStore) CreateAgent(ctx context.Context, def catalog.AgentDefinition) error {
 	now := time.Now()
 	if def.CreatedAt.IsZero() {
 		def.CreatedAt = now
@@ -150,7 +149,7 @@ func (c *AgentStore) CreateAgent(ctx context.Context, def common.AgentDefinition
 	return err
 }
 
-func (c *AgentStore) scanAgents(ctx context.Context, query string, args ...any) ([]common.AgentDefinition, error) {
+func (c *AgentStore) scanAgents(ctx context.Context, query string, args ...any) ([]catalog.AgentDefinition, error) {
 	rows, err := c.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -167,7 +166,7 @@ func (c *AgentStore) scanAgents(ctx context.Context, query string, args ...any) 
 		types[i] = ct.DatabaseTypeName()
 	}
 	colTypes := catalog.ColumnsFromTypes(names, types)
-	var out []common.AgentDefinition
+	var out []catalog.AgentDefinition
 	for rows.Next() {
 		a, err := catalog.ScanAgent(colTypes, rows.Scan, catalog.WithOverflowColumn("data"))
 		if err != nil {
@@ -178,11 +177,11 @@ func (c *AgentStore) scanAgents(ctx context.Context, query string, args ...any) 
 	return out, rows.Err()
 }
 
-func (c *AgentStore) ListAgents(ctx context.Context) ([]common.AgentDefinition, error) {
+func (c *AgentStore) ListAgents(ctx context.Context) ([]catalog.AgentDefinition, error) {
 	return c.scanAgents(ctx, `SELECT * FROM kharness_agents ORDER BY name`)
 }
 
-func (c *AgentStore) GetAgent(ctx context.Context, name string) (*common.AgentDefinition, error) {
+func (c *AgentStore) GetAgent(ctx context.Context, name string) (*catalog.AgentDefinition, error) {
 	all, err := c.scanAgents(ctx, `SELECT * FROM kharness_agents WHERE name = $1`, name)
 	if err != nil {
 		return nil, err
@@ -193,7 +192,7 @@ func (c *AgentStore) GetAgent(ctx context.Context, name string) (*common.AgentDe
 	return &all[0], nil
 }
 
-func (c *AgentStore) UpdateAgent(ctx context.Context, def common.AgentDefinition) error {
+func (c *AgentStore) UpdateAgent(ctx context.Context, def catalog.AgentDefinition) error {
 	cols := catalog.AgentColumns()
 	sets := make([]string, 0, len(cols))
 	vals := catalog.AgentValues(def)

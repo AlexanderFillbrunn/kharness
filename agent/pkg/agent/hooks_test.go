@@ -743,7 +743,7 @@ func TestBeforeInterruptBlock(t *testing.T) {
 		toolCallReply("call_1", "ask_user", map[string]any{"questions": []any{}}),
 		finalReply("skipped asking"),
 	}}
-	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]InterruptSpec{askUserSpec}), WithHooks(Hooks{
 		BeforeInterrupt: func(_ context.Context, req InterruptRequest) (InterruptChanges, error) {
 			if req.ToolName != "ask_user" || req.CallID != "" || req.ArcID != testArcID {
 				t.Errorf("hook saw ask %+v", req)
@@ -779,7 +779,7 @@ func TestBeforeInterruptRewritesAndAfterInterruptObserves(t *testing.T) {
 	}}
 	var seen []InterruptView
 	newReason := "policy-approved phrasing"
-	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]InterruptSpec{askUserSpec}), WithHooks(Hooks{
 		BeforeInterrupt: func(_ context.Context, req InterruptRequest) (InterruptChanges, error) {
 			return InterruptChanges{Reason: &newReason}, nil
 		},
@@ -903,7 +903,7 @@ func TestBeforeInterruptAutoRejectArcWideIsIgnored(t *testing.T) {
 		toolCallReply("call_1", "ask_user", map[string]any{"questions": []any{}}),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]InterruptSpec{askUserSpec}), WithHooks(Hooks{
 		BeforeInterrupt: func(context.Context, InterruptRequest) (InterruptChanges, error) {
 			return InterruptChanges{AutoAnswer: &InterruptAnswer{IsRejected: true}}, nil
 		},

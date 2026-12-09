@@ -28,7 +28,7 @@ import (
 // resolved by name; the controller half starts the source's kinds and
 // reaches them once running. A definition can pick its tasks from the
 // sources but never invent them, and a kind is never offered without the
-// source that can start it. The set a definition selects — see SelectTasks —
+// source that can start it.
 // is itself a TaskSource.
 type TaskSource interface {
 	common.TaskSet

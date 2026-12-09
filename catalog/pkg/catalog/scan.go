@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -241,24 +240,24 @@ func ScanSession(cols []Column, scan func(...any) error, opts ...ScanOption) (Se
 	return s, nil
 }
 
-// ScanAgent maps one row onto an common.AgentDefinition, the same way ScanSession
+// ScanAgent maps one row onto an AgentDefinition, the same way ScanSession
 // does. name is required; description, system_prompt and model are text
 // columns, tools, skills, tasks, interrupts and compaction are jsonb columns
 // decoded into their fields, created_at and updated_at fill their fields, and
 // the overflow column and every other unknown column land in Data.
-func ScanAgent(cols []Column, scan func(...any) error, opts ...ScanOption) (common.AgentDefinition, error) {
+func ScanAgent(cols []Column, scan func(...any) error, opts ...ScanOption) (AgentDefinition, error) {
 	var cfg scanConfig
 	for _, o := range opts {
 		o(&cfg)
 	}
 	row := newRowScanner(cols)
 	if err := scan(row.dest()...); err != nil {
-		return common.AgentDefinition{}, err
+		return AgentDefinition{}, err
 	}
-	var a common.AgentDefinition
+	var a AgentDefinition
 	var err error
 	if a.Name, err = requiredText(row, "name"); err != nil {
-		return common.AgentDefinition{}, err
+		return AgentDefinition{}, err
 	}
 	a.Description = row.text("description")
 	a.SystemPrompt = row.text("system_prompt")
@@ -274,7 +273,7 @@ func ScanAgent(cols []Column, scan func(...any) error, opts ...ScanOption) (comm
 		{"compaction", &a.Compaction},
 	} {
 		if err := decodeJSONB(row, f.col, f.into); err != nil {
-			return common.AgentDefinition{}, fmt.Errorf("catalog: column %q: %w", f.col, err)
+			return AgentDefinition{}, fmt.Errorf("catalog: column %q: %w", f.col, err)
 		}
 	}
 	if v, err := row.val("created_at"); err == nil {
@@ -299,7 +298,7 @@ func ScanAgent(cols []Column, scan func(...any) error, opts ...ScanOption) (comm
 		}
 		v, err := row.val(c.Name)
 		if err != nil {
-			return common.AgentDefinition{}, fmt.Errorf("catalog: column %q: %w", c.Name, err)
+			return AgentDefinition{}, fmt.Errorf("catalog: column %q: %w", c.Name, err)
 		}
 		if c.Name == cfg.overflowColumn {
 			if m, ok := v.(map[string]any); ok {
@@ -372,7 +371,7 @@ func AgentColumns() []string {
 // AgentValues returns the values of AgentColumns for a: the JSON-structured
 // fields marshaled into their jsonb columns, Data marshaled into the data
 // column.
-func AgentValues(a common.AgentDefinition) []any {
+func AgentValues(a AgentDefinition) []any {
 	return []any{
 		a.Name, a.Description, a.SystemPrompt, a.Model,
 		jsonbOr(a.Tools, "[]"), jsonbOr(a.Skills, "[]"), jsonbOr(a.Tasks, "[]"),
