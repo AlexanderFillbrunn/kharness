@@ -487,10 +487,6 @@ func TestPooledWiresTaskReportsToItsQueue(t *testing.T) {
 	spec.Tasks = &stubTaskSource{meta: registry}
 	p := newTestPooled(t, llm, spec, 0)
 
-	if p.Reports() == nil {
-		t.Fatal("the spec names tasks but no reports ingress was built")
-	}
-
 	// Seed a session whose arc invoked the task and answered without waiting.
 	sid, arc := "s1", "arc-1"
 	actor := users.Actor{UserID: "alice", TenantID: "acme"}
@@ -510,8 +506,14 @@ func TestPooledWiresTaskReportsToItsQueue(t *testing.T) {
 		Outcome: events.AsyncTaskOutcomeSuccess,
 		Result:  "3 findings",
 	}
-	if err := p.Reports().Report(context.Background(), common.TaskRef{SessionID: sid, ID: "task-1"}, PooledAgentID, report); err != nil {
+	if err := p.Report(context.Background(), common.TaskRef{SessionID: sid, ID: "task-1"}, report); err != nil {
 		t.Fatalf("Report: %v", err)
+	}
+
+	// A spec that names no tasks has nowhere to report to.
+	noTasks := newTestPooled(t, llm, testSpec(), 0)
+	if err := noTasks.Report(context.Background(), common.TaskRef{SessionID: sid, ID: "task-1"}, report); err == nil {
+		t.Error("Report on a spec without tasks was accepted")
 	}
 
 	// The report opened an arc and handed it to the pool's queue; the run

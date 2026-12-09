@@ -189,8 +189,8 @@ internal `inmeminfra.MemWorkQueue` (leases and cancels stay in-memory and
 hidden),
 with `Ask` (persist + enqueue, returns the arc ID), `AskAndWait` (waits on
 the queue's settled hook), `AnswerInterrupt`, `Cancel`, `History`, `Stop`
-(drains), and `Reports()` — the task ingress built inside over the pool's
-own persistor and queue, which a task runner attaches to.
+(drains), and `Report` — the one way into the task ingress built inside over
+the pool's own persistor and queue; the agent ID is stamped by the agent.
 
 Migration order
 --------------------
