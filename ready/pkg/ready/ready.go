@@ -1,9 +1,10 @@
 // Package ready holds the pre-built single-definition, in-process agents:
 // SynchronousAgent runs every arc in the caller's goroutine, PooledAgent
-// serves a pool of workers off an in-memory queue. Both are built from a
-// Spec — the things themselves, not source names — and a ModelResolver, so
-// every run gets its model client built per session with the session media
-// store injected.
+// serves a pool of workers off an in-memory queue, and QueueWorkerPool
+// consumes a caller-supplied queue with a pool of general-purpose inner
+// workers. All are built from a Spec — the things themselves, not source
+// names — and a ModelResolver, so every run gets its model client built per
+// session with the session media store injected.
 //
 // The module imports agent, catalog and inmeminfra; never the reverse.
 package ready
@@ -122,6 +123,13 @@ type core struct {
 	media     common.MediaStoreProvider
 	cancels   *inmeminfra.MemCancels
 
+	// The infrastructure the workers run on. The ready agents default to
+	// the in-memory implementations; QueueWorkerPool overrides them with
+	// the caller's. A nil watcher runs without cancel watching.
+	watcher      agent.CancelWatcher
+	arcLease     agent.ArcLease
+	sessionLease agent.SessionLease
+
 	resolver  agent.AgentResolver
 	compactor agent.CompactionResolver
 	tasks     agent.TaskSource
@@ -168,22 +176,14 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 		cancels: inmeminfra.NewMemCancels(),
 		tasks:   spec.Tasks,
 	}
+	c.watcher = c.cancels
+	c.arcLease = inmeminfra.NewMemArcLease()
+	c.sessionLease = inmeminfra.NewMemSessionLease()
 	for _, opt := range opts {
 		opt(c)
 	}
 
-	agentOpts := []agent.AgentOption{}
-	if spec.Skills != nil {
-		agentOpts = append(agentOpts, agent.WithSkills(spec.Skills))
-	}
-	if spec.Tasks != nil {
-		agentOpts = append(agentOpts, agent.WithTasks(spec.Tasks))
-	}
-	if len(spec.Interrupts) > 0 {
-		agentOpts = append(agentOpts, agent.WithInterrupts(spec.Interrupts))
-	}
-	agentOpts = append(agentOpts, agent.WithHooks(c.hooks))
-	ag, err := agent.NewAgentLoop(buildConfig(spec), spec.Tools, agentOpts...)
+	ag, err := agent.NewAgentLoop(buildConfig(spec), spec.Tools, specAgentOpts(spec, c.hooks)...)
 	if err != nil {
 		return nil, err
 	}
@@ -201,6 +201,22 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 	}
 	c.persistor = persistor
 	return c, nil
+}
+
+// specAgentOpts collects the agent options the spec names: its skills, tasks
+// and interrupts, plus the hooks the caller gave.
+func specAgentOpts(spec Spec, hooks agent.Hooks) []agent.AgentOption {
+	agentOpts := []agent.AgentOption{}
+	if spec.Skills != nil {
+		agentOpts = append(agentOpts, agent.WithSkills(spec.Skills))
+	}
+	if spec.Tasks != nil {
+		agentOpts = append(agentOpts, agent.WithTasks(spec.Tasks))
+	}
+	if len(spec.Interrupts) > 0 {
+		agentOpts = append(agentOpts, agent.WithInterrupts(spec.Interrupts))
+	}
+	return append(agentOpts, agent.WithHooks(hooks))
 }
 
 // buildConfig enriches a spec into the agent config the loop runs on:
@@ -252,18 +268,15 @@ func (c *core) modesOrDefault() history.Modes {
 	return history.DefaultModes()
 }
 
-// workQueue is what both agents' queues satisfy: arc items are enqueued onto
-// it, and a due compaction is started through it.
-type workQueue interface {
-	common.WorkEnqueuer
-	agent.CompactionStarter
-}
-
-// arcWorker builds the one arc worker the agent's runs happen on.
-func (c *core) arcWorker(queue workQueue) (*agent.ArcWorker, error) {
+// arcWorker builds one arc worker over the parts given: the resolver names the
+// agent loop the runs happen on, the lease keeps two runs off one arc, and
+// the starter is where a due compaction is handed over.
+func (c *core) arcWorker(starter agent.CompactionStarter, resolver agent.AgentResolver, lease agent.ArcLease) (*agent.ArcWorker, error) {
 	opts := []agent.ArcWorkerOption{
-		agent.WithCancelWatcher(c.cancels),
-		agent.WithCompactionStarter(queue),
+		agent.WithCompactionStarter(starter),
+	}
+	if c.watcher != nil {
+		opts = append(opts, agent.WithCancelWatcher(c.watcher))
 	}
 	if c.logger != nil {
 		opts = append(opts, agent.WithLogger(c.logger))
@@ -280,7 +293,7 @@ func (c *core) arcWorker(queue workQueue) (*agent.ArcWorker, error) {
 	if c.snapshot.Enabled {
 		opts = append(opts, agent.WithSnapshotPolicy(c.snapshot))
 	}
-	return agent.NewArcWorker(c.persistor, c.store, c.resolver, inmeminfra.NewMemArcLease(), c.media, c.models, c.secrets, opts...)
+	return agent.NewArcWorker(c.persistor, c.store, resolver, lease, c.media, c.models, c.secrets, opts...)
 }
 
 // compactionWorker builds the compaction worker when the spec names a
@@ -296,7 +309,7 @@ func (c *core) compactionWorker(queue common.WorkEnqueuer) (*agent.CompactionWor
 	if c.snapshot.Enabled {
 		opts = append(opts, agent.WithCompactionSnapshotPolicy(c.snapshot))
 	}
-	return agent.NewCompactionWorker(c.persistor, c.store, c.compactor, inmeminfra.NewMemSessionLease(), queue, c.modesOrDefault(), c.media, opts...)
+	return agent.NewCompactionWorker(c.persistor, c.store, c.compactor, c.sessionLease, queue, c.modesOrDefault(), c.media, opts...)
 }
 
 // orDefault returns value where the spec set one, and fallback where it left
