@@ -12,8 +12,7 @@ import (
 
 // ModelSource is the model-resolution inputs the definition-based compactor
 // builder needs: the resolver, the facts catalog (nil means DefaultModel
-// facts, task role "user"), and the secret store the credential is read
-// from.
+// facts), and the secret store the credential is read from.
 type ModelSource struct {
 	Models  agent.ModelResolver
 	Catalog ModelCatalog
@@ -70,8 +69,7 @@ func transcriptLimits(c CompactionDefinition) agent.TranscriptLimits {
 
 // resolveModelRef resolves one model ref for one compaction: the credential
 // is read for the actor on the context, under the ref as the opaque secret
-// key, and the session media store is built into the client. The catalog's
-// task role is applied where the model declares one.
+// key, and the session media store is built into the client.
 func resolveModelRef(ctx context.Context, ref string, src ModelSource, sessionMedia common.MediaStore) (agent.LLM, error) {
 	var credential string
 	if src.Secrets != nil {
@@ -81,11 +79,7 @@ func resolveModelRef(ctx context.Context, ref string, src ModelSource, sessionMe
 			return nil, fmt.Errorf("resolve the credential for %s as %s: %w", ref, users.ActorFrom(ctx).String(), err)
 		}
 	}
-	// The task role travels into construction: the factory applies it as an
-	// option, so a client that cannot carry the role fails to build rather
-	// than being mutated after the fact.
-	role := LookupModel(src.Catalog, ref).DefaultTaskRole
-	return src.Models.ResolveModel(ctx, ref, credential, sessionMedia, role)
+	return src.Models.ResolveModel(ctx, ref, credential, sessionMedia)
 }
 
 // orDefault returns value where the definition set one, and fallback where it

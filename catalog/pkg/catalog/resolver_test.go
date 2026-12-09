@@ -93,7 +93,7 @@ func (l *namedLLM) Response(context.Context, *history.ModelTranscript, *agent.LL
 // The model a definition names is the model the agent asks, through the
 // factory the process supplied: the ref travels, the credentials do not.
 var scriptedModels = agent.MapModelResolvers{
-	"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (agent.LLM, error) {
+	"test": func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
 		return &namedLLM{name: name}, nil
 	},
 }
@@ -186,89 +186,15 @@ func TestFileResolverRefusesAnUnknownModelSource(t *testing.T) {
 	}
 }
 
-// roleLLM is a named model that carries the task role it was built with, the
-// way an encoder-backed client takes it as a construction option.
-type roleLLM struct {
-	namedLLM
-	role string
-}
-
-// A definition's task_role travels to the model client that can carry it, so
-// a task-opened arc reaches the model under the named role. A client without
-// the setter, or a role nobody defines, is a settings error rather than a
-// silent fallback to user.
-func TestFileResolverAppliesTaskRoleToTheModel(t *testing.T) {
-	roleModels := agent.MapModelResolvers{
-		"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (agent.LLM, error) {
-			if taskRole != "" && taskRole != "user" && taskRole != "developer" && taskRole != "system" {
-				return nil, fmt.Errorf("unknown role %q", taskRole)
-			}
-			if taskRole == "user" {
-				taskRole = ""
-			}
-			return &roleLLM{namedLLM: namedLLM{name: name}, role: taskRole}, nil
-		},
-	}
-	roleCatalog := MapModelCatalog{
-		"test/gpt-5": {Ref: "test/gpt-5", ContextWindow: 90000, DefaultTaskRole: "developer"},
-	}
-	write := func(t *testing.T, body string) string {
-		t.Helper()
-		path := filepath.Join(t.TempDir(), "agents.json")
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatalf("write settings: %v", err)
-		}
-		return path
-	}
-
-	path := write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
-	resolver := NewFileResolver(path, nil, nil, nil, roleModels, roleCatalog, nil)
-	_, err := resolver.ResolveAgent(context.Background(), testAgentID)
-	if err != nil {
-		t.Fatalf("ResolveAgent: %v", err)
-	}
-	llm, err := resolveModelRef(context.Background(), "test/gpt-5", ModelSource{Models: roleModels, Catalog: roleCatalog, Secrets: nil}, inmeminfra.NewMemMediaStore())
+// A compaction's model resolves through the process's factory with the name
+// the ref carries.
+func TestResolveModelRefBuildsTheNamedModel(t *testing.T) {
+	llm, err := resolveModelRef(context.Background(), "test/gpt-5", ModelSource{Models: scriptedModels, Secrets: nil}, inmeminfra.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}
-	if role := llm.(*roleLLM).role; role != "developer" {
-		t.Errorf("task role = %q, want developer", role)
-	}
-
-	// No role in the catalog: the client keeps its default.
-	path = write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
-	resolver = NewFileResolver(path, nil, nil, nil, roleModels, nil, nil)
-	if _, err = resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
-		t.Fatalf("ResolveAgent: %v", err)
-	}
-	llm, err = resolveModelRef(context.Background(), "test/gpt-5", ModelSource{Models: roleModels, Catalog: nil, Secrets: nil}, inmeminfra.NewMemMediaStore())
-	if err != nil {
-		t.Fatalf("ResolveModel: %v", err)
-	}
-	if role := llm.(*roleLLM).role; role != "" {
-		t.Errorf("task role = %q, want unset when the catalog names none", role)
-	}
-
-	// A role the client refuses is a resolution error.
-	path = write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
-	bogusCatalog := MapModelCatalog{"test/gpt-5": {Ref: "test/gpt-5", ContextWindow: 90000, DefaultTaskRole: "bogus"}}
-	resolver = NewFileResolver(path, nil, nil, nil, roleModels, bogusCatalog, nil)
-	if _, err = resolveModelRef(context.Background(), "test/gpt-5", ModelSource{Models: roleModels, Catalog: bogusCatalog, Secrets: nil}, inmeminfra.NewMemMediaStore()); err == nil {
-		t.Error("an unknown default task role resolved")
-	}
-
-	// A factory that ignores the role builds a client with the default role.
-	path = write(t, `{"system_prompt":"p","model":"test/gpt-5"}`)
-	resolver = NewFileResolver(path, nil, nil, nil, scriptedModels, roleCatalog, nil)
-	if _, err = resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
-		t.Fatalf("ResolveAgent: %v", err)
-	}
-	llm, err = resolveModelRef(context.Background(), "test/gpt-5", ModelSource{Models: scriptedModels, Catalog: roleCatalog, Secrets: nil}, inmeminfra.NewMemMediaStore())
-	if err != nil {
-		t.Fatalf("ResolveModel: %v", err)
-	}
-	if _, isNamed := llm.(*namedLLM); !isNamed {
-		t.Errorf("client = %T, want the factory's namedLLM", llm)
+	if name := llm.(*namedLLM).name; name != "gpt-5" {
+		t.Errorf("the factory built %q, want gpt-5", name)
 	}
 }
 
@@ -651,7 +577,7 @@ func (stubLLM) Response(context.Context, *history.ModelTranscript, *agent.LLMOpt
 
 func testModelResolver() agent.MapModelResolvers {
 	return agent.MapModelResolvers{
-		"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (agent.LLM, error) {
+		"test": func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
 			return stubLLM{}, nil
 		},
 	}

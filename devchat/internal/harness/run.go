@@ -66,12 +66,8 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// <USER>_OPENAI_GPT_5, falling back to the shared OPENAI_GPT_5.
 	secrets := common.EnvSecretStore{}
 	provider := func(opts ...agent.OpenAIOption) agent.ModelFactory {
-		return func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (agent.LLM, error) {
-			all := append([]agent.OpenAIOption(nil), opts...)
-			if taskRole != "" && taskRole != "user" {
-				all = append(all, agent.WithTaskRole(taskRole))
-			}
-			return agent.NewOpenAI(credential, name, media, all...), nil
+		return func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
+			return agent.NewOpenAI(credential, name, media, opts...), nil
 		}
 	}
 	models := agent.MapModelResolvers{"openai": provider()}

@@ -139,7 +139,7 @@ type mediaCapturingModels struct {
 	gotMedia common.MediaStore
 }
 
-func (r *mediaCapturingModels) ResolveModel(_ context.Context, _ string, _ string, sessionMedia common.MediaStore, _ string) (LLM, error) {
+func (r *mediaCapturingModels) ResolveModel(_ context.Context, _ string, _ string, sessionMedia common.MediaStore) (LLM, error) {
 	r.gotMedia = sessionMedia
 	return r.llm, nil
 }

@@ -16,6 +16,11 @@ type LLMOptions struct {
 	SystemPrompt string
 	Tools        ToolSet
 
+	// Capabilities is the resolved model's capabilities, stamped by the run
+	// from the agent's model facts: the encoder branches on them when it
+	// builds a request.
+	Capabilities Capabilities
+
 	// Media resolves the media references a transcript carries, for an encoder
 	// that sends content parts. It is the run's session-scoped store, minted
 	// by the worker from the MediaStoreProvider; a call with media parts and
@@ -165,6 +170,7 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	response, err := state.llm.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
 		Tools:        toolList(tools),
+		Capabilities: a.config.Model.Capabilities,
 	}, sink)
 	// The stream has ended however the call ended — success, partial reply,
 	// or error — so the end mark goes out now. It says the stream ended and

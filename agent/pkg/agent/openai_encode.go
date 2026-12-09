@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -268,19 +270,24 @@ func vendorToolCallIDs(t *history.ModelTranscript) map[string]string {
 	return ids
 }
 
-// encodeTools renders the registry as the request's tool list. The Chat
-// Completions wire format has a single tools array, so deferred tools activated
-// for this request are appended after the top-level tools: the array's
-// top-level prefix then stays byte-identical across activations, which is what
-// a provider's prefix cache keys on. Encoders for APIs with a native
-// additional-tools channel should send SplitRequestTools' second list there
-// instead.
-func encodeTools(set ToolSet) []openAITool {
+// encodeTools renders the registry as the request's two tool lists. Tools
+// activated from the deferred set go to additional where the model's
+// capabilities name a native additional-tools channel; otherwise they are
+// appended to the top-level list, whose prefix then stays byte-identical
+// across activations, which is what a provider's prefix cache keys on.
+func encodeTools(set ToolSet, caps Capabilities) (tools, additional []openAITool) {
 	if set == nil {
-		return nil
+		return nil, nil
 	}
 	topLevel, deferredActivated := SplitRequestTools(set.All())
-	tools := append(topLevel, deferredActivated...)
+	if caps.AdditionalTools {
+		return encodeToolList(topLevel), encodeToolList(deferredActivated)
+	}
+	return encodeToolList(append(topLevel, deferredActivated...)), nil
+}
+
+// encodeToolList renders one tool list in the wire format.
+func encodeToolList(tools []*mcp.Tool) []openAITool {
 	encoded := make([]openAITool, 0, len(tools))
 	for _, tool := range tools {
 		encoded = append(encoded, openAITool{

@@ -121,13 +121,16 @@ func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...OpenAIOpti
 
 var _ LLM = (*OpenAI)(nil)
 
-// openAIRequest is the body of a Chat Completions call.
+// openAIRequest is the body of a Chat Completions call. AdditionalTools is
+// the native channel for activated deferred tools, sent where the model's
+// capabilities name one instead of appending those tools to Tools.
 type openAIRequest struct {
-	Model         string               `json:"model"`
-	Messages      []openAIMessage      `json:"messages"`
-	Tools         []openAITool         `json:"tools,omitempty"`
-	Stream        bool                 `json:"stream,omitempty"`
-	StreamOptions *openAIStreamOptions `json:"stream_options,omitempty"`
+	Model           string               `json:"model"`
+	Messages        []openAIMessage      `json:"messages"`
+	Tools           []openAITool         `json:"tools,omitempty"`
+	AdditionalTools []openAITool         `json:"additional_tools,omitempty"`
+	Stream          bool                 `json:"stream,omitempty"`
+	StreamOptions   *openAIStreamOptions `json:"stream_options,omitempty"`
 }
 
 // openAIStreamOptions asks for the usage chunk. A stream reports nothing about
@@ -235,9 +238,9 @@ func (o *OpenAI) buildRequest(ctx context.Context, t *history.ModelTranscript, o
 	request := &openAIRequest{
 		Model:    o.Model,
 		Messages: messages,
-		Tools:    encodeTools(opts.Tools),
 		Stream:   stream,
 	}
+	request.Tools, request.AdditionalTools = encodeTools(opts.Tools, opts.Capabilities)
 	if stream {
 		request.StreamOptions = &openAIStreamOptions{IncludeUsage: true}
 	}
