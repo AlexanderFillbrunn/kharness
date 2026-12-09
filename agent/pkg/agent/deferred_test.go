@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -161,6 +162,59 @@ func TestSplitRequestTools(t *testing.T) {
 	}
 	if got := toolNamesOf(deferred); len(got) != 1 || got[0] != "scale" {
 		t.Errorf("deferred activated = %v, want [scale]", got)
+	}
+}
+
+// End to end: what requestTools assembles is what the provider API receives.
+// A request carries the top-level tools, search_tools and remove_tools, and
+// exactly the activated deferred tools; deferred tools that were never
+// activated do not reach the wire, and a deactivated one drops off again.
+func TestRequestToolsReachTheProviderAPI(t *testing.T) {
+	loop := deferredTestLoop(t, "scale", "restart_deployment", "delete_namespace")
+	body := `{"id":"chatcmpl-1","model":"gpt-5","choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],` +
+		`"usage":{"prompt_tokens":10,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":0}}}`
+
+	send := func(t *testing.T, state *agentState) []string {
+		var captured openAIRequest
+		llm := newTestLLM(t, newTestServer(t, body, &captured))
+		tools := loop.requestTools(state)
+		if _, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{Tools: toolList(tools)}); err != nil {
+			t.Fatalf("Response: %v", err)
+		}
+		names := make([]string, 0, len(captured.Tools))
+		for _, tool := range captured.Tools {
+			names = append(names, tool.Function.Name)
+		}
+		return names
+	}
+
+	plain := &agentState{history: &history.History{}, arc: &history.Arc{ID: "arc-1"}}
+	got := send(t, plain)
+	want := []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName}
+	if !slices.Equal(got, want) {
+		t.Errorf("wire tools without activations = %v, want %v", got, want)
+	}
+
+	activated := &agentState{
+		history: &history.History{ActivatedDeferredTools: map[string]bool{"scale": true, "restart_deployment": true}},
+		arc:     &history.Arc{ID: "arc-1"},
+	}
+	got = send(t, activated)
+	want = []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName, "restart_deployment", "scale"}
+	if !slices.Equal(got, want) {
+		t.Errorf("wire tools with activations = %v, want %v (delete_namespace stays off the wire)", got, want)
+	}
+
+	// After a deactivation the tool drops off the tail; the top-level prefix
+	// is unchanged.
+	afterRemoval := &agentState{
+		history: &history.History{ActivatedDeferredTools: map[string]bool{"scale": true}},
+		arc:     &history.Arc{ID: "arc-1"},
+	}
+	got = send(t, afterRemoval)
+	want = []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName, "scale"}
+	if !slices.Equal(got, want) {
+		t.Errorf("wire tools after removal = %v, want %v", got, want)
 	}
 }
 
