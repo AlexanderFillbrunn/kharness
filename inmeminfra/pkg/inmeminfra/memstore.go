@@ -1,10 +1,17 @@
-package common
+// Package inmeminfra holds the in-memory implementations of the contracts in
+// proto/pkg/common: the event log, the work queue, leases, cancels, the token
+// and hint brokers, and media. They serve tests and single-process tools (a
+// CLI), never a service — use pginfra or redisinfra where state is shared.
+// The interfaces they satisfy stay in proto; this module only ever depends
+// on proto, never the reverse.
+package inmeminfra
 
 import (
 	"context"
 	"sync"
 	"time"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
@@ -15,12 +22,12 @@ import (
 type MemStore struct {
 	mu        sync.Mutex
 	logs      map[string][]*events.Event
-	snapshots map[string]*Snapshot
+	snapshots map[string]*common.Snapshot
 }
 
 // NewMemStore returns an empty in-memory log store.
 func NewMemStore() *MemStore {
-	return &MemStore{logs: map[string][]*events.Event{}, snapshots: map[string]*Snapshot{}}
+	return &MemStore{logs: map[string][]*events.Event{}, snapshots: map[string]*common.Snapshot{}}
 }
 
 // Persist appends the events in order, assigning each the session's next seq.
@@ -33,7 +40,7 @@ func (m *MemStore) Persist(_ context.Context, evs ...*events.Event) ([]*events.E
 		log := m.logs[ev.SessionID]
 		cp.Seq = len(log) + 1
 		if cp.ID == "" {
-			cp.ID = NewEventID()
+			cp.ID = common.NewEventID()
 		}
 		if cp.Timestamp.IsZero() {
 			cp.Timestamp = time.Now()
@@ -49,7 +56,7 @@ func (m *MemStore) Persist(_ context.Context, evs ...*events.Event) ([]*events.E
 func (m *MemStore) SaveSnapshot(_ context.Context, sessionID string, fold *history.History) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	snap := &Snapshot{SessionID: sessionID, SavedAt: time.Now(), Fold: fold}
+	snap := &common.Snapshot{SessionID: sessionID, SavedAt: time.Now(), Fold: fold}
 	if old := m.snapshots[sessionID]; old == nil || old.Seq() <= snap.Seq() {
 		if last := len(m.logs[sessionID]); snap.Seq() > last {
 			return nil // beyond the log: refused silently, as any store does
@@ -62,7 +69,7 @@ func (m *MemStore) SaveSnapshot(_ context.Context, sessionID string, fold *histo
 // GetEventsForSession returns the session's log, or the stored snapshot plus
 // the tail above it when asked for snapshots. ReadOptions.After and .Limit
 // page the returned events.
-func (m *MemStore) GetEventsForSession(_ context.Context, sessionID string, opts ReadOptions) (*Snapshot, []*events.Event, error) {
+func (m *MemStore) GetEventsForSession(_ context.Context, sessionID string, opts common.ReadOptions) (*common.Snapshot, []*events.Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	all := append([]*events.Event(nil), m.logs[sessionID]...)
@@ -76,12 +83,12 @@ func (m *MemStore) GetEventsForSession(_ context.Context, sessionID string, opts
 
 // GetEventsForArc selects the events one arc is run from, exactly as any
 // store does, via SelectArcEvents.
-func (m *MemStore) GetEventsForArc(ctx context.Context, ref ArcRef, opts ReadOptions) (*Snapshot, []*events.Event, error) {
+func (m *MemStore) GetEventsForArc(ctx context.Context, ref common.ArcRef, opts common.ReadOptions) (*common.Snapshot, []*events.Event, error) {
 	snap, all, err := m.GetEventsForSession(ctx, ref.SessionID, opts)
 	if err != nil {
 		return nil, nil, err
 	}
-	selected, err := SelectArcEvents(all, ref, snap)
+	selected, err := common.SelectArcEvents(all, ref, snap)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -89,16 +96,16 @@ func (m *MemStore) GetEventsForArc(ctx context.Context, ref ArcRef, opts ReadOpt
 }
 
 // TaskState reads one task's state from the session log.
-func (m *MemStore) TaskState(_ context.Context, sessionID, taskID string) (*TaskState, error) {
+func (m *MemStore) TaskState(_ context.Context, sessionID, taskID string) (*common.TaskState, error) {
 	m.mu.Lock()
 	all := append([]*events.Event(nil), m.logs[sessionID]...)
 	m.mu.Unlock()
-	return TaskStateOf(sessionID, taskID, all), nil
+	return common.TaskStateOf(sessionID, taskID, all), nil
 }
 
 // Cancelled returns the cancel recorded against an arc, or nil where there is
 // none.
-func (m *MemStore) Cancelled(_ context.Context, ref ArcRef) (*events.Event, error) {
+func (m *MemStore) Cancelled(_ context.Context, ref common.ArcRef) (*events.Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, ev := range m.logs[ref.SessionID] {
@@ -121,6 +128,10 @@ func (m *MemStore) CancelledTask(_ context.Context, sessionID, taskID string) (*
 		}
 	}
 	return nil, nil
+}
+
+func correlatesTo(ev *events.Event, arcID string) bool {
+	return ev.CorrelationID != nil && *ev.CorrelationID == arcID
 }
 
 func eventsAbove(all []*events.Event, seq int) []*events.Event {

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"strings"
 
 	"context"
@@ -41,7 +42,7 @@ func TestARunWithNoTokenSinkRecordsTheSameLog(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewAgentLoop: %v", err)
 		}
-		if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(),
+		if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(),
 			Persistor: store, History: userArcHistory(t), ArcID: testArcID, Tokens: tokens,
 		}); err != nil {
 			t.Fatalf("Run: %v", err)
@@ -67,7 +68,7 @@ func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 	}
 
 	var streamed []Token
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(),
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(),
 		Persistor: store,
 		History:   userArcHistory(t),
 		ArcID:     testArcID,
@@ -150,7 +151,7 @@ func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 	}
 
 	collected := &collectedTokens{}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithTokenSink(collected))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithTokenSink(collected))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

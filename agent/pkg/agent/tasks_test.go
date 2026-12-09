@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"reflect"
 	"slices"
@@ -195,7 +196,7 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if calls := persistedOfType(persistor, events.ToolCallEventType); len(calls) != 0 {
@@ -311,7 +312,7 @@ func runCallInArcWithHooks(t *testing.T, h *history.History, arcID string, tasks
 	// The worker hands the run the controller bound to the work item's
 	// session, so the controller sees full refs even though the agent only
 	// names the task ID.
-	runOpts := RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(),
+	runOpts := RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(),
 		Persistor: persistor, History: h, ArcID: arcID,
 		Controller: common.InSession(testSessionID, tasks),
 	}
@@ -845,7 +846,7 @@ func TestAHandedOffLaunchIsNotRetried(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: arc, Controller: common.InSession(testSessionID, tasks)}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: arc, Controller: common.InSession(testSessionID, tasks)}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 

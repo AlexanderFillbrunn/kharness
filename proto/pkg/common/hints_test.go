@@ -3,8 +3,8 @@ package common
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
-	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -45,7 +45,7 @@ func TestHintSinkPublishesOneHintPerSessionWithMaxSeq(t *testing.T) {
 }
 
 func TestPublishEventsThenHintSinkWakesOnlyAfterAStoredWrite(t *testing.T) {
-	store := NewMemStore()
+	store := newSliceStore()
 	rec := &recordingHints{}
 	persistor := PublishEvents(store, HintSink(rec))
 	ctx := context.Background()
@@ -76,87 +76,36 @@ func (failingPersistor) Persist(context.Context, ...*events.Event) ([]*events.Ev
 }
 func (failingPersistor) SaveSnapshot(context.Context, string, *history.History) error { return nil }
 
-func TestMemEventHintsRouteBySession(t *testing.T) {
-	hints := NewMemEventHints()
-	ctx := context.Background()
-	chA, cancelA, err := hints.Subscribe(ctx, "s-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cancelA()
-	chB, cancelB, err := hints.Subscribe(ctx, "s-b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cancelB()
-
-	if err := hints.Publish(ctx, EventHint{SessionID: "s-a", LastSeq: 4}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case h := <-chA:
-		if h.LastSeq != 4 {
-			t.Fatalf("A got %+v", h)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("A got no hint")
-	}
-	select {
-	case h := <-chB:
-		t.Fatalf("B got a cross-session hint %+v", h)
-	default:
-	}
+// sliceStore is a minimal in-test EventPersistor plus the one session read:
+// events appended in order with the session's next seq, read back whole. The
+// real in-memory log store lives in the inmeminfra module; proto's tests only
+// need this much.
+type sliceStore struct {
+	mu   sync.Mutex
+	logs map[string][]*events.Event
 }
 
-func TestBrokerTokenSinkPublishesThroughTheBroker(t *testing.T) {
-	broker := NewMemTokenBroker()
-	ctx := context.Background()
-	ch, cancel, err := broker.Subscribe(ctx, "s1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cancel()
-
-	sink := BrokerTokenSink(broker)
-	sink.Consume(ctx, StreamToken{SessionID: "s1", MessageID: "m1", Content: "hi", Seq: 1})
-	select {
-	case tok := <-ch:
-		if tok.Content != "hi" || tok.MessageID != "m1" {
-			t.Fatalf("got %+v", tok)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("no token arrived")
-	}
+func newSliceStore() *sliceStore {
+	return &sliceStore{logs: map[string][]*events.Event{}}
 }
 
-func TestMemStorePagesWithAfterAndLimit(t *testing.T) {
-	store := NewMemStore()
-	ctx := context.Background()
-	for i := 0; i < 5; i++ {
-		if _, err := store.Persist(ctx, &events.Event{SessionID: "s1", AgentID: "a", Typ: events.UserMessageEventType}); err != nil {
-			t.Fatal(err)
-		}
+func (s *sliceStore) Persist(_ context.Context, evs ...*events.Event) ([]*events.Event, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]*events.Event, 0, len(evs))
+	for _, ev := range evs {
+		cp := *ev
+		cp.Seq = len(s.logs[ev.SessionID]) + 1
+		s.logs[ev.SessionID] = append(s.logs[ev.SessionID], &cp)
+		out = append(out, &cp)
 	}
-	_, evs, err := store.GetEventsForSession(ctx, "s1", ReadOptions{After: 2, Limit: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(evs) != 2 || evs[0].Seq != 3 || evs[1].Seq != 4 {
-		t.Fatalf("page = %v seqs, want seq 3..4", seqOf(evs))
-	}
-	_, evs, err = store.GetEventsForSession(ctx, "s1", ReadOptions{After: 4})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(evs) != 1 || evs[0].Seq != 5 {
-		t.Fatalf("tail = %v seqs, want seq 5", seqOf(evs))
-	}
+	return out, nil
 }
 
-func seqOf(evs []*events.Event) []int {
-	out := make([]int, len(evs))
-	for i, ev := range evs {
-		out[i] = ev.Seq
-	}
-	return out
+func (s *sliceStore) SaveSnapshot(context.Context, string, *history.History) error { return nil }
+
+func (s *sliceStore) GetEventsForSession(_ context.Context, sessionID string, _ ReadOptions) (*Snapshot, []*events.Event, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return nil, append([]*events.Event(nil), s.logs[sessionID]...), nil
 }

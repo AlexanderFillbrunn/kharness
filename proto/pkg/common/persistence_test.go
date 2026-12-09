@@ -103,7 +103,7 @@ func TestTaskStateOfReadsOneTaskOutOfALog(t *testing.T) {
 // agent, so a one-shot run needs to name neither, and the log reads back
 // through the wrapped store under that session.
 func TestEphemeralPersistorStampsFixedIdentities(t *testing.T) {
-	store := NewMemStore()
+	store := newSliceStore()
 	stored, err := EphemeralPersistor(store).Persist(context.Background(), &events.Event{
 		Typ:     events.UserMessageEventType,
 		Payload: events.UserMessagePayload{Content: events.TextContent("hi")},

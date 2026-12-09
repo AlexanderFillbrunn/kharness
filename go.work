@@ -4,6 +4,7 @@ use (
 	./agent
 	./api
 	./devchat
+	./inmeminfra
 	./pginfra
 	./proto
 	./redisinfra

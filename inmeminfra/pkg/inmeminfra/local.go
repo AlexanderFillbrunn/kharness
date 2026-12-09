@@ -1,18 +1,19 @@
-package common
+package inmeminfra
 
 import (
 	"context"
 	"errors"
 	"sync"
 	"time"
+
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
 // This file holds the single-process ("local") implementations of the
-// coordination seams: cancels, leases and the work queue. They live here next
-// to MemStore, MemTokenBroker and MemEventHints because they are the same
-// category — in-memory plumbing for tests and single-process tools (a CLI),
-// never a service. Each one satisfies the worker-facing interfaces of the
-// agent module (CancelNotifier/CancelWatcher, ArcLease/SessionLease,
+// coordination seams: cancels, leases and the work queue. They are the
+// in-memory plumbing for tests and single-process tools (a CLI), never a
+// service. Each one satisfies the worker-facing interfaces of the agent
+// module (CancelNotifier/CancelWatcher, ArcLease/SessionLease,
 // CompactionStarter) structurally, so agent never imports this file's
 // consumers and nothing here imports agent.
 
@@ -23,20 +24,20 @@ import (
 // that reaches a run mid-tool or mid-stream.
 type MemCancels struct {
 	mu       sync.Mutex
-	watchers map[ArcRef]map[chan struct{}]bool
+	watchers map[common.ArcRef]map[chan struct{}]bool
 }
 
 // NewMemCancels returns an empty in-process cancel hub.
 func NewMemCancels() *MemCancels {
-	return &MemCancels{watchers: map[ArcRef]map[chan struct{}]bool{}}
+	return &MemCancels{watchers: map[common.ArcRef]map[chan struct{}]bool{}}
 }
 
 // Watch registers a channel closed when the arc is cancelled.
-func (c *MemCancels) Watch(_ context.Context, ref ArcRef) (<-chan struct{}, func()) {
+func (c *MemCancels) Watch(_ context.Context, ref common.ArcRef) (<-chan struct{}, func()) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.watchers == nil {
-		c.watchers = map[ArcRef]map[chan struct{}]bool{}
+		c.watchers = map[common.ArcRef]map[chan struct{}]bool{}
 	}
 	if c.watchers[ref] == nil {
 		c.watchers[ref] = map[chan struct{}]bool{}
@@ -61,7 +62,7 @@ func (c *MemCancels) Watch(_ context.Context, ref ArcRef) (<-chan struct{}, func
 // NotifyCancel closes every channel watching the arc. Watching again after
 // this gets a channel nobody closes, which is correct: the cancel is in the
 // log, and a run that starts after it reads it there.
-func (c *MemCancels) NotifyCancel(_ context.Context, ref ArcRef) error {
+func (c *MemCancels) NotifyCancel(_ context.Context, ref common.ArcRef) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for cancelled := range c.watchers[ref] {
@@ -76,19 +77,19 @@ func (c *MemCancels) NotifyCancel(_ context.Context, ref ArcRef) error {
 // the holder is a live goroutine, so a held arc is a busy arc.
 type MemArcLease struct {
 	mu   sync.Mutex
-	held map[ArcRef]bool
+	held map[common.ArcRef]bool
 }
 
 // NewMemArcLease returns an empty in-process arc lease.
-func NewMemArcLease() *MemArcLease { return &MemArcLease{held: map[ArcRef]bool{}} }
+func NewMemArcLease() *MemArcLease { return &MemArcLease{held: map[common.ArcRef]bool{}} }
 
 // Acquire never returns an error: what it consults is in this process. ok is
 // false when somebody else holds the arc, which is not a failure.
-func (l *MemArcLease) Acquire(_ context.Context, ref ArcRef) (func(), bool, error) {
+func (l *MemArcLease) Acquire(_ context.Context, ref common.ArcRef) (func(), bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.held == nil {
-		l.held = map[ArcRef]bool{}
+		l.held = map[common.ArcRef]bool{}
 	}
 	if l.held[ref] {
 		return nil, false, nil
@@ -140,7 +141,7 @@ func (l *MemSessionLease) Acquire(_ context.Context, sessionID string) (func(), 
 type NoopLease struct{}
 
 // Acquire always grants.
-func (NoopLease) Acquire(context.Context, ArcRef) (func(), bool, error) {
+func (NoopLease) Acquire(context.Context, common.ArcRef) (func(), bool, error) {
 	return func() {}, true, nil
 }
 
@@ -166,12 +167,12 @@ const retryDelay = 50 * time.Millisecond
 // CompactionStarter (StartCompaction), so one queue wires both workers of a
 // single-process deployment.
 type MemWorkQueue struct {
-	ch chan WorkItem
+	ch chan common.WorkItem
 
 	// OnSettled, when set, is called once per item when it is finally worked
 	// or has failed — never for a lease-held retry. A failed item is dropped
 	// after the call, like a UI reporting the end of a run.
-	OnSettled func(item WorkItem, err error)
+	OnSettled func(item common.WorkItem, err error)
 
 	// retry waits between lease-held retries; the field exists for tests.
 	retry time.Duration
@@ -179,13 +180,13 @@ type MemWorkQueue struct {
 
 // NewMemWorkQueue returns an empty in-process work queue.
 func NewMemWorkQueue() *MemWorkQueue {
-	return &MemWorkQueue{ch: make(chan WorkItem, 256), retry: retryDelay}
+	return &MemWorkQueue{ch: make(chan common.WorkItem, 256), retry: retryDelay}
 }
 
 // Enqueue adds an arc item. It blocks when the queue is full until there is
 // room or ctx ends, because an enqueue must not fail silently.
-func (q *MemWorkQueue) Enqueue(ctx context.Context, ref ArcRef, agentID string, triggerSeq int) error {
-	item := WorkItem{SessionID: ref.SessionID, ArcID: ref.ArcID, AgentID: agentID, TriggerSeq: triggerSeq}
+func (q *MemWorkQueue) Enqueue(ctx context.Context, ref common.ArcRef, agentID string, triggerSeq int) error {
+	item := common.WorkItem{SessionID: ref.SessionID, ArcID: ref.ArcID, AgentID: agentID, TriggerSeq: triggerSeq}
 	select {
 	case q.ch <- item:
 		return nil
@@ -196,7 +197,7 @@ func (q *MemWorkQueue) Enqueue(ctx context.Context, ref ArcRef, agentID string, 
 
 // EnqueueCompaction adds a compaction item.
 func (q *MemWorkQueue) EnqueueCompaction(ctx context.Context, sessionID, requestID, agentID string) error {
-	item := WorkItem{SessionID: sessionID, AgentID: agentID, Kind: WorkItemKindCompaction, RequestID: requestID}
+	item := common.WorkItem{SessionID: sessionID, AgentID: agentID, Kind: common.WorkItemKindCompaction, RequestID: requestID}
 	select {
 	case q.ch <- item:
 		return nil
@@ -214,7 +215,7 @@ func (q *MemWorkQueue) StartCompaction(ctx context.Context, sessionID, requestID
 
 // Consume serves items until ctx is cancelled, then waits for the in-flight
 // items to finish before returning, so a shutdown drains the queue.
-func (q *MemWorkQueue) Consume(ctx context.Context, arcs ArcRunner, compactions CompactionRunner) error {
+func (q *MemWorkQueue) Consume(ctx context.Context, arcs common.ArcRunner, compactions common.CompactionRunner) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	for {
@@ -234,18 +235,18 @@ func (q *MemWorkQueue) Consume(ctx context.Context, arcs ArcRunner, compactions 
 // serve works one item: arc items go to arcs, compaction items to
 // compactions. An item whose lease is held is retried after a pause, since
 // the holder's run covers it by then.
-func (q *MemWorkQueue) serve(ctx context.Context, item WorkItem, arcs ArcRunner, compactions CompactionRunner) {
+func (q *MemWorkQueue) serve(ctx context.Context, item common.WorkItem, arcs common.ArcRunner, compactions common.CompactionRunner) {
 	for {
 		var worked bool
 		var err error
-		if item.Kind == WorkItemKindCompaction {
+		if item.Kind == common.WorkItemKindCompaction {
 			if compactions == nil {
 				q.settle(item, nil) // no compaction consumer: dropped, documented
 				return
 			}
 			worked, err = compactions.Work(ctx, item.SessionID, item.RequestID, item.AgentID)
 		} else {
-			worked, err = arcs.Work(ctx, ArcRef{SessionID: item.SessionID, ArcID: item.ArcID}, item.AgentID, item.TriggerSeq)
+			worked, err = arcs.Work(ctx, common.ArcRef{SessionID: item.SessionID, ArcID: item.ArcID}, item.AgentID, item.TriggerSeq)
 		}
 		if err != nil {
 			q.settle(item, err)
@@ -267,7 +268,7 @@ func (q *MemWorkQueue) serve(ctx context.Context, item WorkItem, arcs ArcRunner,
 	}
 }
 
-func (q *MemWorkQueue) settle(item WorkItem, err error) {
+func (q *MemWorkQueue) settle(item common.WorkItem, err error) {
 	if q.OnSettled != nil {
 		q.OnSettled(item, err)
 	}
@@ -342,8 +343,8 @@ func (b *memBroker[T]) subscribe(ctx context.Context, sessionID string) (<-chan 
 // not retried, the way MemWorkQueue retries it; the holder's run covers it.
 type DirectWorkQueue struct {
 	mu          sync.Mutex
-	arcs        ArcRunner
-	compactions CompactionRunner
+	arcs        common.ArcRunner
+	compactions common.CompactionRunner
 }
 
 // NewDirectWorkQueue returns a direct queue with no runners yet; SetRunners
@@ -353,7 +354,7 @@ func NewDirectWorkQueue() *DirectWorkQueue {
 }
 
 // SetRunners installs the workers items are run on.
-func (q *DirectWorkQueue) SetRunners(arcs ArcRunner, compactions CompactionRunner) {
+func (q *DirectWorkQueue) SetRunners(arcs common.ArcRunner, compactions common.CompactionRunner) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.arcs = arcs
@@ -361,7 +362,7 @@ func (q *DirectWorkQueue) SetRunners(arcs ArcRunner, compactions CompactionRunne
 }
 
 // Enqueue works the arc item inline and returns what the run returned.
-func (q *DirectWorkQueue) Enqueue(ctx context.Context, ref ArcRef, agentID string, triggerSeq int) error {
+func (q *DirectWorkQueue) Enqueue(ctx context.Context, ref common.ArcRef, agentID string, triggerSeq int) error {
 	q.mu.Lock()
 	arcs := q.arcs
 	q.mu.Unlock()
@@ -394,7 +395,7 @@ func (q *DirectWorkQueue) StartCompaction(ctx context.Context, sessionID, reques
 // Consume installs the runners and then waits for the context to end: the
 // queue never spawns a goroutine, so a caller that runs everything inline does
 // not have to call this at all.
-func (q *DirectWorkQueue) Consume(ctx context.Context, arcs ArcRunner, compactions CompactionRunner) error {
+func (q *DirectWorkQueue) Consume(ctx context.Context, arcs common.ArcRunner, compactions common.CompactionRunner) error {
 	q.SetRunners(arcs, compactions)
 	<-ctx.Done()
 	return nil

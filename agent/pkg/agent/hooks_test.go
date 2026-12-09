@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"reflect"
 	"strings"
 	"testing"
@@ -70,7 +71,7 @@ func TestBeforeToolCallBlock(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -118,7 +119,7 @@ func TestBeforeToolCallAskThenApprovalRunsTheCall(t *testing.T) {
 	ctx := context.Background()
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -161,7 +162,7 @@ func TestBeforeToolCallAskThenApprovalRunsTheCall(t *testing.T) {
 	if err := h.Update(stored[0], history.FoldStateFromHistory(h)); err != nil {
 		t.Fatalf("fold response: %v", err)
 	}
-	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("resumed Run: %v", err)
 	}
 	if invoked != 1 {
@@ -199,7 +200,7 @@ func TestBeforeToolCallAskThenRejectionRefusesTheCall(t *testing.T) {
 	ctx := context.Background()
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	interrupts := persistedOfType(persistor, events.InterruptEventType)
@@ -221,7 +222,7 @@ func TestBeforeToolCallAskThenRejectionRefusesTheCall(t *testing.T) {
 	if err := h.Update(stored[0], history.FoldStateFromHistory(h)); err != nil {
 		t.Fatalf("fold response: %v", err)
 	}
-	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("resumed Run: %v", err)
 	}
 
@@ -269,7 +270,7 @@ func TestBeforeToolCallAsksAreRaisedTogether(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	interrupts := persistedOfType(persistor, events.InterruptEventType)
@@ -307,7 +308,7 @@ func TestBeforeToolCallAnswer(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if invoked {
@@ -353,7 +354,7 @@ func TestBeforeToolCallArgsOverride(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -397,7 +398,7 @@ func TestBeforeToolCallErrorFailsClosed(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if invoked {
@@ -438,7 +439,7 @@ func TestBeforeToolCallInvalidDecisionFailsClosed(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if invoked {
@@ -476,7 +477,7 @@ func TestAfterToolCallRedactsFailsAndNotes(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -547,7 +548,7 @@ func TestBeforeTaskStartBlock(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {
@@ -610,7 +611,7 @@ func TestBeforeTaskStartAskThenApprovalStartsTask(t *testing.T) {
 	ctx := context.Background()
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {
@@ -645,7 +646,7 @@ func TestBeforeTaskStartAskThenApprovalStartsTask(t *testing.T) {
 	if err := h.Update(stored[0], history.FoldStateFromHistory(h)); err != nil {
 		t.Fatalf("fold response: %v", err)
 	}
-	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(ctx, RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("resumed Run: %v", err)
 	}
 	if len(controller.started) != 1 || controller.started[0] != "deploy_task" {
@@ -691,7 +692,7 @@ func TestBeforeSkillLoadAnswer(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	results := persistedOfType(persistor, events.ToolResultEventType)
@@ -726,7 +727,7 @@ func TestAfterSkillLoadRedacts(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	results := persistedOfType(persistor, events.ToolResultEventType)
@@ -755,7 +756,7 @@ func TestBeforeInterruptBlock(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if interrupts := persistedOfType(persistor, events.InterruptEventType); len(interrupts) != 0 {
@@ -791,7 +792,7 @@ func TestBeforeInterruptRewritesAndAfterInterruptObserves(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	interrupts := persistedOfType(persistor, events.InterruptEventType)
@@ -837,7 +838,7 @@ func TestBeforeInterruptAutoAnswer(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	responses := persistedOfType(persistor, events.InterruptResponseEventType)
@@ -879,7 +880,7 @@ func TestBeforeInterruptAutoAnswerRejection(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if invoked {
@@ -912,7 +913,7 @@ func TestBeforeInterruptAutoRejectArcWideIsIgnored(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if interrupts := persistedOfType(persistor, events.InterruptEventType); len(interrupts) != 1 {
@@ -979,7 +980,7 @@ func TestBeforeAssistantReshapesRequest(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(llm.prompts) != 1 || llm.prompts[0] != "policy prompt" {
@@ -1008,7 +1009,7 @@ func TestBeforeAssistantShortCircuits(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if llm.calls != 0 {
@@ -1047,7 +1048,7 @@ func TestAfterAssistantRewritesReply(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	messages := persistedOfType(persistor, events.AssistantMessageEventType)
@@ -1076,7 +1077,7 @@ func TestAfterAssistantAbort(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	runErr := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID})
+	runErr := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID})
 	if runErr == nil || !strings.Contains(runErr.Error(), "reply not allowed") {
 		t.Fatalf("Run error = %v, want the abort", runErr)
 	}
@@ -1106,7 +1107,7 @@ func TestBeforeRunRefuse(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if llm.calls != 0 {
@@ -1138,7 +1139,7 @@ func TestAfterRunAndAfterArcClosed(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(runSummaries) != 1 {
@@ -1176,7 +1177,7 @@ func TestAfterRunReportsInterrupted(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(outcomes) != 1 || outcomes[0] != RunInterrupted {
@@ -1300,7 +1301,7 @@ func TestEveryHookFiresTheExpectedNumberOfTimes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1383,7 +1384,7 @@ func TestTriggerHookFiresForTheNamedEventNotTheTail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1445,7 +1446,7 @@ func TestTriggerHookResolvesFromTheFoldUnderASnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1527,7 +1528,7 @@ func TestTriggerSwallowedByAnotherArcsSnapshotGetsAFullRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), common.NoopLease{}, common.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1578,7 +1579,7 @@ func TestBeforeTaskStartResultRecordsTaskResult(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {
@@ -1639,7 +1640,7 @@ func TestBeforeTaskStartLaunchResultOverridesModelMessage(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	meta := persistedOfType(persistor, events.AsyncTaskLaunchResultEventType)[0].Payload.(events.AsyncTaskLaunchResultPayload)
@@ -1674,7 +1675,7 @@ func TestBeforeTaskStartLaunchResultIsError(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {
@@ -1718,7 +1719,7 @@ func TestBeforeTaskStartLaunchResultIsErrorSuppressesResult(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	meta := persistedOfType(persistor, events.AsyncTaskLaunchResultEventType)[0].Payload.(events.AsyncTaskLaunchResultPayload)
@@ -1755,7 +1756,7 @@ func TestBeforeTaskStartLaunchResultAloneLeavesEmptyResult(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {
@@ -1798,7 +1799,7 @@ func TestBeforeTaskStartErrorNotShownToModel(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: h, ArcID: testArcID, Controller: tasks}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(controller.started) != 0 {

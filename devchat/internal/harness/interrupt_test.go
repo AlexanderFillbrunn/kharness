@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -382,7 +383,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	llm := agent.NewOpenAI("test-key", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(model.URL))
+	llm := agent.NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(model.URL))
 	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user one or more questions",
@@ -392,7 +393,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -556,12 +557,12 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	}
 	// A turn needs a worker; the stub model answers one reply.
 	server := stubModel(t, sse(`data: {"id":"c1","model":"gpt-5","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`))
-	llm := agent.NewOpenAI("k", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(server.URL))
+	llm := agent.NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
 	chat, err := agent.NewAgentLoop(&agent.AgentConfig{}, agent.NewToolRegistry())
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -652,7 +653,7 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 		nil, nil,
 	)
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, resolver, common.NoopLease{}, common.NewMemMediaStoreProvider(), agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (agent.LLM, error) {
+	worker, err := agent.NewArcWorker(persistor, store, resolver, inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore, taskRole string) (agent.LLM, error) {
 		return agent.NewOpenAI(credential, name, media, agent.WithBaseURL(recorder.URL)), nil
 	}}, nil)
 	if err != nil {
@@ -729,7 +730,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	llm := agent.NewOpenAI("k", "gpt-5", common.NewMemMediaStore(), agent.WithBaseURL(server.URL))
+	llm := agent.NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
 	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user",
@@ -741,7 +742,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 
 	msgs := make(chan tea.Msg, 1000)
 	persistor := common.PublishEvents(common.MintIdentity(common.GuardCancellation(store, store)), queueSink{msgs})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NewMemArcLease(), common.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

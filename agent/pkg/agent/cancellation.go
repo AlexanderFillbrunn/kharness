@@ -36,5 +36,5 @@ type CancelWatcher interface {
 	Watch(ctx context.Context, ref common.ArcRef) (cancelled <-chan struct{}, stop func())
 }
 
-// The in-process implementation of both halves is common.MemCancels; a
+// The in-process implementation of both halves is inmeminfra.MemCancels; a
 // multi-process one lives with the rest of the infra (e.g. redisinfra).

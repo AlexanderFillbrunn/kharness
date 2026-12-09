@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +18,7 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
-func hooksServer(t *testing.T, hooks catalog.Hooks) (*Server, *common.MemStore) {
+func hooksServer(t *testing.T, hooks catalog.Hooks) (*Server, *inmeminfra.MemStore) {
 	t.Helper()
 	srv, store, _, _, _ := newTestServer(t)
 	srv.Hooks = hooks

@@ -1,6 +1,7 @@
 // This file holds FileStore: an event log kept in a single JSONL file, so a
 // single-process tool (a CLI) or a test can run the agent end to end without
-// standing anything up. It lives next to MemStore for the same reason.
+// standing anything up. The in-memory log store (MemStore) lives in the
+// inmeminfra module for the same reason.
 //
 // It is a single-process store: it holds the whole log in memory on every
 // read, scans the file for every query, and assumes it is the only writer.

@@ -4,6 +4,8 @@ go 1.27.1
 
 replace fillbrunn.ai/kube-agent/proto => ../proto
 
+replace fillbrunn.ai/kube-agent/inmeminfra => ../inmeminfra
+
 require (
 	fillbrunn.ai/kube-agent/proto v0.0.0-00010101000000-000000000000
 	github.com/jackc/pgx/v5 v5.13.0

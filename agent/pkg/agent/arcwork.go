@@ -134,8 +134,8 @@ func WithSnapshotPolicy(policy SnapshotPolicy) ArcWorkerOption {
 
 // NewArcWorker builds a worker from the parts a run is made of. The lease is
 // required, because it is where the caller states its serialization: a
-// one-shot process that calls Work one at a time takes common.NoopLease, an
-// in-process queue takes common.MemArcLease, a multi-process tier takes a
+// one-shot process that calls Work one at a time takes inmeminfra.NoopLease, an
+// in-process queue takes inmeminfra.MemArcLease, a multi-process tier takes a
 // real one (redisinfra.NewRedisLease). A nil lease is refused rather than
 // defaulted, since a wrong default runs an arc twice. The media provider is
 // required for the same reason: every run needs a session media store, and a

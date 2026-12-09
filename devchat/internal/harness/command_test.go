@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,7 +39,7 @@ func TestAttachStoresTheFileAndTheNextTurnCarriesTheRef(t *testing.T) {
 	}
 	defer store.Close()
 
-	provider := common.NewMemMediaStoreProvider()
+	provider := inmeminfra.NewMemMediaStoreProvider()
 	persistor := common.MintIdentity(store)
 	m := modelOver(t, store)
 	m.session.media = provider
@@ -57,7 +58,7 @@ func TestAttachStoresTheFileAndTheNextTurnCarriesTheRef(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), common.NoopLease{}, provider, agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NoopLease{}, provider, agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -110,7 +111,7 @@ func TestAttachRejectsANonMediaFile(t *testing.T) {
 	defer store.Close()
 
 	m := modelOver(t, store)
-	m.session.media = common.NewMemMediaStoreProvider()
+	m.session.media = inmeminfra.NewMemMediaStoreProvider()
 	m, _ = attachFile(m, path)
 	if len(m.pending) != 0 {
 		t.Errorf("pending = %+v, want none for a refused file", m.pending)

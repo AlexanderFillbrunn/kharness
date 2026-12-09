@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"testing"
 	"time"
@@ -199,7 +200,7 @@ func TestARunPublishesEverythingItWrites(t *testing.T) {
 	}
 
 	h := userArcHistory(t)
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(),
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(),
 		Persistor: common.PublishEvents(store, sink),
 		History:   h,
 		ArcID:     testArcID,

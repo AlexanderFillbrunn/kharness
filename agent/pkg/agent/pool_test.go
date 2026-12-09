@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ func newTestPooled(t *testing.T, llm LLM, def common.AgentDefinition, sources So
 	if def.Name == "" {
 		def = testDef()
 	}
-	p, err := NewPooledAgent(context.Background(), common.NewMemStore(), def, testProvider(llm), sources, common.NewMemMediaStoreProvider(), opts...)
+	p, err := NewPooledAgent(context.Background(), inmeminfra.NewMemStore(), def, testProvider(llm), sources, inmeminfra.NewMemMediaStoreProvider(), opts...)
 	if err != nil {
 		t.Fatalf("NewPooledAgent: %v", err)
 	}
@@ -352,7 +353,7 @@ func TestPooledWiresTaskReportsToItsQueue(t *testing.T) {
 // afterwards, and a second Stop is a no-op.
 func TestPooledStopShutsThePoolDown(t *testing.T) {
 	llm := &streamingLLM{reply: &LLMResponse{ModelID: "fake", Content: "done"}}
-	p, err := NewPooledAgent(context.Background(), common.NewMemStore(), testDef(), testProvider(llm), Sources{}, common.NewMemMediaStoreProvider())
+	p, err := NewPooledAgent(context.Background(), inmeminfra.NewMemStore(), testDef(), testProvider(llm), Sources{}, inmeminfra.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewPooledAgent: %v", err)
 	}

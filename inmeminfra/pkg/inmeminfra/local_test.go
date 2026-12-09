@@ -1,4 +1,4 @@
-package common
+package inmeminfra
 
 import (
 	"context"
@@ -6,17 +6,19 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
 func TestMemCancelsNotifiesOnlyTheCancelledArc(t *testing.T) {
 	cancels := NewMemCancels()
 	ctx := context.Background()
-	mine, stopMine := cancels.Watch(ctx, ArcRef{SessionID: "s", ArcID: "arc-1"})
+	mine, stopMine := cancels.Watch(ctx, common.ArcRef{SessionID: "s", ArcID: "arc-1"})
 	defer stopMine()
-	theirs, stopTheirs := cancels.Watch(ctx, ArcRef{SessionID: "s", ArcID: "arc-2"})
+	theirs, stopTheirs := cancels.Watch(ctx, common.ArcRef{SessionID: "s", ArcID: "arc-2"})
 	defer stopTheirs()
 
-	if err := cancels.NotifyCancel(ctx, ArcRef{SessionID: "s", ArcID: "arc-1"}); err != nil {
+	if err := cancels.NotifyCancel(ctx, common.ArcRef{SessionID: "s", ArcID: "arc-1"}); err != nil {
 		t.Fatalf("NotifyCancel: %v", err)
 	}
 	select {
@@ -36,7 +38,7 @@ func TestMemCancelsNotifiesOnlyTheCancelledArc(t *testing.T) {
 func TestMemCancelsStoppingAWatchIsSafeEitherSideOfTheCancel(t *testing.T) {
 	cancels := NewMemCancels()
 	ctx := context.Background()
-	ref := ArcRef{SessionID: "s", ArcID: "arc-1"}
+	ref := common.ArcRef{SessionID: "s", ArcID: "arc-1"}
 
 	_, stopFirst := cancels.Watch(ctx, ref)
 	if err := cancels.NotifyCancel(ctx, ref); err != nil {
@@ -59,7 +61,7 @@ func TestMemCancelsStoppingAWatchIsSafeEitherSideOfTheCancel(t *testing.T) {
 func TestMemArcLeaseExcludesTheHolderOnly(t *testing.T) {
 	lease := NewMemArcLease()
 	ctx := context.Background()
-	ref := ArcRef{SessionID: "s", ArcID: "a"}
+	ref := common.ArcRef{SessionID: "s", ArcID: "a"}
 
 	release, ok, err := lease.Acquire(ctx, ref)
 	if err != nil || !ok {
@@ -73,7 +75,7 @@ func TestMemArcLeaseExcludesTheHolderOnly(t *testing.T) {
 		t.Fatal("acquire after release failed")
 	}
 	// A different arc is unaffected.
-	if _, ok, _ := lease.Acquire(ctx, ArcRef{SessionID: "s", ArcID: "b"}); !ok {
+	if _, ok, _ := lease.Acquire(ctx, common.ArcRef{SessionID: "s", ArcID: "b"}); !ok {
 		t.Fatal("acquire of another arc failed while one is held")
 	}
 }
@@ -100,16 +102,16 @@ func TestMemSessionLeaseIsScopedToTheSession(t *testing.T) {
 // recordingRunner records the work items a consumer dispatches to it.
 type recordingRunner struct {
 	mu      sync.Mutex
-	arcRuns []ArcRef
+	arcRuns []common.ArcRef
 	comps   []string
 	// held, when set, makes Work report the lease as held for that ref the
 	// first holdTries times, to exercise the retry path.
-	held      map[ArcRef]int
+	held      map[common.ArcRef]int
 	holdTries int
 	fail      error
 }
 
-func (r *recordingRunner) Work(_ context.Context, ref ArcRef, _ string, _ int) (bool, error) {
+func (r *recordingRunner) Work(_ context.Context, ref common.ArcRef, _ string, _ int) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.fail != nil {
@@ -146,7 +148,7 @@ func TestMemWorkQueueDispatchesByKind(t *testing.T) {
 	arcs := &recordingRunner{}
 	comps := compRunner{arcs}
 	done := make(chan struct{})
-	q.OnSettled = func(WorkItem, error) {
+	q.OnSettled = func(common.WorkItem, error) {
 		arcs.mu.Lock()
 		n := len(arcs.arcRuns) + len(arcs.comps)
 		arcs.mu.Unlock()
@@ -156,7 +158,7 @@ func TestMemWorkQueueDispatchesByKind(t *testing.T) {
 	}
 	go func() { _ = q.Consume(ctx, arcs, comps) }()
 
-	if err := q.Enqueue(ctx, ArcRef{SessionID: "s", ArcID: "a1"}, "agent", 3); err != nil {
+	if err := q.Enqueue(ctx, common.ArcRef{SessionID: "s", ArcID: "a1"}, "agent", 3); err != nil {
 		t.Fatal(err)
 	}
 	if err := q.EnqueueCompaction(ctx, "s", "req-1", "agent"); err != nil {
@@ -186,9 +188,9 @@ func TestMemWorkQueueRetriesHeldItems(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	arcs := &recordingRunner{held: map[ArcRef]int{{SessionID: "s", ArcID: "a1"}: 2}, holdTries: 2}
-	settled := make(chan WorkItem, 1)
-	q.OnSettled = func(item WorkItem, err error) {
+	arcs := &recordingRunner{held: map[common.ArcRef]int{{SessionID: "s", ArcID: "a1"}: 2}, holdTries: 2}
+	settled := make(chan common.WorkItem, 1)
+	q.OnSettled = func(item common.WorkItem, err error) {
 		if err != nil {
 			t.Errorf("settled with error: %v", err)
 		}
@@ -196,7 +198,7 @@ func TestMemWorkQueueRetriesHeldItems(t *testing.T) {
 	}
 	go func() { _ = q.Consume(ctx, arcs, nil) }()
 
-	if err := q.Enqueue(ctx, ArcRef{SessionID: "s", ArcID: "a1"}, "agent", 7); err != nil {
+	if err := q.Enqueue(ctx, common.ArcRef{SessionID: "s", ArcID: "a1"}, "agent", 7); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -225,10 +227,10 @@ func TestMemWorkQueueReportsFailureAndDrops(t *testing.T) {
 	boom := errors.New("boom")
 	arcs := &recordingRunner{fail: boom}
 	settled := make(chan error, 1)
-	q.OnSettled = func(_ WorkItem, err error) { settled <- err }
+	q.OnSettled = func(_ common.WorkItem, err error) { settled <- err }
 	go func() { _ = q.Consume(ctx, arcs, nil) }()
 
-	if err := q.Enqueue(ctx, ArcRef{SessionID: "s", ArcID: "a1"}, "agent", 1); err != nil {
+	if err := q.Enqueue(ctx, common.ArcRef{SessionID: "s", ArcID: "a1"}, "agent", 1); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -252,7 +254,7 @@ func TestMemWorkQueueConsumeDrainsOnCancel(t *testing.T) {
 	consumeDone := make(chan error, 1)
 	go func() { consumeDone <- q.Consume(ctx, arcs, nil) }()
 
-	if err := q.Enqueue(ctx, ArcRef{SessionID: "s", ArcID: "a1"}, "agent", 1); err != nil {
+	if err := q.Enqueue(ctx, common.ArcRef{SessionID: "s", ArcID: "a1"}, "agent", 1); err != nil {
 		t.Fatal(err)
 	}
 	<-arcs.started
@@ -281,7 +283,7 @@ type blockingRunner struct {
 	once    sync.Once
 }
 
-func (r *blockingRunner) Work(_ context.Context, _ ArcRef, _ string, _ int) (bool, error) {
+func (r *blockingRunner) Work(_ context.Context, _ common.ArcRef, _ string, _ int) (bool, error) {
 	r.once.Do(func() { close(r.started) })
 	<-r.release
 	return true, nil
@@ -291,7 +293,7 @@ func (r *blockingRunner) Work(_ context.Context, _ ArcRef, _ string, _ int) (boo
 // (a one-shot CLI), where a real lease could never be contended.
 func TestNoopLeaseAlwaysGrants(t *testing.T) {
 	lease := NoopLease{}
-	ref := ArcRef{SessionID: "s", ArcID: "a"}
+	ref := common.ArcRef{SessionID: "s", ArcID: "a"}
 	release1, ok1, err := lease.Acquire(context.Background(), ref)
 	if err != nil || !ok1 {
 		t.Fatalf("first acquire = ok %v, err %v", ok1, err)
@@ -322,7 +324,7 @@ func TestDirectWorkQueueWorksItemsInline(t *testing.T) {
 	q.SetRunners(arcs, comps)
 
 	// Enqueue works the item before it returns: no consumer, no goroutine.
-	if err := q.Enqueue(context.Background(), ArcRef{SessionID: "s", ArcID: "a1"}, "agent", 3); err != nil {
+	if err := q.Enqueue(context.Background(), common.ArcRef{SessionID: "s", ArcID: "a1"}, "agent", 3); err != nil {
 		t.Fatal(err)
 	}
 	if len(arcs.arcRuns) != 1 || arcs.arcRuns[0].ArcID != "a1" {
@@ -347,7 +349,7 @@ func TestDirectWorkQueueWorksItemsInline(t *testing.T) {
 
 func TestDirectWorkQueueWithoutRunners(t *testing.T) {
 	q := NewDirectWorkQueue()
-	if err := q.Enqueue(context.Background(), ArcRef{SessionID: "s", ArcID: "a"}, "agent", 0); err == nil {
+	if err := q.Enqueue(context.Background(), common.ArcRef{SessionID: "s", ArcID: "a"}, "agent", 0); err == nil {
 		t.Error("Enqueue with no arc runner accepted")
 	}
 	// A compaction with no runner is left standing, not an error.

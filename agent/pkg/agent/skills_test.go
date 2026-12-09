@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fmt"
 	"slices"
 	"strings"
@@ -198,7 +199,7 @@ func TestARunSendsTheCatalogAndOffersLoadSkill(t *testing.T) {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := &fakePersistor{next: 1}
-	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: common.NewMemMediaStore(), Persistor: persistor, History: userArcHistory(t), ArcID: testArcID}); err != nil {
+	if err := agent.Run(context.Background(), RunOptions{LLM: llm, SessionMedia: inmeminfra.NewMemMediaStore(), Persistor: persistor, History: userArcHistory(t), ArcID: testArcID}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if llm.opts == nil {

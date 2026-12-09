@@ -10,6 +10,7 @@ require (
 )
 
 require (
+	fillbrunn.ai/kube-agent/inmeminfra v0.0.0-00010101000000-000000000000 // indirect
 	github.com/a2aproject/a2a-go v0.3.15 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
@@ -34,5 +35,6 @@ require (
 
 replace (
 	fillbrunn.ai/kube-agent/agent => ../agent
+	fillbrunn.ai/kube-agent/inmeminfra => ../inmeminfra
 	fillbrunn.ai/kube-agent/proto => ../proto
 )
