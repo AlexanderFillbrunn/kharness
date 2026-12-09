@@ -357,11 +357,6 @@ type Arc struct {
 	// order: each one holds the whole arc until a human answers it. A call
 	// interrupted individually carries its own interrupt on the call.
 	Interrupts []*Interrupt `json:"interrupts,omitempty"`
-
-	// ActivatedDeferredTools holds the names of the arc's deferred tools that
-	// ACTIVATE_DEFERRED_TOOLS records have declared to the model, so the fold
-	// alone says which deferred tools this branch offers.
-	ActivatedDeferredTools map[string]bool `json:"activated_deferred_tools,omitempty"`
 }
 
 // Status computes the status of an arc. It is not a field lookup and should be
@@ -575,6 +570,13 @@ type History struct {
 	// event ID, in the order they were written. A request is satisfied once a
 	// COMPACTED covering its watermark has landed.
 	CompactionRequests []*CompactionRequest `json:"compaction_requests,omitempty"`
+
+	// ActivatedDeferredTools holds the names of the deferred tools that
+	// ACTIVATE_DEFERRED_TOOLS records have declared to the model. It is
+	// session-level, not arc-level: each user message opens a new arc, and an
+	// activation must stay in force for the arcs that follow it, so the fold
+	// alone says which deferred tools the session offers.
+	ActivatedDeferredTools map[string]bool `json:"activated_deferred_tools,omitempty"`
 }
 
 // NewHistory returns an empty history. LastSeq starts at -1 so that the

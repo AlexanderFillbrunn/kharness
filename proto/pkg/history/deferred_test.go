@@ -8,21 +8,24 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
-// An ACTIVATE_DEFERRED_TOOLS record folds into the arc it correlates to as a
-// set of activated names, and activating a name twice changes nothing.
-func TestFoldCollectsActivatedDeferredToolsPerArc(t *testing.T) {
+// An ACTIVATE_DEFERRED_TOOLS record folds into the session-level set of
+// activated names, and activating a name twice changes nothing. It is
+// session-level because each user message opens a new arc: the activation in
+// one arc must be in force for the next.
+func TestFoldCollectsActivatedDeferredToolsSessionWide(t *testing.T) {
 	start := time.Date(2026, time.November, 19, 9, 0, 0, 0, time.UTC)
-	arc := "arc-1"
+	arc1, arc2 := "arc-1", "arc-2"
 	user := users.Actor{UserID: "user-1", TenantID: "tenant-1"}
 
 	log := []*events.Event{
-		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("hi"), Actor: user}},
-		{ID: "act-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.ActivateDeferredToolsEventType, CorrelationID: &arc, Payload: events.ActivateDeferredToolsPayload{ToolNames: []string{"restart_deployment", "list_pods"}}},
-		{ID: "act-2", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.ActivateDeferredToolsEventType, CorrelationID: &arc, Payload: events.ActivateDeferredToolsPayload{ToolNames: []string{"list_pods", "scale"}}},
+		{ID: arc1, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("hi"), Actor: user}},
+		{ID: "act-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.ActivateDeferredToolsEventType, CorrelationID: &arc1, Payload: events.ActivateDeferredToolsPayload{ToolNames: []string{"restart_deployment", "list_pods"}}},
+		{ID: arc2, Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.UserMessageEventType, CorrelationID: &arc2, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("again"), Actor: user}},
+		{ID: "act-2", Seq: 3, Timestamp: start.Add(3 * time.Second), Typ: events.ActivateDeferredToolsEventType, CorrelationID: &arc2, Payload: events.ActivateDeferredToolsPayload{ToolNames: []string{"list_pods", "scale"}}},
 	}
 
 	h := foldEvents(t, log)
-	got := h.Arcs[0].ActivatedDeferredTools
+	got := h.ActivatedDeferredTools
 	want := map[string]bool{"restart_deployment": true, "list_pods": true, "scale": true}
 	if len(got) != len(want) {
 		t.Fatalf("activated = %v, want %v", got, want)

@@ -111,7 +111,7 @@ func (a AgentLoop) requestTools(state *agentState) []*mcp.Tool {
 		return top
 	}
 	top = append(top, searchToolsTool())
-	activated := state.arc.ActivatedDeferredTools
+	activated := state.history.ActivatedDeferredTools
 	var active []*mcp.Tool
 	for _, tool := range deferred {
 		if activated[tool.Name] {
@@ -150,7 +150,7 @@ func SplitRequestTools(tools []*mcp.Tool) (topLevel, deferredActivated []*mcp.To
 // neither.
 func (a AgentLoop) searchDeferredTools(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
 	query, _ := stringArg(args, "query")
-	matches := a.matchDeferredTools(query, state.arc.ActivatedDeferredTools)
+	matches := a.matchDeferredTools(query, state.history.ActivatedDeferredTools)
 
 	var evs []*events.Event
 	if len(matches) > 0 {

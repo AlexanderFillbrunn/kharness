@@ -40,7 +40,7 @@ func toolNamesOf(tools []*mcp.Tool) []string {
 func TestRequestToolsSplitsTopLevelFromActivatedDeferred(t *testing.T) {
 	loop := deferredTestLoop(t, "scale", "restart_deployment")
 
-	plain := &agentState{arc: &history.Arc{ID: "arc-1"}}
+	plain := &agentState{history: &history.History{}, arc: &history.Arc{ID: "arc-1"}}
 	got := toolNamesOf(loop.requestTools(plain))
 	want := []string{"read_file", "run_bash", events.SearchToolsToolName}
 	if len(got) != len(want) {
@@ -52,7 +52,10 @@ func TestRequestToolsSplitsTopLevelFromActivatedDeferred(t *testing.T) {
 		}
 	}
 
-	activated := &agentState{arc: &history.Arc{ID: "arc-1", ActivatedDeferredTools: map[string]bool{"restart_deployment": true, "scale": true}}}
+	activated := &agentState{
+		history: &history.History{ActivatedDeferredTools: map[string]bool{"restart_deployment": true, "scale": true}},
+		arc:     &history.Arc{ID: "arc-1"},
+	}
 	got = toolNamesOf(loop.requestTools(activated))
 	want = []string{"read_file", "run_bash", events.SearchToolsToolName, "restart_deployment", "scale"}
 	if len(got) != len(want) {
