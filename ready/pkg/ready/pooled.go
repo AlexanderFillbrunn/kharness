@@ -84,7 +84,7 @@ func NewPooledAgent(ctx context.Context, store Store, spec Spec, models agent.Mo
 		p.reports = reports
 	}
 
-	arcWorker, err := c.arcWorker(p.queue, c.resolver, c.arcLease)
+	arcWorker, err := c.arcWorker(agent.NewEnqueueStarter(p.queue), c.resolver, c.arcLease)
 	if err != nil {
 		return nil, err
 	}

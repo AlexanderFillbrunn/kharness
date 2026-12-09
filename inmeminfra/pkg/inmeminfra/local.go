@@ -14,8 +14,10 @@ import (
 // in-memory plumbing for tests and single-process tools (a CLI), never a
 // service. Each one satisfies the worker-facing interfaces of the agent
 // module (CancelNotifier/CancelWatcher, ArcLease/SessionLease,
-// CompactionStarter) structurally, so agent never imports this file's
-// consumers and nothing here imports agent.
+// CompactionStarter — the direct queue serves it inline) structurally, so
+// agent never imports this file's consumers and nothing here imports agent.
+// The storing queues (MemWorkQueue) do not implement CompactionStarter: a
+// queue enqueues, it does not start — agent.NewEnqueueStarter wraps one.
 
 // MemCancels is a cancel notifier and watcher for one process: NotifyCancel
 // closes every channel watching the arc, and a channel nobody will close is
@@ -163,9 +165,9 @@ const retryDelay = 50 * time.Millisecond
 // at-least-once by construction: an item whose lease is held is retried, not
 // dropped, and a duplicate would cost a replay and nothing else.
 //
-// It satisfies WorkEnqueuer, CompactionEnqueuer and the agent's
-// CompactionStarter (StartCompaction), so one queue wires both workers of a
-// single-process deployment.
+// It satisfies WorkEnqueuer and CompactionEnqueuer, so one queue wires both
+// workers of a single-process deployment; wrap it with agent.NewEnqueueStarter
+// where a worker needs a CompactionStarter over it.
 type MemWorkQueue struct {
 	ch chan common.WorkItem
 
@@ -204,13 +206,6 @@ func (q *MemWorkQueue) EnqueueCompaction(ctx context.Context, sessionID, request
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-}
-
-// StartCompaction enqueues the compaction, satisfying the agent's
-// CompactionStarter: it returns as soon as the item is queued, never after
-// the compaction ran.
-func (q *MemWorkQueue) StartCompaction(ctx context.Context, sessionID, requestID, agentID string) {
-	_ = q.EnqueueCompaction(ctx, sessionID, requestID, agentID)
 }
 
 // Consume serves items until ctx is cancelled, then waits for the in-flight

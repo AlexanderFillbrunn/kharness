@@ -119,6 +119,32 @@ func WithCompactionStarter(starter CompactionStarter) ArcWorkerOption {
 	return func(w *ArcWorker) { w.compactions = starter }
 }
 
+// EnqueueStarter adapts a queue's CompactionEnqueuer to CompactionStarter: the
+// compaction is enqueued and the error discarded, since the starter's contract
+// has no way to report it — the COMPACTION_REQUESTED event in the log is the
+// durable record, and the next run of the session re-detects the due
+// compaction. A queue itself does not implement CompactionStarter; wrap it
+// with this where a worker needs a starter over it. The queue-less
+// deployments serve the starter inline instead (see inmeminfra's
+// DirectWorkQueue).
+type EnqueueStarter struct {
+	Enqueuer common.CompactionEnqueuer
+}
+
+var _ CompactionStarter = (*EnqueueStarter)(nil)
+
+// NewEnqueueStarter wraps a queue's CompactionEnqueuer so the queue can serve
+// as a worker's compaction starter.
+func NewEnqueueStarter(enqueuer common.CompactionEnqueuer) *EnqueueStarter {
+	return &EnqueueStarter{Enqueuer: enqueuer}
+}
+
+// StartCompaction enqueues the compaction and returns as soon as the item is
+// queued, never after the compaction ran.
+func (s *EnqueueStarter) StartCompaction(ctx context.Context, sessionID, requestID, agentID string) {
+	_ = s.Enqueuer.EnqueueCompaction(ctx, sessionID, requestID, agentID)
+}
+
 // WithModes sets how much of the log the worker's runs disclose in their
 // projections. Without one, DefaultModes.
 func WithModes(modes history.Modes) ArcWorkerOption {

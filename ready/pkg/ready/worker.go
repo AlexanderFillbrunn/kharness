@@ -66,10 +66,9 @@ func NewQueueWorkerPool(ctx context.Context, queue common.WorkQueue, store Store
 	c.arcLease = arcLease
 	c.sessionLease = sessionLease
 
-	starter, ok := queue.(agent.CompactionStarter)
-	if !ok {
-		starter = enqueueStarter{queue}
-	}
+	// A queue enqueues, it does not start: the worker's compaction starter
+	// over the queue is the enqueue adapter.
+	starter := agent.NewEnqueueStarter(queue)
 
 	// Every inner worker is built before any of them starts, so a worker
 	// that does not build leaves no goroutine behind. Each is
@@ -129,12 +128,4 @@ func (p *QueueWorkerPool) Stop() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return errors.Join(p.consumeErrs...)
-}
-
-// enqueueStarter adapts a queue's CompactionEnqueuer to the agent's
-// CompactionStarter: the compaction is enqueued, never awaited.
-type enqueueStarter struct{ common.CompactionEnqueuer }
-
-func (s enqueueStarter) StartCompaction(ctx context.Context, sessionID, requestID, agentID string) {
-	_ = s.EnqueueCompaction(ctx, sessionID, requestID, agentID)
 }
