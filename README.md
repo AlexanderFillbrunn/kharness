@@ -53,10 +53,10 @@ implementations in this repository and free to be replaced with your own:
 
 | Block | Interface | Ready-made implementations |
 | --- | --- | --- |
-| Event log | `EventPersistor`, `EventSource` | `pginfra.Store` (Postgres), `FileStore` (one JSON-lines file per session), `MemStore` |
-| Work queue | `WorkQueue` | `redisinfra.RedisWorkQueue` (Redis streams), `MemWorkQueue`, `DirectWorkQueue` |
-| Leases | `ArcLease` | `MemArcLease`, `redisinfra.RedisLease`, `NoopLease` |
-| Cancellation | `CancelSource`, cancel watcher | `LocalCancels`, `redisinfra.RedisCancels` |
+| Event log | `EventPersistor`, `EventSource` | `pginfra.Store` (Postgres), `FileStore` (one JSON-lines file per session), `inmeminfra.MemStore` |
+| Work queue | `WorkQueue` | `redisinfra.RedisWorkQueue` (Redis streams), `inmeminfra.MemWorkQueue`, `inmeminfra.DirectWorkQueue` |
+| Leases | `ArcLease` | `inmeminfra.MemArcLease`, `redisinfra.RedisLease`, `inmeminfra.NoopLease` |
+| Cancellation | `CancelSource`, cancel watcher | `inmeminfra.MemCancels`, `redisinfra.RedisCancels` |
 | Tools | `ToolSet`, `ToolRegistry` | local functions, plus `WithMCP` / `WithA2A` to bridge remote servers into the tool surface |
 | Skills | `SkillSet`, `SkillSource` | `SKILL.md` folders under a root (devchat's file source); named in the agent definition, offered to the model as the `load_skill` tool over an `<available_skills>` catalog in the prompt, bodies loaded on demand |
 | Tasks | `TaskController`, `TaskSet` | started per session by the worker; devchat drives them in-process |
@@ -69,15 +69,27 @@ The loop itself is assembled the same way, from options:
         agent.WithMCP(...), agent.WithInterrupts(...), ...)
 
 Runs are executed by the workers you plug in: `ArcWorker` and
-`CompactionWorker` consume the queue, `Local` runs one agent in a single
-process, and `PooledAgent` serves a pool of those workers over an in-memory
-queue in one process. A message goes in; the worker folds the log into what the model
+`CompactionWorker` consume the queue, and the `ready` module's agents run
+them in one process — `SynchronousAgent` in the caller's goroutine,
+`PooledAgent` over a pool serving an in-memory queue. A message goes in; the worker folds the log into what the model
 should see, runs the model and its tools, and appends the results. A run that
 outgrows its budget records a compaction request, which the compaction worker
 picks up off the queue, outside the run.
 
 Ready-made assemblies
 ---------------------
+
+The `ready` module ships two pre-built single-definition, in-process agents
+behind identical constructors, for embedding rather than deploying:
+
+    NewSynchronousAgent(ctx, store, spec, models, media, opts...) // runs in the caller's goroutine
+    NewPooledAgent(ctx, store, spec, models, media, workers, opts...) // pool over an in-memory queue
+
+Both take a `Spec` — the things themselves: model ref, prompt, tools, skills,
+tasks, interrupts, compaction — and a `ModelResolver`, so every run gets its
+model client built per session. Layering: `proto` → `agent` → `catalog` →
+`api` / `devchat` / `ready`, with `inmeminfra` as a sibling backend of
+`pginfra`/`redisinfra` holding the in-memory implementations.
 
 Two complete programs ship in the repository, both built from the blocks
 above — examples of what can be assembled, not the only front ends:
@@ -91,9 +103,10 @@ above — examples of what can be assembled, not the only front ends:
   a run as it is recorded.
 - `devchat` — a full-screen terminal UI for trying an agent by hand.
 
-The six modules in the workspace: `proto` (the events and the interfaces
-above), `agent` (the loop, workers, tools), `api`, `pginfra` and `redisinfra`
-(the reference backends), `devchat`.
+The nine modules in the workspace: `proto` (the events and the interfaces
+above), `agent` (the loop, workers, tools), `catalog` (definitions, stores,
+API DTOs, resolvers), `ready` (the pre-built agents), `api`, `pginfra`,
+`redisinfra` and `inmeminfra` (the backends), `devchat`.
 
 Deploy it your way
 ------------------

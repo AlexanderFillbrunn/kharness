@@ -8,5 +8,6 @@ use (
 	./inmeminfra
 	./pginfra
 	./proto
+	./ready
 	./redisinfra
 )
