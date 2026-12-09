@@ -27,7 +27,7 @@ const LocalAgentID = "local"
 
 // Sources are the process-held parts a definition names: tool, skill and task
 // sources by name. Nil maps mean the definition names nothing from them. The
-// model needs no source: the provider is given to NewLocal directly.
+// model needs no source: the provider is given to NewSynchronousAgent directly.
 type Sources struct {
 	Tools  map[string]ToolProvider
 	Skills map[string]SkillSource
@@ -58,18 +58,18 @@ func (r localResolver) ResolveAgent(context.Context, string) (*AgentLoop, error)
 	return r.agent, nil
 }
 
-// Local is a ready-to-use single agent in one process: the agent built from
+// SynchronousAgent is a ready-to-use single agent in one process: the agent built from
 // the definition given, an ArcWorker over a store the caller plugs in, and a
 // direct work queue that runs every item in the caller's own goroutine.
 // Nothing runs in the background, so there is no Start or Stop to call and no
-// goroutine of the Local's own; Ask runs one round synchronously, and
+// goroutine of the SynchronousAgent's own; Ask runs one round synchronously, and
 // whatever arrives out of band — a task's report, a due compaction — is
 // worked where it was made.
 //
-// One Local serves as many sessions as it is asked; the session is a
+// One SynchronousAgent serves as many sessions as it is asked; the session is a
 // parameter of Ask, History, Cancel and AnswerInterrupt, never held by the
-// Local.
-type Local struct {
+// SynchronousAgent.
+type SynchronousAgent struct {
 	store     Store
 	persistor common.EventPersistor
 	worker    *ArcWorker
@@ -85,32 +85,32 @@ type Local struct {
 }
 
 // LocalOption configures parts of a Local that not every one has.
-type LocalOption func(*Local)
+type LocalOption func(*SynchronousAgent)
 
 // WithLocalLogger gives the Local's worker the logger its items report to.
 func WithLocalLogger(logger *slog.Logger) LocalOption {
-	return func(l *Local) { l.logger = logger }
+	return func(l *SynchronousAgent) { l.logger = logger }
 }
 
 // WithLocalModes sets how much of the log the Local's runs disclose in their
 // projections. Without one, history.DefaultModes().
 func WithLocalModes(modes history.Modes) LocalOption {
-	return func(l *Local) { l.modes = modes }
+	return func(l *SynchronousAgent) { l.modes = modes }
 }
 
 // WithLocalTokenSink gives the Local somewhere to stream replies as they
 // arrive, the way ArcWorker's WithTokenSink does.
 func WithLocalTokenSink(sink common.TokenSink) LocalOption {
-	return func(l *Local) { l.tokens = sink }
+	return func(l *SynchronousAgent) { l.tokens = sink }
 }
 
 // WithLocalTaskController gives the Local the process's task controller, the
 // way ArcWorker's WithTaskController does.
 func WithLocalTaskController(tasks common.TaskController) LocalOption {
-	return func(l *Local) { l.tasks = tasks }
+	return func(l *SynchronousAgent) { l.tasks = tasks }
 }
 
-// NewLocal builds the agent the definition describes and wires it into a
+// NewSynchronousAgent builds the agent the definition describes and wires it into a
 // ready-to-use local agent over the store given. The definition is the one
 // agent this Local runs and the model is its one model — a plain LLM, no
 // resolvers, as easy to construct as possible; the worker wraps it in a
@@ -120,7 +120,7 @@ func WithLocalTaskController(tasks common.TaskController) LocalOption {
 // Compaction is served when the definition names a compaction method. A nil
 // store, an empty definition name, a nil model or a nil media provider is
 // refused.
-func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, model LLM, sources Sources, media common.MediaStoreProvider, opts ...LocalOption) (*Local, error) {
+func NewSynchronousAgent(ctx context.Context, store Store, def common.AgentDefinition, model LLM, sources Sources, media common.MediaStoreProvider, opts ...LocalOption) (*SynchronousAgent, error) {
 	if store == nil || def.Name == "" {
 		return nil, errors.New("a local agent needs a store and a named definition")
 	}
@@ -130,7 +130,7 @@ func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, mode
 	if media == nil {
 		return nil, errors.New("a local agent needs a media store provider")
 	}
-	l := &Local{
+	l := &SynchronousAgent{
 		store:   store,
 		queue:   common.NewDirectWorkQueue(),
 		cancels: common.NewMemCancels(),
@@ -193,7 +193,7 @@ func NewLocal(ctx context.Context, store Store, def common.AgentDefinition, mode
 // Ask runs one round synchronously: it opens a new arc in the session with
 // what the user said, works the arc to its end, and returns the session's
 // history as the run left it. Call it again for the next round.
-func (l *Local) Ask(ctx context.Context, sessionID, message string, actor users.Actor) (*history.History, error) {
+func (l *SynchronousAgent) Ask(ctx context.Context, sessionID, message string, actor users.Actor) (*history.History, error) {
 	arcID := common.NewEventID()
 	opening := &events.Event{
 		SessionID:     sessionID,
@@ -223,7 +223,7 @@ func (l *Local) Ask(ctx context.Context, sessionID, message string, actor users.
 // synchronously, so the returned history shows the answer folded in and the
 // arc resumed. response is what the human answered; isRejected refuses a
 // call-scoped interrupt instead. The actor is taken from the context.
-func (l *Local) AnswerInterrupt(ctx context.Context, sessionID, arcID, interruptID string, response any, isRejected bool) (*history.History, error) {
+func (l *SynchronousAgent) AnswerInterrupt(ctx context.Context, sessionID, arcID, interruptID string, response any, isRejected bool) (*history.History, error) {
 	ref := common.ArcRef{SessionID: sessionID, ArcID: arcID}
 	stored, err := l.persistor.Persist(ctx, &events.Event{
 		SessionID:     sessionID,
@@ -252,7 +252,7 @@ func (l *Local) AnswerInterrupt(ctx context.Context, sessionID, arcID, interrupt
 }
 
 // History folds the session's whole log as it stands.
-func (l *Local) History(ctx context.Context, sessionID string) (*history.History, error) {
+func (l *SynchronousAgent) History(ctx context.Context, sessionID string) (*history.History, error) {
 	snap, evs, err := l.store.GetEventsForSession(ctx, sessionID, common.ReadOptions{})
 	if err != nil {
 		return nil, err
@@ -263,7 +263,7 @@ func (l *Local) History(ctx context.Context, sessionID string) (*history.History
 // Cancel withdraws an arc: the record goes down first, since it is the only
 // durable part, and the fast-path notification second. The arc a running Ask
 // is working stops at its next step that can see either.
-func (l *Local) Cancel(ctx context.Context, sessionID, arcID, reason string) error {
+func (l *SynchronousAgent) Cancel(ctx context.Context, sessionID, arcID, reason string) error {
 	ref := common.ArcRef{SessionID: sessionID, ArcID: arcID}
 	ev := &events.Event{
 		SessionID:     sessionID,

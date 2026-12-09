@@ -21,16 +21,16 @@ func testDef() common.AgentDefinition {
 	return common.AgentDefinition{Name: "test", Model: "fake/model"}
 }
 
-func newTestLocal(t *testing.T, llm LLM) *Local {
+func newTestLocal(t *testing.T, llm LLM) *SynchronousAgent {
 	t.Helper()
 	return newTestLocalOpts(t, llm, testDef(), nil)
 }
 
-func newTestLocalOpts(t *testing.T, llm LLM, def common.AgentDefinition, opts []LocalOption) *Local {
+func newTestLocalOpts(t *testing.T, llm LLM, def common.AgentDefinition, opts []LocalOption) *SynchronousAgent {
 	t.Helper()
-	local, err := NewLocal(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider(), opts...)
+	local, err := NewSynchronousAgent(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider(), opts...)
 	if err != nil {
-		t.Fatalf("NewLocal: %v", err)
+		t.Fatalf("NewSynchronousAgent: %v", err)
 	}
 	return local
 }
@@ -162,19 +162,19 @@ func TestLocalAnswerInterrupt(t *testing.T) {
 	}
 }
 
-func TestNewLocalRefusesIncompleteParts(t *testing.T) {
+func TestNewSynchronousAgentRefusesIncompleteParts(t *testing.T) {
 	llm := &streamingLLM{}
 	def := testDef()
-	if _, err := NewLocal(context.Background(), nil, def, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider()); err == nil {
+	if _, err := NewSynchronousAgent(context.Background(), nil, def, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider()); err == nil {
 		t.Error("nil store accepted")
 	}
-	if _, err := NewLocal(context.Background(), common.NewMemStore(), common.AgentDefinition{}, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider()); err == nil {
+	if _, err := NewSynchronousAgent(context.Background(), common.NewMemStore(), common.AgentDefinition{}, testProvider(llm), Sources{}, common.NewMemMediaStoreProvider()); err == nil {
 		t.Error("unnamed definition accepted")
 	}
-	if _, err := NewLocal(context.Background(), common.NewMemStore(), def, nil, Sources{}, common.NewMemMediaStoreProvider()); err == nil {
+	if _, err := NewSynchronousAgent(context.Background(), common.NewMemStore(), def, nil, Sources{}, common.NewMemMediaStoreProvider()); err == nil {
 		t.Error("provider without a model accepted")
 	}
-	if _, err := NewLocal(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, nil); err == nil {
+	if _, err := NewSynchronousAgent(context.Background(), common.NewMemStore(), def, testProvider(llm), Sources{}, nil); err == nil {
 		t.Error("nil media store provider accepted")
 	}
 }

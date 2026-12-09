@@ -70,7 +70,8 @@ The loop itself is assembled the same way, from options:
 
 Runs are executed by the workers you plug in: `ArcWorker` and
 `CompactionWorker` consume the queue, `Local` runs one agent in a single
-process. A message goes in; the worker folds the log into what the model
+process, and `PooledAgent` serves a pool of those workers over an in-memory
+queue in one process. A message goes in; the worker folds the log into what the model
 should see, runs the model and its tools, and appends the results. A run that
 outgrows its budget records a compaction request, which the compaction worker
 picks up off the queue, outside the run.
@@ -135,6 +136,8 @@ turned into what a model is told (`PROJECTION.md`), the event vocabulary
 (`EXTERNAL-PROVIDERS.md`), webhooks (`WEBHOOKS.md`), and specifications for
 the features above — compaction, async tasks, interrupts, cancellation,
 re-entry — each with a status section saying what the code already follows.
+`AGENT-ASSEMBLIES.md` specifies the module layering (`proto` → `agent` →
+`catalog` → frontends) and the pre-built `ready` agents.
 
 Status
 ------
