@@ -41,18 +41,10 @@ func DefaultModel(ref string) agent.Model {
 	return agent.Model{Ref: ref, API: agent.APIOpenAIChat, ContextWindow: DefaultContextWindow, DefaultTaskRole: "user"}
 }
 
-// DefaultModelCatalog is the built-in catalog of well-known models.
-var DefaultModelCatalog = MapModelCatalog{
-	"gpt-5":           {Ref: "gpt-5", API: agent.APIOpenAIResponses, ContextWindow: 400000, Reasoning: true, DefaultTaskRole: "developer"},
-	"gpt-5-mini":      {Ref: "gpt-5-mini", API: agent.APIOpenAIResponses, ContextWindow: 400000, Reasoning: true, DefaultTaskRole: "developer"},
-	"gpt-4o":          {Ref: "gpt-4o", API: agent.APIOpenAIChat, ContextWindow: 128000, DefaultTaskRole: "developer"},
-	"gpt-4o-mini":     {Ref: "gpt-4o-mini", API: agent.APIOpenAIChat, ContextWindow: 128000, DefaultTaskRole: "developer"},
-	"claude-sonnet-4": {Ref: "claude-sonnet-4", API: agent.APIAnthropic, ContextWindow: 200000, Reasoning: true, DefaultTaskRole: "user"},
-	"claude-opus-4":   {Ref: "claude-opus-4", API: agent.APIAnthropic, ContextWindow: 200000, Reasoning: true, DefaultTaskRole: "user"},
-}
-
 // LookupModel resolves a "<source>/<name>" ref to its catalog facts, falling
-// back to DefaultModel where the catalog does not know it.
+// back to DefaultModel where the catalog is nil or does not know it. There is
+// no built-in catalog of well-known models — the facts go stale quickly — so
+// a deployment passes its own ModelCatalog or none.
 func LookupModel(c ModelCatalog, ref string) agent.Model {
 	if c != nil {
 		if m, ok := c.Lookup(ref); ok {
