@@ -431,16 +431,23 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 		t.Errorf("arc threshold default = %d, want -1 (disabled)", cfg.Compaction.ArcThresholdTokens)
 	}
 	// The compactor is not on the agent anymore; the resolver equips a
-	// compaction worker with a plan instead.
-	plan, err := resolver.ResolveCompaction(context.Background(), testAgentID, inmeminfra.NewMemMediaStore())
+	// compaction worker with a compaction instead.
+	c, err := resolver.ResolveCompaction(context.Background(), testAgentID, inmeminfra.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveCompaction: %v", err)
 	}
-	if _, ok := plan.Compactor.(PruneCompactor); !ok {
-		t.Errorf("compactor = %T, want PruneCompactor for the prune method", plan.Compactor)
+	prune, ok := c.Compactor.(*pruneCompactor)
+	if !ok {
+		t.Fatalf("compactor = %T, want the prune compactor for the prune method", c.Compactor)
 	}
-	if plan.Limits.KeepRecentTokens != 500 || plan.Limits.MaxToolResultChars != 2000 || plan.Limits.ArcThresholdTokens != -1 {
-		t.Errorf("plan limits = %+v, want the settings' 500/2000 and the -1 default", plan.Limits)
+	if c.Method != CompactionMethodPrune {
+		t.Errorf("method = %q, want prune", c.Method)
+	}
+	if c.ModelRef != "" {
+		t.Errorf("prune resolved a model ref %q, want none — prune resolves no model", c.ModelRef)
+	}
+	if prune.limits.KeepRecentTokens != 500 || prune.limits.MaxToolResultChars != 2000 || prune.limits.ArcThresholdTokens != -1 {
+		t.Errorf("compactor limits = %+v, want the settings' 500/2000 and the -1 default", prune.limits)
 	}
 
 	// A settings file with no compaction block disables compaction.

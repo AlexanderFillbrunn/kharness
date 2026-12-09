@@ -36,16 +36,16 @@ type Sources struct {
 }
 
 // localCompactionResolver equips the Local's compaction worker per session:
-// the plan's model is resolved with the actor on the context and the
+// the compaction's model is resolved with the actor on the context and the
 // session's media store, the way a run's model is.
 type localCompactionResolver struct {
 	def common.AgentDefinition
 	llm LLM
 }
 
-// ResolveCompaction returns the plan for the context's actor and the session's
-// media store, with the Local's one model.
-func (r localCompactionResolver) ResolveCompaction(ctx context.Context, _ string, sessionMedia common.MediaStore) (*CompactionPlan, error) {
+// ResolveCompaction returns the compaction for the context's actor and the
+// session's media store, with the Local's one model.
+func (r localCompactionResolver) ResolveCompaction(ctx context.Context, _ string, sessionMedia common.MediaStore) (*Compaction, error) {
 	return compactionPlan(ctx, r.def, fixedLLMResolver{llm: r.llm}, nil, nil, sessionMedia)
 }
 

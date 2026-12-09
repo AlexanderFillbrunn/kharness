@@ -66,17 +66,6 @@ func (r fixedLLMResolver) ResolveModel(context.Context, string, string, common.M
 	return r.llm, nil
 }
 
-// resolveRunModel resolves one run's model from a definition: the credential
-// is read for the actor on the context, under the model ref as the opaque
-// secret key, and the session media store is built into the client. The
-// catalog's task role is applied where the model declares one.
-func resolveRunModel(ctx context.Context, def common.AgentDefinition, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, sessionMedia common.MediaStore) (LLM, error) {
-	if def.Model == "" {
-		return nil, errors.New("the definition names no model to ask")
-	}
-	return resolveModelRef(ctx, def.Model, models, modelCatalog, secrets, sessionMedia)
-}
-
 // resolveModelRef resolves one model ref for one run: the credential is read
 // for the actor on the context, under the ref as the opaque secret key, and
 // the session media store is built into the client. The catalog's task role
@@ -121,24 +110,24 @@ func (c chainResolver) ResolveAgent(ctx context.Context, agentID string) (*Agent
 	return nil, fmt.Errorf("no resolver resolved agent %q: %w", agentID, errors.Join(errs...))
 }
 
-// FixedCompactionResolver answers every id with the same compaction plan. It
-// is the resolver a process with one compaction already equipped has, and the
+// FixedCompactionResolver answers every id with the same compaction. It is
+// the resolver a process with one compaction already equipped has, and the
 // one tests run under.
 type FixedCompactionResolver struct {
-	plan *CompactionPlan
+	compaction *Compaction
 }
 
-// NewFixedCompactionResolver answers every id with the plan given.
-func NewFixedCompactionResolver(plan *CompactionPlan) *FixedCompactionResolver {
-	return &FixedCompactionResolver{plan: plan}
+// NewFixedCompactionResolver answers every id with the compaction given.
+func NewFixedCompactionResolver(c *Compaction) *FixedCompactionResolver {
+	return &FixedCompactionResolver{compaction: c}
 }
 
-// ResolveCompaction returns the plan, whatever the id, actor and session.
-func (f *FixedCompactionResolver) ResolveCompaction(_ context.Context, _ string, _ common.MediaStore) (*CompactionPlan, error) {
-	if f.plan == nil {
-		return nil, errors.New("no compaction plan was given to resolve")
+// ResolveCompaction returns the compaction, whatever the id, actor and session.
+func (f *FixedCompactionResolver) ResolveCompaction(_ context.Context, _ string, _ common.MediaStore) (*Compaction, error) {
+	if f.compaction == nil {
+		return nil, errors.New("no compaction was given to resolve")
 	}
-	return f.plan, nil
+	return f.compaction, nil
 }
 
 // FileResolver builds an agent from a settings file. It ignores the agent id:
@@ -220,7 +209,7 @@ func (f *FileResolver) loadDefinition() (common.AgentDefinition, error) {
 // and never builds the agent, so a process that only compacts pays for
 // neither its tools nor its prompt — only a compactor's model client, when
 // the method is "llm".
-func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, sessionMedia common.MediaStore) (*CompactionPlan, error) {
+func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, sessionMedia common.MediaStore) (*Compaction, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -231,26 +220,56 @@ func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, sessionM
 	return compactionPlan(ctx, def, f.models, f.catalog, f.secrets, sessionMedia)
 }
 
-// compactionPlan resolves a definition's compaction block into the worker's
-// plan: the compactor the method names and the limits from the enriched
-// config, which is built without instantiating any agent.
-func compactionPlan(ctx context.Context, def common.AgentDefinition, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, sessionMedia common.MediaStore) (*CompactionPlan, error) {
-	if def.Compaction.Method == "" {
+// compactionPlan resolves a definition's compaction block into what the
+// compaction worker runs: the compactor the method names plus the stamp for
+// the COMPACTED record. The model is resolved lazily — only the llm and
+// provider branches touch it; prune resolves nothing (no model, no
+// credential, no catalog). The limits come from the definition's fields with
+// the exported Default* fallbacks and need no model facts. This
+// definition-based builder is a shim until the catalog module takes it over.
+func compactionPlan(ctx context.Context, def common.AgentDefinition, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, sessionMedia common.MediaStore) (*Compaction, error) {
+	method := def.Compaction.Method
+	if method == "" {
 		return nil, errors.New("the definition names no compaction method")
 	}
-	provider, err := resolveRunModel(ctx, def, models, modelCatalog, secrets, sessionMedia)
-	if err != nil {
-		return nil, err
+	limits := transcriptLimits(def.Compaction)
+	// modelRef is the ref the caller chose: the compaction block's own model
+	// where it names one, else the agent's.
+	modelRef := def.Compaction.Model
+	if modelRef == "" {
+		modelRef = def.Model
 	}
-	compactor, err := buildCompactor(ctx, def.Compaction, provider, models, modelCatalog, secrets, sessionMedia)
-	if err != nil {
-		return nil, err
+	switch method {
+	case CompactionMethodPrune:
+		return &Compaction{Compactor: NewPruneCompactor(limits), Method: method}, nil
+	case CompactionMethodLLM:
+		llm, err := resolveModelRef(ctx, modelRef, models, modelCatalog, secrets, sessionMedia)
+		if err != nil {
+			return nil, err
+		}
+		return &Compaction{Compactor: NewLLMCompactor(llm, sessionMedia, limits), Method: method, ModelRef: modelRef}, nil
+	case CompactionMethodProvider:
+		llm, err := resolveModelRef(ctx, modelRef, models, modelCatalog, secrets, sessionMedia)
+		if err != nil {
+			return nil, err
+		}
+		return &Compaction{Compactor: NewProviderCompactor(llm, limits), Method: method, ModelRef: modelRef}, nil
+	default:
+		return nil, fmt.Errorf("unknown compaction method %q", method)
 	}
-	cfg := enrichConfig(def, LookupModel(modelCatalog, def.Model))
-	return &CompactionPlan{
-		Compactor: compactor,
-		Limits:    cfg.Compaction.TranscriptLimits,
-	}, nil
+}
+
+// transcriptLimits derives the compaction limits from the definition's fields
+// with the exported Default* fallbacks. They need no model facts: the context
+// window feeds only the agent config's budget defaults, never the
+// compactor. The catalog layer derives them once and hands them to both the
+// run and the compactor — single source, two consumers.
+func transcriptLimits(c common.CompactionDefinition) TranscriptLimits {
+	return TranscriptLimits{
+		KeepRecentTokens:   orDefault(c.KeepRecentTokens, DefaultKeepRecentTokens),
+		MaxToolResultChars: orDefault(c.MaxToolResultChars, DefaultMaxToolResultChars),
+		ArcThresholdTokens: orDefault(c.ArcThresholdTokens, DefaultArcThresholdTokens),
+	}
 }
 
 // buildAgent turns a definition into the agent that runs it, using the
@@ -323,34 +342,6 @@ func orDefault(value, fallback int) int {
 		return value
 	}
 	return fallback
-}
-
-// buildCompactor builds the compactor a method names. The LLM method may name
-// its own model as "<source>/<name>", defaulting to the agent's; the provider
-// method uses the agent's client and needs an endpoint on it.
-func buildCompactor(ctx context.Context, compaction common.CompactionDefinition, agentLLM LLM, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, sessionMedia common.MediaStore) (Compactor, error) {
-	switch compaction.Method {
-	case CompactionMethodPrune:
-		return PruneCompactor{}, nil
-	case CompactionMethodLLM:
-		llm := agentLLM
-		if compaction.Model != "" {
-			provider, err := resolveModelRef(ctx, compaction.Model, models, modelCatalog, secrets, sessionMedia)
-			if err != nil {
-				return nil, err
-			}
-			llm = provider
-		}
-		transcriptLLM, ok := llm.(TranscriptLLM)
-		if !ok {
-			return nil, fmt.Errorf("the model %T cannot be called over a transcript to summarise one", llm)
-		}
-		return &LLMCompactor{LLM: transcriptLLM}, nil
-	case CompactionMethodProvider:
-		return &ProviderCompactor{LLM: agentLLM}, nil
-	default:
-		return nil, fmt.Errorf("unknown compaction method %q", compaction.Method)
-	}
 }
 
 // SelectTools turns the tools a definition names into the provider that

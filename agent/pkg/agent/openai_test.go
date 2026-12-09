@@ -574,18 +574,19 @@ func TestAsOverflow(t *testing.T) {
 	}
 }
 
-// The compactor's call goes over a transcript, not a history: the request
-// carries the transcript's messages and no tools.
-func TestRespondToTranscriptSendsNoTools(t *testing.T) {
+// The compactor's summary call goes through the ordinary Response with the
+// compaction prompt: the request carries the transcript's messages and no
+// tools.
+func TestSummaryCallSendsNoTools(t *testing.T) {
 	var captured openAIRequest
 	body := `{"id":"c1","model":"gpt-5","choices":[{"message":{"content":"SUMMARY"},"finish_reason":"stop"}]}`
 	llm := newTestLLM(t, newTestServer(t, body, &captured))
 	transcript := history.ModelTranscript{Messages: []history.ModelMessage{
 		history.ModelTextMessage{MessageRole: history.ModelRoleUser, Parts: events.TextContent("what happened?")},
 	}}
-	response, err := llm.RespondToTranscript(context.Background(), transcript, "summarise")
+	response, err := llm.Response(context.Background(), &transcript, &LLMOptions{SystemPrompt: "summarise"})
 	if err != nil {
-		t.Fatalf("RespondToTranscript: %v", err)
+		t.Fatalf("Response: %v", err)
 	}
 	if response.Content != "SUMMARY" {
 		t.Errorf("content = %q, want SUMMARY", response.Content)

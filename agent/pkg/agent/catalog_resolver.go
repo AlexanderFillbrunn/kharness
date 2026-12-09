@@ -84,16 +84,10 @@ func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*Ag
 }
 
 // ResolveCompaction equips a compaction under any agent this resolver
-// describes: the compactor the definition's method names and the limits from
-// the same enriched CompactionConfig the agent runs on. It never builds the
-// agent, so a process that only compacts pays for neither its tools nor its
-// prompt.
-// ResolveCompaction equips a compaction under any agent this resolver
-// describes: the compactor the definition's method names and the limits from
-// the same enriched CompactionConfig the agent runs on. It never builds the
-// agent, so a process that only compacts pays for neither its tools nor its
-// prompt.
-func (c *CatalogResolver) ResolveCompaction(ctx context.Context, agentID string, sessionMedia common.MediaStore) (*CompactionPlan, error) {
+// describes: the compactor the definition's method names plus the stamp for
+// the COMPACTED record. It never builds the agent, so a process that only
+// compacts pays for neither its tools nor its prompt.
+func (c *CatalogResolver) ResolveCompaction(ctx context.Context, agentID string, sessionMedia common.MediaStore) (*Compaction, error) {
 	def, err := c.agents.GetAgent(ctx, agentID)
 	if err != nil {
 		return nil, err
