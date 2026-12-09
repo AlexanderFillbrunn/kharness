@@ -42,7 +42,7 @@ func NewSynchronousAgent(ctx context.Context, store Store, spec Spec, models age
 		return nil, err
 	}
 	s := &SynchronousAgent{core: c, queue: inmeminfra.NewDirectWorkQueue()}
-	worker, err := c.arcWorker(s.queue)
+	worker, err := c.arcWorker(s.queue, c.resolver, c.arcLease)
 	if err != nil {
 		return nil, err
 	}

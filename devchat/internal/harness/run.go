@@ -152,7 +152,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	worker, err := agent.NewArcWorker(persistor, store, resolver, inmeminfra.NewMemArcLease(), mediaProvider, models, secrets,
 		agent.WithTokenSink(screenTokens{relay: relay}),
 		agent.WithCancelWatcher(cancels),
-		agent.WithCompactionStarter(queue),
+		agent.WithCompactionStarter(agent.NewEnqueueStarter(queue)),
 		agent.WithTaskController(runner),
 		agent.WithModes(modes),
 		agent.WithSnapshotPolicy(agent.SnapshotPolicy{Enabled: true}),
