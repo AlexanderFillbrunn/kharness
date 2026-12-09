@@ -232,11 +232,15 @@ func (p *PooledAgent) History(ctx context.Context, sessionID string) (*history.H
 	return common.FoldEvents(snap, evs)
 }
 
-// Reports returns the task ingress built over the pool's own persistor and
-// queue, or nil when the spec names no tasks. A task runner attaches to it,
-// naming the agent (PooledAgentID) the reports are worked under.
-func (p *PooledAgent) Reports() *ingress.TaskReports {
-	return p.reports
+// Report files a task's report into the session's log and enqueues the arc it
+// opens onto the pool's own queue, worked under PooledAgentID — the task
+// ingress is built inside the agent over the pool's persistor and queue, and
+// this is its only way in. A spec that names no tasks has nowhere to report.
+func (p *PooledAgent) Report(ctx context.Context, ref common.TaskRef, report ingress.TaskReport) error {
+	if p.reports == nil {
+		return errors.New("the spec names no tasks, so there is nowhere to report to")
+	}
+	return p.reports.Report(ctx, ref, p.core.agentID, report)
 }
 
 // Stop shuts the pool down: it cancels the consumers' context and waits for
