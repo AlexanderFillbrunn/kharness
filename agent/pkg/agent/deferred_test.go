@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -31,6 +32,19 @@ func toolNamesOf(tools []*mcp.Tool) []string {
 		names = append(names, tool.Name)
 	}
 	return names
+}
+
+// providerOverSet adapts a marked ToolSet back to a ToolProvider, answering
+// lookups and calls from the provider underneath.
+type providerOverSet struct {
+	ToolSet
+	prov ToolProvider
+}
+
+func (p providerOverSet) Get(name string) (*mcp.Tool, bool) { return p.prov.Get(name) }
+
+func (p providerOverSet) Invoke(ctx context.Context, name string, args any) (ToolOutcome, error) {
+	return p.prov.Invoke(ctx, name, args)
 }
 
 // A request offers the ordinary tools plus search_tools and remove_tools when
@@ -85,6 +99,50 @@ func TestRequestToolsSplitsTopLevelFromActivatedDeferred(t *testing.T) {
 	plainLoop := deferredTestLoop(t)
 	if got := toolNamesOf(plainLoop.requestTools(plain)); len(got) != 2 {
 		t.Errorf("tools with no deferred bindings = %v, want the two ordinary tools", got)
+	}
+}
+
+// DeferredTools marks every tool of the wrapped set deferred, on copies: the
+// wrapped set's own tools keep no marker.
+func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
+	registry := NewToolRegistry()
+	for _, name := range []string{"list_pods", "restart_deployment"} {
+		if err := registry.RegisterTool(&mcp.Tool{Name: name}, nil); err != nil {
+			t.Fatalf("register %s: %v", name, err)
+		}
+	}
+	wrapped := DeferredTools(registry)
+	for _, tool := range wrapped.All() {
+		if !IsDeferredTool(tool) {
+			t.Errorf("tool %s carries no deferred marker", tool.Name)
+		}
+	}
+	for _, tool := range registry.All() {
+		if IsDeferredTool(tool) {
+			t.Errorf("the wrapped registry's own tool %s was mutated", tool.Name)
+		}
+	}
+
+	// A nil set contributes nothing.
+	if got := DeferredTools(nil).All(); len(got) != 0 {
+		t.Errorf("DeferredTools(nil).All() = %v, want empty", toolNamesOf(got))
+	}
+
+	// Wrapping feeds requestTools: the whole set is deferred, so the request
+	// offers search_tools and remove_tools but none of the wrapped tools until
+	// activated. A provider over the marked set answers Get and Invoke from the
+	// registry underneath.
+	loop := AgentLoop{tools: providerOverSet{ToolSet: wrapped, prov: registry}}
+	state := &agentState{history: &history.History{}, arc: &history.Arc{ID: "arc-1"}}
+	got := toolNamesOf(loop.requestTools(state))
+	want := []string{events.SearchToolsToolName, events.RemoveToolsToolName}
+	if len(got) != len(want) {
+		t.Fatalf("request tools = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("request tools = %v, want %v", got, want)
+		}
 	}
 }
 

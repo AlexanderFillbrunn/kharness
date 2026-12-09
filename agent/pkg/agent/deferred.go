@@ -58,6 +58,29 @@ func MarkDeferredTool(tool *mcp.Tool, value string) *mcp.Tool {
 	return &marked
 }
 
+// DeferredTools presents a tool set with every tool it holds marked deferred:
+// the whole set is held back from the model's top-level list and reachable
+// only through search_tools, without marking each tool at its source or each
+// binding in the agent definition. The marker rides on copies, so the wrapped
+// set's tools are not mutated.
+func DeferredTools(set ToolSet) ToolSet { return deferredToolSet{set: set} }
+
+type deferredToolSet struct {
+	set ToolSet
+}
+
+func (d deferredToolSet) All() []*mcp.Tool {
+	if d.set == nil {
+		return nil
+	}
+	tools := d.set.All()
+	marked := make([]*mcp.Tool, 0, len(tools))
+	for _, tool := range tools {
+		marked = append(marked, MarkDeferredTool(tool, DeferredMetaBinding))
+	}
+	return marked
+}
+
 // searchToolsTool and removeToolsTool are the synthesized tools a deferred
 // binding adds to the request: they activate and deactivate deferred tools.
 // Both are offered only when deferred tools exist.
