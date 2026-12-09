@@ -170,6 +170,30 @@ func (o *OpenAI) Response(ctx context.Context, t *history.ModelTranscript, opts 
 	return o.respond(ctx, t, opts, nil)
 }
 
+// CompactTranscript asks the provider's compaction endpoint to compact the
+// transcript itself, which is what the provider compaction method needs: the
+// transcript is sent as messages and the endpoint's text answer is the
+// summary. No tools are offered, no system prompt is prepended and nothing is
+// streamed — the endpoint compacts, it is not asked to continue anything.
+func (o *OpenAI) CompactTranscript(ctx context.Context, t history.ModelTranscript) (*LLMResponse, error) {
+	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media}
+	messages, err := enc.encodeTranscript(ctx, &t, "")
+	if err != nil {
+		return nil, fmt.Errorf("encode transcript: %w", err)
+	}
+	body := &openAIRequest{Model: o.Model, Messages: messages}
+	response, err := o.post(ctx, "/compactions", body)
+	if err != nil {
+		return nil, overflowOr(err)
+	}
+	defer response.Close()
+	completion, err := readCompletion(response)
+	if err != nil {
+		return nil, overflowOr(err)
+	}
+	return lengthStop(o.asResponse(completion), completion.finishReason)
+}
+
 // respond runs one exchange over an already-projected transcript. A nil
 // tokSink means the response is not streamed.
 func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
@@ -182,7 +206,7 @@ func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *
 		return nil, err
 	}
 
-	response, err := o.post(ctx, body)
+	response, err := o.post(ctx, "/chat/completions", body)
 	if err != nil {
 		return nil, overflowOr(err)
 	}
@@ -223,13 +247,13 @@ func (o *OpenAI) buildRequest(ctx context.Context, t *history.ModelTranscript, o
 // post sends the request and returns the response body, which the caller
 // closes. An error status is drained here so that the caller only ever deals
 // with a body it can parse.
-func (o *OpenAI) post(ctx context.Context, body *openAIRequest) (io.ReadCloser, error) {
+func (o *OpenAI) post(ctx context.Context, path string, body *openAIRequest) (io.ReadCloser, error) {
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.BaseURL+"/chat/completions", bytes.NewReader(encoded))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.BaseURL+path, bytes.NewReader(encoded))
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}

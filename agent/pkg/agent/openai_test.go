@@ -598,3 +598,52 @@ func TestSummaryCallSendsNoTools(t *testing.T) {
 		t.Errorf("messages = %+v, want the system prompt then the transcript", captured.Messages)
 	}
 }
+
+// The provider compaction method goes to the compaction endpoint: the request
+// carries the transcript's messages, no tools and no system prompt, and the
+// endpoint's text answer comes back as the reply.
+func TestCompactTranscriptPostsToTheCompactionEndpoint(t *testing.T) {
+	var gotPath string
+	var captured openAIRequest
+	body := `{"id":"c1","model":"gpt-5","choices":[{"message":{"content":"COMPACTED"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read request: %v", err)
+		}
+		if err := json.Unmarshal(raw, &captured); err != nil {
+			t.Errorf("unmarshal request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, body)
+	}))
+	t.Cleanup(server.Close)
+	llm := newTestLLM(t, server)
+
+	transcript := history.ModelTranscript{Messages: []history.ModelMessage{
+		history.ModelTextMessage{MessageRole: history.ModelRoleUser, Parts: events.TextContent("what happened?")},
+	}}
+	response, err := llm.CompactTranscript(context.Background(), transcript)
+	if err != nil {
+		t.Fatalf("CompactTranscript: %v", err)
+	}
+	if gotPath != "/compactions" {
+		t.Errorf("path = %q, want /compactions", gotPath)
+	}
+	if response.Content != "COMPACTED" {
+		t.Errorf("content = %q, want COMPACTED", response.Content)
+	}
+	if response.Usage == nil || response.Usage.Input != 10 || response.Usage.Output != 5 {
+		t.Errorf("usage = %+v, want the endpoint's usage carried through", response.Usage)
+	}
+	if len(captured.Tools) != 0 {
+		t.Errorf("tools = %d, want none on a compaction call", len(captured.Tools))
+	}
+	if captured.Stream {
+		t.Error("the compaction request was streamed")
+	}
+	if len(captured.Messages) != 1 || captured.Messages[0].Role != "user" {
+		t.Errorf("messages = %+v, want only the transcript's message, no system prompt", captured.Messages)
+	}
+}
