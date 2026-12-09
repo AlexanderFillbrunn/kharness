@@ -49,7 +49,8 @@ holding everything only framework consumers need: the storage contracts
 (`AgentStore`/`SessionStore`/`Session`/mem stores, moved from
 `proto/pkg/catalog`), the API DTOs (from `proto/pkg/api`), the definition
 types (moved from `proto/pkg/common/definition.go`), `ModelCatalog` +
-`LookupModel` + `DefaultModelCatalog`, and the resolver layer moved out of
+`LookupModel` (no built-in catalog of well-known models — the facts go stale),
+and the resolver layer moved out of
 agent core (`FileResolver`, `CatalogResolver`, `buildAgent`, `Select*`,
 `enrichConfig`, the definition-based compactor builder). api and devchat
 import this instead of reaching into agent for resolvers.
