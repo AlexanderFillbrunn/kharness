@@ -19,7 +19,7 @@ type AgentDefinition struct {
 	Tools        []ToolBinding        `json:"tools" yaml:"tools"`
 	Skills       []SkillBinding       `json:"skills,omitempty" yaml:"skills,omitempty"`
 	Tasks        []TaskBinding        `json:"tasks,omitempty" yaml:"tasks,omitempty"`
-	Interrupts   []InterruptSpec      `json:"interrupts,omitempty" yaml:"interrupts,omitempty"`
+	Interrupts   []agent.InterruptSpec `json:"interrupts,omitempty" yaml:"interrupts,omitempty"`
 	Compaction   CompactionDefinition `json:"compaction,omitempty" yaml:"compaction,omitempty"`
 
 	// Data carries the columns of a custom agents table the harness does not
@@ -50,10 +50,9 @@ type TaskBinding struct {
 	Name   string `json:"name" yaml:"name"`
 }
 
-// InterruptSpec is one configured interrupt: a tool the model may call to
-// hold the arc until a human answers. It is the agent's own type, so a
-// definition and the agent that runs it share one shape.
-type InterruptSpec = agent.InterruptSpec
+// Interrupts are configured with the agent core's own InterruptSpec — a
+// definition names them, the running agent is configured with them, and one
+// type serves both.
 
 // CompactionDefinition is what a definition says about compaction. Empty
 // Method disables compaction.

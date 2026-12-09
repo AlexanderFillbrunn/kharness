@@ -44,7 +44,7 @@ type Spec struct {
 	Tools        agent.ToolProvider // nil: none; agent.CombineTools(...) to merge
 	Skills       agent.SkillSet     // nil: none
 	Tasks        agent.TaskSource   // nil: none — also the worker's controller and ingress source
-	Interrupts   []catalog.InterruptSpec
+	Interrupts   []agent.InterruptSpec
 	Compaction   catalog.CompactionDefinition
 }
 
