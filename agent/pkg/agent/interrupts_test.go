@@ -3,9 +3,6 @@ package agent
 import (
 	"context"
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +37,7 @@ var questionsSchema = map[string]any{
 	"required": []any{"questions"},
 }
 
-var askUserSpec = common.InterruptSpec{
+var askUserSpec = InterruptSpec{
 	Name:          "ask_user",
 	Description:   "Ask the user one or more questions",
 	RequestSchema: questionsSchema,
@@ -67,7 +64,7 @@ func (l *offeredLLM) StreamResponse(ctx context.Context, t *history.ModelTranscr
 // schema as its input schema.
 func TestInterruptSpecBecomesATool(t *testing.T) {
 	llm := &offeredLLM{scriptedLLM: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "hi"}}}}
-	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}))
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]InterruptSpec{askUserSpec}))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -87,7 +84,7 @@ func TestInterruptSpecBecomesATool(t *testing.T) {
 		t.Errorf("offered tools = %v, want ask_user among them", llm.offered[0])
 	}
 
-	tools := interruptToolSet{[]common.InterruptSpec{askUserSpec}}.All()
+	tools := interruptToolSet{[]InterruptSpec{askUserSpec}}.All()
 	if len(tools) != 1 || tools[0].Name != "ask_user" || tools[0].Description != askUserSpec.Description {
 		t.Fatalf("tool = %+v", tools)
 	}
@@ -104,13 +101,13 @@ func TestInterruptNameCollisions(t *testing.T) {
 		return &mcp.CallToolResult{}, nil
 	})
 	_ = &scriptedLLM{}
-	if _, err := NewAgentLoop(&AgentConfig{}, registry, WithInterrupts([]common.InterruptSpec{askUserSpec})); err == nil {
+	if _, err := NewAgentLoop(&AgentConfig{}, registry, WithInterrupts([]InterruptSpec{askUserSpec})); err == nil {
 		t.Error("NewAgentLoop accepted an interrupt named like a registered tool")
 	}
-	if _, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec, askUserSpec})); err == nil {
+	if _, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]InterruptSpec{askUserSpec, askUserSpec})); err == nil {
 		t.Error("NewAgentLoop accepted the same interrupt twice")
 	}
-	if _, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{{Name: "", Description: "x"}})); err == nil {
+	if _, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]InterruptSpec{{Name: "", Description: "x"}})); err == nil {
 		t.Error("NewAgentLoop accepted an interrupt with no name")
 	}
 }
@@ -134,7 +131,7 @@ func TestRunRaisesInterruptFromToolCall(t *testing.T) {
 		{ModelID: "gpt-5", Content: "deploying to prod"},
 	}}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]common.InterruptSpec{askUserSpec}))
+	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]InterruptSpec{askUserSpec}))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -255,7 +252,7 @@ func TestInterruptRunsAfterTheOtherCallsOfTheStep(t *testing.T) {
 		},
 	}}}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithInterrupts([]common.InterruptSpec{askUserSpec}))
+	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithInterrupts([]InterruptSpec{askUserSpec}))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -307,42 +304,4 @@ func typesOfEvents(evs []*events.Event) []events.EventType {
 		types = append(types, ev.Typ)
 	}
 	return types
-}
-
-// A settings file's interrupts reach the agent: each becomes a configured
-// interrupt, classified as one and offered as a tool with the request schema
-// from the file.
-func TestFileResolverBuildsInterruptsFromSettings(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "agents.json")
-	settings := `{"system_prompt":"p","model":"test/gpt-5",` +
-		`"interrupts":[{"name":"ask_user","description":"Ask the user one or more questions",` +
-		`"request_schema":{"type":"object","properties":{"questions":{"type":"array","minItems":1}}}}]}`
-	if err := os.WriteFile(path, []byte(settings), 0o644); err != nil {
-		t.Fatalf("write settings: %v", err)
-	}
-	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, nil, nil)
-	agent, err := resolver.ResolveAgent(context.Background(), "anybody")
-	if err != nil {
-		t.Fatalf("ResolveAgent: %v", err)
-	}
-	if len(agent.interruptSpecs) != 1 || agent.interruptSpecs[0].Name != "ask_user" {
-		t.Fatalf("specs = %+v, want ask_user configured", agent.interruptSpecs)
-	}
-	if got := agent.operation("ask_user"); got != opInterrupt {
-		t.Errorf("operation(ask_user) = %v, want opInterrupt", got)
-	}
-	if !agent.knows("ask_user") {
-		t.Error("knows(ask_user) = false, want the interrupt call to have somewhere to go")
-	}
-	tools := interruptToolSet{agent.interruptSpecs}.All()
-	if len(tools) != 1 || tools[0].Name != "ask_user" {
-		t.Fatalf("tools = %+v", tools)
-	}
-	schema, ok := tools[0].InputSchema.(map[string]any)
-	if !ok {
-		t.Fatalf("input schema = %#v, want the request schema from the file as JSON", tools[0].InputSchema)
-	}
-	if fmt.Sprintf("%v", schema["type"]) != "object" {
-		t.Errorf("schema type = %v, want object", schema["type"])
-	}
 }

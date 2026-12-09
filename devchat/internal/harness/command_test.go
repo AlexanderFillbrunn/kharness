@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ import (
 func modelOver(t *testing.T, store *common.FileStore) model {
 	t.Helper()
 	s := &session{id: "session", store: store, actor: users.Actor{UserID: "dev"}}
-	settings := common.AgentDefinition{Model: "openai/gpt-5"}
+	settings := catalog.AgentDefinition{Model: "openai/gpt-5"}
 	return newModel(s, &sender{}, settings, filepath.Join(t.TempDir(), "agents.json"), newTranscript()).resize(80, 24)
 }
 

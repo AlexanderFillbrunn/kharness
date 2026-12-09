@@ -170,28 +170,6 @@ func (o *OpenAI) Response(ctx context.Context, t *history.ModelTranscript, opts 
 	return o.respond(ctx, t, opts, nil)
 }
 
-// RespondToTranscript calls the model over an already-projected transcript,
-// which is what the LLM-summary compactor needs. No tools are offered: the
-// reply is a summary, not a turn.
-func (o *OpenAI) RespondToTranscript(ctx context.Context, t history.ModelTranscript, systemPrompt string) (*LLMResponse, error) {
-	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media}
-	messages, err := enc.encodeTranscript(ctx, &t, systemPrompt)
-	if err != nil {
-		return nil, fmt.Errorf("encode transcript: %w", err)
-	}
-	body := &openAIRequest{Model: o.Model, Messages: messages}
-	response, err := o.post(ctx, body)
-	if err != nil {
-		return nil, overflowOr(err)
-	}
-	defer response.Close()
-	completion, err := readCompletion(response)
-	if err != nil {
-		return nil, overflowOr(err)
-	}
-	return lengthStop(o.asResponse(completion), completion.finishReason)
-}
-
 // respond runs one exchange over an already-projected transcript. A nil
 // tokSink means the response is not streamed.
 func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {

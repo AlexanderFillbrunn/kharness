@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"io"
 	"strings"
@@ -75,7 +76,7 @@ func TestProgramAnswerFormSubmitSticks(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]common.InterruptSpec{{
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]catalog.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user",
 		RequestSchema: map[string]any{"type": "object"},
@@ -96,7 +97,7 @@ func TestProgramAnswerFormSubmitSticks(t *testing.T) {
 		actor: users.Actor{UserID: "dev", TenantID: "dev"},
 	}
 
-	p := &probe{m: newModel(s, relay, common.AgentDefinition{}, "", newTranscript()).resize(80, 24)}
+	p := &probe{m: newModel(s, relay, catalog.AgentDefinition{}, "", newTranscript()).resize(80, 24)}
 	inputR, inputW := io.Pipe()
 	t.Cleanup(func() { inputW.Close() })
 	program := tea.NewProgram(p, tea.WithInput(inputR), tea.WithOutput(io.Discard))

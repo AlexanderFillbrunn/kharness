@@ -1,4 +1,4 @@
-package agent
+package catalog
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/catalog"
+	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
@@ -14,24 +14,24 @@ import (
 // definition is rebuilt when its UpdatedAt moves — one arc sees one
 // consistent agent, and a changed definition takes effect on the next arc.
 type CatalogResolver struct {
-	agents       catalog.AgentStore
-	toolSources  map[string]ToolProvider
-	skillSources map[string]SkillSource
-	taskSources  map[string]TaskSource
-	models       ModelResolver
+	agents       AgentStore
+	toolSources  map[string]agent.ToolProvider
+	skillSources map[string]agent.SkillSource
+	taskSources  map[string]agent.TaskSource
+	models       agent.ModelResolver
 	modelCatalog ModelCatalog
 	secrets      common.SecretStore
-	options      []AgentOption
+	options      []agent.AgentOption
 	cache        bool
 
 	mu         sync.Mutex
 	builtAt    map[string]time.Time
-	agentsByID map[string]*AgentLoop
+	agentsByID map[string]*agent.AgentLoop
 }
 
 // NewCatalogResolver reads agent definitions from the store, building agents
 // from the tool, skill, task and model sources the process holds.
-func NewCatalogResolver(agents catalog.AgentStore, toolSources map[string]ToolProvider, skillSources map[string]SkillSource, taskSources map[string]TaskSource, models ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...AgentOption) *CatalogResolver {
+func NewCatalogResolver(agents AgentStore, toolSources map[string]agent.ToolProvider, skillSources map[string]agent.SkillSource, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...agent.AgentOption) *CatalogResolver {
 	return &CatalogResolver{
 		cache:        true,
 		agents:       agents,
@@ -43,7 +43,7 @@ func NewCatalogResolver(agents catalog.AgentStore, toolSources map[string]ToolPr
 		secrets:      secrets,
 		options:      options,
 		builtAt:      map[string]time.Time{},
-		agentsByID:   map[string]*AgentLoop{},
+		agentsByID:   map[string]*agent.AgentLoop{},
 	}
 }
 
@@ -58,8 +58,8 @@ func (c *CatalogResolver) WithoutAgentCache() *CatalogResolver {
 
 // ResolveAgent returns the agent the catalog holds under id, rebuilding it
 // when the definition changed since the last build. An unknown id is
-// catalog.ErrNotFound.
-func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*AgentLoop, error) {
+// ErrNotFound.
+func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*agent.AgentLoop, error) {
 	def, err := c.agents.GetAgent(ctx, agentID)
 	if err != nil {
 		return nil, err
@@ -84,19 +84,17 @@ func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*Ag
 }
 
 // ResolveCompaction equips a compaction under any agent this resolver
-// describes: the compactor the definition's method names and the limits from
-// the same enriched CompactionConfig the agent runs on. It never builds the
-// agent, so a process that only compacts pays for neither its tools nor its
-// prompt.
-// ResolveCompaction equips a compaction under any agent this resolver
-// describes: the compactor the definition's method names and the limits from
-// the same enriched CompactionConfig the agent runs on. It never builds the
-// agent, so a process that only compacts pays for neither its tools nor its
-// prompt.
-func (c *CatalogResolver) ResolveCompaction(ctx context.Context, agentID string, sessionMedia common.MediaStore) (*CompactionPlan, error) {
+// describes: the compactor the definition's method names plus the stamp for
+// the COMPACTED record. It never builds the agent, so a process that only
+// compacts pays for neither its tools nor its prompt.
+func (c *CatalogResolver) ResolveCompaction(ctx context.Context, agentID string, sessionMedia common.MediaStore) (*agent.Compaction, error) {
 	def, err := c.agents.GetAgent(ctx, agentID)
 	if err != nil {
 		return nil, err
 	}
-	return compactionPlan(ctx, *def, c.models, c.modelCatalog, c.secrets, sessionMedia)
+	modelRef := def.Compaction.Model
+	if modelRef == "" {
+		modelRef = def.Model
+	}
+	return NewCompactor(ctx, def.Compaction, modelRef, ModelSource{Models: c.models, Catalog: c.modelCatalog, Secrets: c.secrets}, sessionMedia)
 }

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	apiproto "fillbrunn.ai/kube-agent/proto/pkg/api"
+	apiproto "fillbrunn.ai/kube-agent/catalog/pkg/api"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )

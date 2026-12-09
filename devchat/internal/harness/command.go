@@ -14,7 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	apiproto "fillbrunn.ai/kube-agent/proto/pkg/api"
+	apiproto "fillbrunn.ai/kube-agent/catalog/pkg/api"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"

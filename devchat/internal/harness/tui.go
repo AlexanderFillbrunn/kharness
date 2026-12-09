@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"errors"
+	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"strconv"
@@ -113,7 +114,7 @@ type model struct {
 	// settings is the definition the resolver reads, held so the header shows
 	// the model it names and /model can rewrite it. It is only ever changed
 	// between turns, and the resolver rereads the file on the next arc.
-	settings     common.AgentDefinition
+	settings     catalog.AgentDefinition
 	settingsPath string
 
 	// cancel stops the run in progress, and is nil when nothing is running.
@@ -320,7 +321,7 @@ func emptyAnswer(answer any) bool {
 	return false
 }
 
-func newModel(s *session, sender *sender, settings common.AgentDefinition, settingsPath string, existing *transcript) model {
+func newModel(s *session, sender *sender, settings catalog.AgentDefinition, settingsPath string, existing *transcript) model {
 	input := textarea.New()
 	input.Placeholder = "Ask about the cluster…"
 	input.ShowLineNumbers = false

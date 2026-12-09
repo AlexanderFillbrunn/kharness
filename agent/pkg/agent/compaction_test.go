@@ -73,9 +73,9 @@ func compactionAgent(t *testing.T, llm LLM, cfg *AgentConfig) *AgentLoop {
 	return agent
 }
 
-// prunePlan is the compaction plan tests equip the compaction worker with.
-func prunePlan() *CompactionPlan {
-	return &CompactionPlan{Compactor: PruneCompactor{}, Limits: testLimits()}
+// pruneCompaction is the compaction tests equip the compaction worker with.
+func pruneCompaction() *Compaction {
+	return &Compaction{Compactor: NewPruneCompactor(testLimits()), Method: CompactionMethodPrune}
 }
 
 // arcHistoryWith builds a history from events written straight into a
@@ -541,7 +541,7 @@ func TestCompactionWorkerComputesAndScans(t *testing.T) {
 		suspendEvent(6, "a1", "req-1"),
 	)
 	enqueuer := &fakeArcEnqueuer{}
-	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(prunePlan()),
+	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(pruneCompaction()),
 		inmeminfra.NewMemSessionLease(), enqueuer, history.DefaultModes(), inmeminfra.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
@@ -591,7 +591,7 @@ func TestCompactionWorkerDiscardsCoveredAndHeld(t *testing.T) {
 		requestEvent(1, "a1", "req-1", -1),
 		compactedEvent(2, "c1", 5, "already covers req-1"),
 	)
-	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(prunePlan()),
+	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(pruneCompaction()),
 		inmeminfra.NewMemSessionLease(), nil, history.DefaultModes(), inmeminfra.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
@@ -614,7 +614,7 @@ func TestCompactionWorkerDiscardsCoveredAndHeld(t *testing.T) {
 	if !ok {
 		t.Fatal("could not take the lease")
 	}
-	worker2, err := NewCompactionWorker(store2, store2, NewFixedCompactionResolver(prunePlan()),
+	worker2, err := NewCompactionWorker(store2, store2, NewFixedCompactionResolver(pruneCompaction()),
 		lease, nil, history.DefaultModes(), inmeminfra.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
@@ -781,13 +781,7 @@ func TestPruneCompactorSummaryNamesTheSessionAndTheCounts(t *testing.T) {
 		history.ModelNoteMessage{Content: "a synthesized note"},
 	}}
 
-	result, err := PruneCompactor{}.Compact(context.Background(), transcript, 42)
-	if err != nil {
-		t.Fatalf("Compact: %v", err)
-	}
-	if result.Method != CompactionMethodPrune {
-		t.Errorf("method = %q, want prune", result.Method)
-	}
+	summary := pruneSummary(transcript, 42)
 	for _, want := range []string{
 		"seq 42",
 		`"how many pods are running?"`,
@@ -796,13 +790,34 @@ func TestPruneCompactorSummaryNamesTheSessionAndTheCounts(t *testing.T) {
 		"2 tool results",
 		"1 notes",
 	} {
-		if !strings.Contains(result.Summary, want) {
-			t.Errorf("summary does not contain %q:\n%s", want, result.Summary)
+		if !strings.Contains(summary, want) {
+			t.Errorf("summary does not contain %q:\n%s", want, summary)
 		}
 	}
 	// The second user message must not displace the first.
-	if strings.Contains(result.Summary, "other namespace") {
-		t.Errorf("summary names a later user message as the first:\n%s", result.Summary)
+	if strings.Contains(summary, "other namespace") {
+		t.Errorf("summary names a later user message as the first:\n%s", summary)
+	}
+}
+
+// The prune compactor draws its own cut and reports the watermark it
+// accounted for, without naming a method or a model.
+func TestPruneCompactorReportsTheWatermarkItAccountedFor(t *testing.T) {
+	store := &logStore{}
+	h := arcHistoryWith(t, store,
+		userEvent(0, "a1", "how many pods?"),
+		assistantEvent(1, "a1", "r1", "two", nil),
+	)
+	limits := testLimits()
+	result, err := NewPruneCompactor(limits).Compact(context.Background(), h, history.DefaultModes())
+	if err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	if result.ThroughSeq != computeWatermark(h, limits) {
+		t.Errorf("through = %d, want the compactor's own cut %d", result.ThroughSeq, computeWatermark(h, limits))
+	}
+	if result.Summary == "" {
+		t.Error("the pruned region was replaced by no note")
 	}
 }
 
@@ -863,42 +878,57 @@ func TestArcWorkerStartsCompactionOutsideTheRun(t *testing.T) {
 	}
 }
 
-// fakeTranscriptLLM answers a transcript call with a scripted reply, for the
-// LLM-summary compactor.
-type fakeTranscriptLLM struct {
-	reply *LLMResponse
-	err   error
-	got   *history.ModelTranscript
+// fakeSummaryLLM answers a summary call with a scripted reply, for the
+// LLM-summary compactor, and records what it was called with.
+type fakeSummaryLLM struct {
+	reply   *LLMResponse
+	err     error
+	got     *history.ModelTranscript
+	gotOpts *LLMOptions
 }
 
-func (f *fakeTranscriptLLM) RespondToTranscript(_ context.Context, t history.ModelTranscript, _ string) (*LLMResponse, error) {
-	f.got = &t
+func (f *fakeSummaryLLM) StreamResponse(context.Context, *history.ModelTranscript, *LLMOptions, common.Sink[Token]) (*LLMResponse, error) {
+	return f.reply, f.err
+}
+
+func (f *fakeSummaryLLM) Response(_ context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
+	f.got, f.gotOpts = t, opts
 	return f.reply, f.err
 }
 
 func TestLLMCompactorSummarisesThroughTheModel(t *testing.T) {
-	llm := &fakeTranscriptLLM{reply: &LLMResponse{
+	llm := &fakeSummaryLLM{reply: &LLMResponse{
 		ModelID: "summariser", Content: "the summary", Usage: &events.TokenUsage{Input: 10, Output: 5},
 	}}
-	transcript := history.ModelTranscript{Messages: []history.ModelMessage{
-		history.ModelTextMessage{MessageRole: history.ModelRoleUser, Parts: events.TextContent("q")},
-	}}
-	result, err := (&LLMCompactor{LLM: llm}).Compact(context.Background(), transcript, 42)
+	store := &logStore{}
+	h := arcHistoryWith(t, store,
+		userEvent(0, "a1", "q"),
+		assistantEvent(1, "a1", "r1", "a", nil),
+	)
+	media := inmeminfra.NewMemMediaStore()
+	limits := testLimits()
+	result, err := NewLLMCompactor(llm, media, limits).Compact(context.Background(), h, history.DefaultModes())
 	if err != nil {
 		t.Fatalf("Compact: %v", err)
 	}
-	if result.Summary != "the summary" || result.Method != CompactionMethodLLM || result.ModelID != "summariser" {
-		t.Errorf("result = %+v, want the summariser's reply as an llm summary", result)
+	if result.Summary != "the summary" {
+		t.Errorf("summary = %q, want the summariser's reply", result.Summary)
+	}
+	if result.ThroughSeq != computeWatermark(h, limits) {
+		t.Errorf("through = %d, want the compactor's own cut %d", result.ThroughSeq, computeWatermark(h, limits))
 	}
 	if result.Usage == nil || result.Usage.Input != 10 || result.Usage.Output != 5 {
 		t.Errorf("usage = %+v, want the reply's usage carried through", result.Usage)
 	}
-	if llm.got == nil || len(llm.got.Messages) != 1 {
-		t.Error("the transcript was not handed to the model")
+	if llm.got == nil || len(llm.got.Messages) == 0 {
+		t.Error("the projected region was not handed to the model")
+	}
+	if llm.gotOpts == nil || llm.gotOpts.SystemPrompt != compactionPrompt || llm.gotOpts.Media != media {
+		t.Errorf("the summary call's options = %+v, want the compaction prompt and the session media", llm.gotOpts)
 	}
 
 	llm.err = errors.New("provider down")
-	if _, err := (&LLMCompactor{LLM: llm}).Compact(context.Background(), transcript, 42); err == nil {
+	if _, err := NewLLMCompactor(llm, media, limits).Compact(context.Background(), h, history.DefaultModes()); err == nil {
 		t.Error("a failed summary call returned no error")
 	}
 }
@@ -921,16 +951,18 @@ func (f *fakeEndpointLLM) CompactTranscript(context.Context, history.ModelTransc
 
 func TestProviderCompactorUsesTheEndpoint(t *testing.T) {
 	llm := &fakeEndpointLLM{reply: &LLMResponse{ModelID: "gpt-5", Content: "compacted by the provider"}}
-	result, err := (&ProviderCompactor{LLM: llm}).Compact(context.Background(), history.ModelTranscript{}, 7)
+	store := &logStore{}
+	h := arcHistoryWith(t, store, userEvent(0, "a1", "q"))
+	result, err := NewProviderCompactor(llm, testLimits()).Compact(context.Background(), h, history.DefaultModes())
 	if err != nil {
 		t.Fatalf("Compact: %v", err)
 	}
-	if result.Summary != "compacted by the provider" || result.Method != CompactionMethodProvider {
-		t.Errorf("result = %+v, want the endpoint's reply as a provider compaction", result)
+	if result.Summary != "compacted by the provider" {
+		t.Errorf("summary = %q, want the endpoint's reply", result.Summary)
 	}
 
 	// A client without the endpoint is refused, not silently skipped.
-	if _, err := (&ProviderCompactor{LLM: &scriptedLLM{}}).Compact(context.Background(), history.ModelTranscript{}, 7); err == nil {
+	if _, err := NewProviderCompactor(&scriptedLLM{}, testLimits()).Compact(context.Background(), h, history.DefaultModes()); err == nil {
 		t.Error("a model client with no compaction endpoint was accepted")
 	}
 }
@@ -939,22 +971,22 @@ func TestProviderCompactorUsesTheEndpoint(t *testing.T) {
 // every resolution, for the worker's error paths.
 type failingCompactor struct{ err error }
 
-func (f failingCompactor) Compact(context.Context, history.ModelTranscript, int) (CompactionResult, error) {
+func (f failingCompactor) Compact(context.Context, *history.History, history.Modes) (CompactionResult, error) {
 	return CompactionResult{}, f.err
 }
 
 type failingCompactionResolver struct{ err error }
 
-func (f failingCompactionResolver) ResolveCompaction(context.Context, string, common.MediaStore) (*CompactionPlan, error) {
+func (f failingCompactionResolver) ResolveCompaction(context.Context, string, common.MediaStore) (*Compaction, error) {
 	return nil, f.err
 }
 
 func TestCompactionWorkerPropagatesCompactorFailure(t *testing.T) {
 	store := &logStore{}
 	arcHistoryWith(t, store, userEvent(0, "a1", "q"), requestEvent(1, "a1", "req-1", -1))
-	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(&CompactionPlan{
+	worker, err := NewCompactionWorker(store, store, NewFixedCompactionResolver(&Compaction{
 		Compactor: failingCompactor{err: errors.New("the summariser is down")},
-		Limits:    testLimits(),
+		Method:    CompactionMethodLLM,
 	}), inmeminfra.NewMemSessionLease(), nil, history.DefaultModes(), inmeminfra.NewMemMediaStoreProvider())
 	if err != nil {
 		t.Fatalf("NewCompactionWorker: %v", err)
