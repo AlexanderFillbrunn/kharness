@@ -106,8 +106,6 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// "local" is the one task source this harness holds: the canned tasks
 	// compiled into it. Like the tools, a settings file may name no other.
 	taskSources := map[string]agent.TaskSource{"local": runner}
-	// No model catalog: unknown models fall back to DefaultModel facts, and a
-	// built-in list of well-known models would go stale quickly.
 	resolver := catalog.NewFileResolver(settingsPath, sources, skillSources, taskSources, models, nil, secrets, agent.WithLogging(logger))
 
 	// The sinks report into the interface, and the interface cannot exist
