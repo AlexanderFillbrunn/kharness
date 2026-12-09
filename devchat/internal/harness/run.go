@@ -265,7 +265,7 @@ func writeDefaultSettings(path string) error {
 		},
 		Skills: []catalog.SkillBinding{{Source: "local", Name: defaultSkillName}},
 		Tasks:  []catalog.TaskBinding{{Source: "local", Name: auditTaskName}},
-		Interrupts: []catalog.InterruptSpec{{
+		Interrupts: []agent.InterruptSpec{{
 			Name:        "ask_user",
 			Description: "Ask the user one or more questions. The conversation is held until they answer.",
 			RequestSchema: map[string]any{
