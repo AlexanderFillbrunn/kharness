@@ -1863,4 +1863,4 @@ func TestEffectsZeroValueAllowsAndDoubleSetIsRefused(t *testing.T) {
 
 // DefaultCapabilities returns no defaults: the fake declares no wire-level
 // capabilities of its own.
-func (fake *capturingLLM) DefaultCapabilities() Capabilities { return Capabilities{Tools: boolPtr(true)} }
+func (fake *capturingLLM) DefaultCapabilities() Capabilities { return Capabilities{Tools: new(true)} }

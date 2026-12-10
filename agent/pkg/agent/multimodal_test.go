@@ -31,7 +31,7 @@ func TestEncoderResolvesMediaPartsThroughTheSessionStore(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, noteRole: openAIRoleDeveloper, taskRole: openAIRoleUser, media: sessionMedia, caps: Capabilities{Media: boolPtr(true)}}
+	enc := encoder{vendorIDs: map[string]string{}, noteRole: openAIRoleDeveloper, taskRole: openAIRoleUser, media: sessionMedia, caps: Capabilities{Media: new(true)}}
 	messages, err := enc.encodeTranscript(ctx, transcript, "system")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
@@ -62,7 +62,7 @@ func TestEncoderWithoutStoreRendersMediaAsPlaceholder(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, caps: Capabilities{Media: boolPtr(true)}}
+	enc := encoder{vendorIDs: map[string]string{}, caps: Capabilities{Media: new(true)}}
 	messages, err := enc.encodeTranscript(context.Background(), transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
@@ -221,7 +221,7 @@ func TestEncoderEncodesAudioAsInputAudio(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Media: boolPtr(true)}}
+	enc := encoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Media: new(true)}}
 	messages, err := enc.encodeTranscript(ctx, transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
@@ -259,7 +259,7 @@ func TestEncoderWithoutMediaCapabilityRendersPlaceholder(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Tools: boolPtr(true)}}
+	enc := encoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Tools: new(true)}}
 	messages, err := enc.encodeTranscript(context.Background(), transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)

@@ -234,4 +234,4 @@ func TestLoadSkillToolSchemaIsStable(t *testing.T) {
 
 // DefaultCapabilities returns no defaults: the fake declares no wire-level
 // capabilities of its own.
-func (fake *recordingLLM) DefaultCapabilities() Capabilities { return Capabilities{Tools: boolPtr(true)} }
+func (fake *recordingLLM) DefaultCapabilities() Capabilities { return Capabilities{Tools: new(true)} }

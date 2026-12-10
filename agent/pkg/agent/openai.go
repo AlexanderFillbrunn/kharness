@@ -129,7 +129,7 @@ func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...OpenAIOpti
 		media:    media,
 		// The Chat Completions API accepts a tools array; every other
 		// capability is left unset so the model's declaration decides.
-		defaultCapabilities: Capabilities{Tools: boolPtr(true)},
+		defaultCapabilities: Capabilities{Tools: new(true)},
 	}
 	for _, opt := range opts {
 		opt(llm)

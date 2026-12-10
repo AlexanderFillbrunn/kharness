@@ -74,9 +74,6 @@ func firstSet[T any](a, b *T) *T {
 	return b
 }
 
-// boolPtr returns a pointer to b, for building a Capabilities literal.
-func boolPtr(b bool) *bool { return &b }
-
 // Model is one model resolved from a "<source>/<name>" reference: the facts
 // the agent and the worker reason about. It holds no credentials.
 type Model struct {
