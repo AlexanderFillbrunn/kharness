@@ -6,9 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -104,14 +102,15 @@ func runE2E(t *testing.T, llm LLM) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "2 pending"}}}, nil
 	})
 
-	store, err := common.OpenFile(filepath.Join(t.TempDir(), "session.jsonl"))
-	if err != nil {
-		t.Fatalf("OpenFile: %v", err)
-	}
-	persistor := &stampingPersistor{EventPersistor: store}
+	// The in-memory store stamps seq, ID and timestamp itself, so no disk and
+	// no wrapper are needed here.
+	store := inmeminfra.NewMemStore()
+	// The worker files a run's events under the session via AsSession; a
+	// direct Run does not, so the test does the same wrapping.
+	persistor := common.AsSession(testSessionID, store)
 
-	// Seed the opening user message through the store, so its sequence number
-	// comes from the log, then fold the log into the history the run works.
+	// Seed the opening user message through the store and fold the log, so
+	// the replayed history and the log agree.
 	arcID := testArcID
 	actor := users.Actor{UserID: "alice", TenantID: "acme"}
 	seed := &events.Event{
@@ -121,9 +120,9 @@ func runE2E(t *testing.T, llm LLM) {
 	if _, err := persistor.Persist(context.Background(), seed); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	seeded, err := store.Events(context.Background())
+	_, seeded, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
 	if err != nil {
-		t.Fatalf("Events: %v", err)
+		t.Fatalf("read seed: %v", err)
 	}
 	h, err := history.Replay(seeded)
 	if err != nil {
@@ -143,13 +142,9 @@ func runE2E(t *testing.T, llm LLM) {
 	}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
-
-	logged, err := store.Events(context.Background())
+	_, logged, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
 	if err != nil {
-		t.Fatalf("Events: %v", err)
+		t.Fatalf("read log: %v", err)
 	}
 	var types []events.EventType
 	for _, ev := range logged {
@@ -193,24 +188,6 @@ func contains(s, sub string) bool {
 		}
 		return false
 	})()
-}
-
-// stampingPersistor stamps ID and timestamp on events the way the service
-// layer's persistor does, then writes through to the FileStore.
-type stampingPersistor struct {
-	common.EventPersistor
-}
-
-func (p *stampingPersistor) Persist(ctx context.Context, evs ...*events.Event) ([]*events.Event, error) {
-	for _, ev := range evs {
-		if ev.ID == "" {
-			ev.ID = common.NewEventID()
-		}
-		if ev.Timestamp.IsZero() {
-			ev.Timestamp = time.Now()
-		}
-	}
-	return p.EventPersistor.Persist(ctx, evs...)
 }
 
 func slicesContains(s []events.EventType, v events.EventType) bool {
