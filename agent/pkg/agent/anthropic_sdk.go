@@ -10,13 +10,15 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 // AnthropicSDK is an LLM backed by the official anthropic-sdk-go, speaking the
-// Messages API. The transcript encoder is shared with the package's wire
-// structs; SDK values cross the boundary by JSON round-trip, so only the
-// transport differs. The zero value is not usable; build one with NewAnthropic.
+// Messages API. Requests are rendered by the shared transcript encoder and
+// cross into SDK parameter types by JSON round-trip; replies are read through
+// the SDK's own message and stream-event types. The zero value is not usable;
+// build one with NewAnthropic.
 type AnthropicSDK struct {
 	Model string
 
@@ -99,24 +101,54 @@ func (a *AnthropicSDK) StreamResponse(ctx context.Context, t *history.ModelTrans
 	stream := a.client.Messages.NewStreaming(ctx, params)
 	defer stream.Close()
 
-	completion := &anthropicCompletion{}
-	calls := map[int]*anthropicToolCall{}
-	partialJSON := map[int]*strings.Builder{}
+	reply := &LLMResponse{ModelID: a.Model}
+	calls := map[int]*LLMToolCall{}
+	rawArgs := map[int]string{}
 	var order []int
 	tokCounter := 0
-	sink := common.SinkFromFunc(func(ctx context.Context, ss ...string) {
-		for _, s := range ss {
-			tokSink.Consume(ctx, Token{Content: s, Seq: tokCounter})
-			tokCounter++
-		}
-	})
 	for stream.Next() {
-		event, err := jsonConvert[anthropicEvent](stream.Current())
-		if err != nil {
-			return nil, err
-		}
-		if err := applyAnthropicEvent(ctx, completion, calls, partialJSON, &order, event, sink); err != nil {
-			return nil, overflowOr(err)
+		event := stream.Current()
+		switch event.Type {
+		case "message_start":
+			start := event.AsMessageStart()
+			if start.Message.ID != "" {
+				vendorID := start.Message.ID
+				reply.VendorID = &vendorID
+			}
+			if start.Message.Model != "" {
+				reply.ModelID = string(start.Message.Model)
+			}
+			reply.Usage = anthropicTokenUsage(start.Message.Usage)
+		case "content_block_start":
+			start := event.AsContentBlockStart()
+			if start.ContentBlock.Type == "tool_use" {
+				toolUse := start.ContentBlock.AsToolUse()
+				index := int(start.Index)
+				calls[index] = &LLMToolCall{VendorID: toolUse.ID, ToolName: toolUse.Name}
+				order = append(order, index)
+			}
+		case "content_block_delta":
+			delta := event.AsContentBlockDelta()
+			index := int(delta.Index)
+			switch delta.Delta.Type {
+			case "text_delta":
+				reply.Content += delta.Delta.Text
+				tokSink.Consume(ctx, Token{Content: delta.Delta.Text, Seq: tokCounter})
+				tokCounter++
+			case "input_json_delta":
+				rawArgs[index] += delta.Delta.PartialJSON
+			}
+		case "message_delta":
+			delta := event.AsMessageDelta()
+			if delta.Delta.StopReason != "" {
+				reply.StopReason = string(delta.Delta.StopReason)
+			}
+			if delta.Usage.OutputTokens != 0 {
+				if reply.Usage == nil {
+					reply.Usage = &events.TokenUsage{}
+				}
+				reply.Usage.Output = int(delta.Usage.OutputTokens)
+			}
 		}
 	}
 	if err := stream.Err(); err != nil {
@@ -124,12 +156,10 @@ func (a *AnthropicSDK) StreamResponse(ctx context.Context, t *history.ModelTrans
 	}
 	for _, index := range order {
 		call := calls[index]
-		if b, ok := partialJSON[index]; ok {
-			call.Input = decodeArguments(b.String())
-		}
-		completion.toolCalls = append(completion.toolCalls, *call)
+		call.Args = decodeArguments(rawArgs[index])
+		reply.ToolCalls = append(reply.ToolCalls, *call)
 	}
-	return anthropicAsResponse(a.Model, completion), nil
+	return reply, nil
 }
 
 // Response asks the model for one response without streaming it.
@@ -142,11 +172,7 @@ func (a *AnthropicSDK) Response(ctx context.Context, t *history.ModelTranscript,
 	if err != nil {
 		return nil, overflowOr(anthropicSDKError(err))
 	}
-	payload, err := jsonConvert[anthropicResponse](message)
-	if err != nil {
-		return nil, err
-	}
-	return anthropicAsResponse(a.Model, completionFromBlocks(payload.ID, payload.Model, payload.Content, payload.StopReason, payload.Usage)), nil
+	return anthropicMessageResponse(message, a.Model), nil
 }
 
 // params renders the transcript with the shared encoder into SDK request
@@ -209,26 +235,47 @@ func anthropicSDKError(err error) error {
 	return &LLMError{Message: err.Error()}
 }
 
-// anthropicAsResponse turns a completion into the reply the agent records.
-func anthropicAsResponse(model string, completion *anthropicCompletion) *LLMResponse {
-	response := &LLMResponse{
-		ModelID:    completion.model,
-		Content:    completion.content,
-		Usage:      completion.usage.tokenUsage(),
-		StopReason: completion.stopReason,
+// anthropicTokenUsage maps the SDK's usage to the recorded usage; an empty
+// usage object means no report, not a zero cost.
+func anthropicTokenUsage(u anthropic.Usage) *events.TokenUsage {
+	if u.InputTokens == 0 && u.OutputTokens == 0 {
+		return nil
 	}
-	if response.ModelID == "" {
-		response.ModelID = model
+	return &events.TokenUsage{
+		Input:       int(u.InputTokens),
+		CachedInput: int(u.CacheReadInputTokens),
+		Output:      int(u.OutputTokens),
 	}
-	if completion.vendorID != "" {
-		response.VendorID = &completion.vendorID
+}
+
+// anthropicMessageResponse turns a non-streamed SDK message into the reply the
+// agent records. The model the provider reports is preferred over the one that
+// was asked for, so the log names the model that ran rather than an alias.
+func anthropicMessageResponse(message *anthropic.Message, fallbackModel string) *LLMResponse {
+	reply := &LLMResponse{
+		ModelID:    string(message.Model),
+		StopReason: string(message.StopReason),
+		Usage:      anthropicTokenUsage(message.Usage),
 	}
-	for _, call := range completion.toolCalls {
-		response.ToolCalls = append(response.ToolCalls, LLMToolCall{
-			VendorID: call.ID,
-			ToolName: call.Name,
-			Args:     call.Input,
-		})
+	if reply.ModelID == "" {
+		reply.ModelID = fallbackModel
 	}
-	return response
+	if message.ID != "" {
+		vendorID := message.ID
+		reply.VendorID = &vendorID
+	}
+	for _, block := range message.Content {
+		switch block.Type {
+		case "text":
+			reply.Content += block.AsText().Text
+		case "tool_use":
+			toolUse := block.AsToolUse()
+			reply.ToolCalls = append(reply.ToolCalls, LLMToolCall{
+				VendorID: toolUse.ID,
+				ToolName: toolUse.Name,
+				Args:     decodeArguments(string(toolUse.Input)),
+			})
+		}
+	}
+	return reply
 }

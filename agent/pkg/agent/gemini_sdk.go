@@ -11,14 +11,15 @@ import (
 	"google.golang.org/genai"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 // GeminiSDK is an LLM backed by the official google.golang.org/genai SDK,
-// speaking the generateContent API. The transcript encoder is shared with the
-// package's wire structs; SDK values cross the boundary by JSON round-trip, so
-// only the transport differs. The zero value is not usable; build one with
-// NewGemini.
+// speaking the generateContent API. Requests are rendered by the shared
+// transcript encoder and cross into SDK types by JSON round-trip; replies are
+// read through the SDK's own response type. The zero value is not usable;
+// build one with NewGemini.
 type GeminiSDK struct {
 	Model string
 
@@ -101,28 +102,15 @@ func (g *GeminiSDK) StreamResponse(ctx context.Context, t *history.ModelTranscri
 		return nil, err
 	}
 
-	completion := &geminiCompletion{}
+	reply := &LLMResponse{ModelID: g.Model}
 	tokCounter := 0
-	sink := common.SinkFromFunc(func(ctx context.Context, ss ...string) {
-		for _, s := range ss {
-			tokSink.Consume(ctx, Token{Content: s, Seq: tokCounter})
-			tokCounter++
-		}
-	})
 	for chunk, err := range client.Models.GenerateContentStream(ctx, g.Model, contents, config) {
 		if err != nil {
 			return nil, overflowOr(geminiSDKError(err))
 		}
-		payload, cerr := jsonConvert[geminiResponse](chunk)
-		if cerr != nil {
-			return nil, cerr
-		}
-		if payload.Error != nil {
-			return nil, overflowOr(&LLMError{Status: http.StatusOK, Type: payload.Error.Status, Code: strconv.Itoa(payload.Error.Code), Message: payload.Error.Message})
-		}
-		applyGeminiChunk(ctx, completion, payload, sink)
+		foldGeminiResponse(ctx, chunk, reply, tokSink, &tokCounter)
 	}
-	return geminiAsResponse(g.Model, completion), nil
+	return reply, nil
 }
 
 // Response asks the model for one response without streaming it.
@@ -135,17 +123,12 @@ func (g *GeminiSDK) Response(ctx context.Context, t *history.ModelTranscript, op
 	if err != nil {
 		return nil, overflowOr(geminiSDKError(err))
 	}
-	payload, err := jsonConvert[geminiResponse](resp)
-	if err != nil {
-		return nil, err
-	}
-	if payload.Error != nil {
-		return nil, overflowOr(&LLMError{Status: http.StatusOK, Type: payload.Error.Status, Code: strconv.Itoa(payload.Error.Code), Message: payload.Error.Message})
-	}
-	if len(payload.Candidates) == 0 {
+	if len(resp.Candidates) == 0 {
 		return nil, errors.New("gemini returned a response with no candidates")
 	}
-	return geminiAsResponse(g.Model, completionFromGemini(payload)), nil
+	reply := &LLMResponse{ModelID: g.Model}
+	foldGeminiResponse(ctx, resp, reply, nil, nil)
+	return reply, nil
 }
 
 // request renders the transcript with the shared encoder into SDK contents
@@ -209,19 +192,53 @@ func geminiSDKError(err error) error {
 	return &LLMError{Message: err.Error()}
 }
 
-// geminiAsResponse turns a completion into the reply the agent records. Gemini
-// issues no message ID, so VendorID stays nil; the model version the provider
-// reports is preferred over the one that was asked for.
-func geminiAsResponse(model string, completion *geminiCompletion) *LLMResponse {
-	response := &LLMResponse{
-		ModelID:    completion.model,
-		Content:    completion.content,
-		Usage:      completion.usage.tokenUsage(),
-		StopReason: completion.finishReason,
-		ToolCalls:  completion.toolCalls,
+// foldGeminiResponse folds one SDK response into the reply being assembled,
+// streaming text parts to the sink where one is given. Gemini issues no
+// message ID, so VendorID stays nil; the model version the provider reports is
+// preferred over the one that was asked for.
+func foldGeminiResponse(ctx context.Context, resp *genai.GenerateContentResponse, reply *LLMResponse, tokSink common.Sink[Token], tokCounter *int) {
+	if resp.ModelVersion != "" {
+		reply.ModelID = resp.ModelVersion
 	}
-	if response.ModelID == "" {
-		response.ModelID = model
+	if usage := geminiTokenUsage(resp.UsageMetadata); usage != nil {
+		reply.Usage = usage
 	}
-	return response
+	if len(resp.Candidates) == 0 {
+		return
+	}
+	candidate := resp.Candidates[0]
+	if candidate.FinishReason != "" {
+		reply.StopReason = string(candidate.FinishReason)
+	}
+	if candidate.Content == nil {
+		return
+	}
+	for _, part := range candidate.Content.Parts {
+		switch {
+		case part.Text != "":
+			reply.Content += part.Text
+			if tokSink != nil {
+				tokSink.Consume(ctx, Token{Content: part.Text, Seq: *tokCounter})
+				*tokCounter++
+			}
+		case part.FunctionCall != nil:
+			reply.ToolCalls = append(reply.ToolCalls, LLMToolCall{
+				VendorID: part.FunctionCall.Name,
+				ToolName: part.FunctionCall.Name,
+				Args:     part.FunctionCall.Args,
+			})
+		}
+	}
+}
+
+// geminiTokenUsage maps the SDK's usage metadata to the recorded usage.
+func geminiTokenUsage(u *genai.GenerateContentResponseUsageMetadata) *events.TokenUsage {
+	if u == nil {
+		return nil
+	}
+	return &events.TokenUsage{
+		Input:       int(u.PromptTokenCount),
+		CachedInput: int(u.CachedContentTokenCount),
+		Output:      int(u.CandidatesTokenCount),
+	}
 }
