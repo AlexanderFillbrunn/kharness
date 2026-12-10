@@ -67,7 +67,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	secrets := common.EnvSecretStore{}
 	provider := func(opts ...agent.OpenAIOption) agent.ModelFactory {
 		return func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
-			return agent.NewOpenAI(credential, name, media, opts...), nil
+			return agent.NewOpenAILegacy(credential, name, media, opts...), nil
 		}
 	}
 	models := agent.MapModelResolvers{"openai": provider()}

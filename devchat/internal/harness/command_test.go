@@ -54,7 +54,7 @@ func TestAttachStoresTheFileAndTheNextTurnCarriesTheRef(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Store: %v", err)
 	}
-	llm := agent.NewOpenAI("test-key", "gpt-5", sessionMedia, agent.WithBaseURL(srv.URL))
+	llm := agent.NewOpenAILegacy("test-key", "gpt-5", sessionMedia, agent.WithBaseURL(srv.URL))
 	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, agent.NewToolRegistry())
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)

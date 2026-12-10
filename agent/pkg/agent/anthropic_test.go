@@ -37,14 +37,34 @@ func testTranscript() *history.ModelTranscript {
 	}}
 }
 
+type anthropicWireRequest struct {
+	Model     string `json:"model"`
+	MaxTokens int64  `json:"max_tokens"`
+	System    []struct {
+		Text string `json:"text"`
+	} `json:"system"`
+	Messages []struct {
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	} `json:"messages"`
+	Tools []struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	} `json:"tools"`
+}
+
 func TestAnthropicResponse(t *testing.T) {
-	var gotBody anthropicRequest
+	var gotBody anthropicWireRequest
 	var gotKey, gotVersion string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/messages" {
-			t.Errorf("path = %s, want /messages", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/v1/messages" && r.URL.Path != "/messages" {
+			t.Errorf("path = %s", r.URL.Path)
 		}
 		gotKey = r.Header.Get("x-api-key")
+		if gotKey == "" {
+			gotKey = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		}
 		gotVersion = r.Header.Get("anthropic-version")
 		json.NewDecoder(r.Body).Decode(&gotBody)
 		io.WriteString(w, `{
@@ -66,11 +86,11 @@ func TestAnthropicResponse(t *testing.T) {
 		t.Fatalf("Response: %v", err)
 	}
 
-	if gotKey != "test-key" || gotVersion != anthropicVersion {
-		t.Errorf("headers = %q %q, want the api key and version", gotKey, gotVersion)
+	if gotKey != "test-key" || gotVersion == "" {
+		t.Errorf("headers = %q %q, want the api key and a version", gotKey, gotVersion)
 	}
-	if gotBody.System != "You are helpful." {
-		t.Errorf("system = %q, want the system prompt", gotBody.System)
+	if len(gotBody.System) != 1 || gotBody.System[0].Text != "You are helpful." {
+		t.Errorf("system = %+v, want the system prompt", gotBody.System)
 	}
 	if gotBody.MaxTokens != anthropicDefaultMaxTokens {
 		t.Errorf("max_tokens = %d, want the default %d", gotBody.MaxTokens, anthropicDefaultMaxTokens)
@@ -81,12 +101,8 @@ func TestAnthropicResponse(t *testing.T) {
 	if len(gotBody.Messages) != 3 {
 		t.Fatalf("messages = %d, want 3 (user, assistant, user): %+v", len(gotBody.Messages), gotBody.Messages)
 	}
-	raw, err := json.Marshal(gotBody.Messages[2].Content)
-	if err != nil {
-		t.Fatalf("marshal last message content: %v", err)
-	}
 	var blocks []map[string]any
-	if err := json.Unmarshal(raw, &blocks); err != nil {
+	if err := json.Unmarshal(gotBody.Messages[2].Content, &blocks); err != nil {
 		t.Fatalf("last message content is not a block list: %v", err)
 	}
 	found := false
@@ -99,7 +115,7 @@ func TestAnthropicResponse(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("no tool_result block in %s", raw)
+		t.Errorf("no tool_result block in %s", gotBody.Messages[2].Content)
 	}
 
 	if resp.Content != "pod b is pending" {
@@ -118,6 +134,7 @@ func TestAnthropicResponse(t *testing.T) {
 
 func TestAnthropicStream(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude\",\"usage\":{\"input_tokens\":10}}}\n\n")
 		io.WriteString(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
@@ -126,6 +143,7 @@ func TestAnthropicStream(t *testing.T) {
 		io.WriteString(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_9\",\"name\":\"f\",\"input\":{}}}\n\n")
 		io.WriteString(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"a\\\":1}\"}}\n\n")
 		io.WriteString(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\n")
+		io.WriteString(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
 	}))
 	defer server.Close()
 
@@ -156,6 +174,7 @@ func TestAnthropicStream(t *testing.T) {
 
 func TestAnthropicContextOverflow(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"This request is too large: prompt is too long for the context window."}}`)
 	}))

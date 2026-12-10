@@ -13,10 +13,29 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
+type geminiWireRequest struct {
+	Contents []struct {
+		Role  string `json:"role"`
+		Parts []struct {
+			Text             string `json:"text"`
+			FunctionResponse *struct {
+				Name     string         `json:"name"`
+				Response map[string]any `json:"response"`
+			} `json:"functionResponse"`
+		} `json:"parts"`
+	} `json:"contents"`
+	SystemInstruction *struct {
+		Parts []struct {
+			Text string `json:"text"`
+		} `json:"parts"`
+	} `json:"systemInstruction"`
+}
+
 func TestGeminiResponse(t *testing.T) {
-	var gotBody geminiRequest
+	var gotBody geminiWireRequest
 	var gotKey, gotPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		gotKey = r.Header.Get("x-goog-api-key")
 		gotPath = r.URL.Path
 		json.NewDecoder(r.Body).Decode(&gotBody)
@@ -40,7 +59,7 @@ func TestGeminiResponse(t *testing.T) {
 		t.Fatalf("Response: %v", err)
 	}
 
-	if gotPath != "/models/gemini-3-pro:generateContent" {
+	if gotPath != "/v1beta/models/gemini-3-pro:generateContent" {
 		t.Errorf("path = %s, want the generateContent method", gotPath)
 	}
 	if gotKey != "test-key" {
@@ -81,7 +100,8 @@ func TestGeminiResponse(t *testing.T) {
 
 func TestGeminiStream(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/models/gemini-3-pro:streamGenerateContent" && r.URL.RawQuery != "alt=sse" {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/v1beta/models/gemini-3-pro:streamGenerateContent" || r.URL.RawQuery != "alt=sse" {
 			t.Errorf("path/query = %s?%s", r.URL.Path, r.URL.RawQuery)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -115,6 +135,7 @@ func TestGeminiStream(t *testing.T) {
 
 func TestGeminiContextOverflow(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		io.WriteString(w, `{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"GenerateContent request is too large: exceeds the model's maximum context length of 1M tokens"}}`)
 	}))

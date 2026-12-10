@@ -42,12 +42,12 @@ func (r *catalogModelResolver) ResolveModel(ctx context.Context, ref, credential
 func newLLMForAPI(spec APISpec, name, credential string, media common.MediaStore) (agent.LLM, error) {
 	switch spec.API {
 	case agent.APIOpenAIChat, agent.APIOpenAIResponses:
-		opts := []agent.OpenAIOption{agent.WithDefaultCapabilities(spec.Capabilities)}
+		opts := []agent.OpenAISDKOption{agent.WithSDKCapabilities(spec.Capabilities)}
 		if spec.BaseURL != "" {
-			opts = append(opts, agent.WithBaseURL(spec.BaseURL))
+			opts = append(opts, agent.WithSDKBaseURL(spec.BaseURL))
 		}
 		if spec.API == agent.APIOpenAIResponses {
-			opts = append(opts, agent.WithAPI(agent.APIOpenAIResponses))
+			opts = append(opts, agent.WithSDKAPI(agent.APIOpenAIResponses))
 		}
 		return agent.NewOpenAI(credential, name, media, opts...), nil
 	case agent.APIAnthropic:

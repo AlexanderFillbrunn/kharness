@@ -123,12 +123,13 @@ func validateOpenAIRole(role string) error {
 	return fmt.Errorf("not an OpenAI message role: %q", role)
 }
 
-// NewOpenAI returns a client for one model. The media store is required:
+// NewOpenAILegacy returns a client for one model, the hand-rolled HTTP
+// implementation kept while the SDK-based NewOpenAI proves itself. The media store is required:
 // every client is built for one run, and that run's session store is what
 // the encoder resolves media references through.
-func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...OpenAIOption) *OpenAI {
+func NewOpenAILegacy(apiKey, model string, media common.MediaStore, opts ...OpenAIOption) *OpenAI {
 	if media == nil {
-		panic("NewOpenAI: a model client needs a media store")
+		panic("NewOpenAILegacy: a model client needs a media store")
 	}
 	llm := &OpenAI{
 		Model:    model,

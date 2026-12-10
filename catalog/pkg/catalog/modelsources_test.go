@@ -22,11 +22,11 @@ func TestCatalogModelResolverPicksImplementationByAPI(t *testing.T) {
 		ref  string
 		want any
 	}{
-		{"openai/gpt-5", &agent.OpenAI{}},
-		{"anthropic/claude-opus-4-5", &agent.Anthropic{}},
-		{"google/gemini-3-pro", &agent.Gemini{}},
-		{"mistral/ministral-14b", &agent.OpenAI{}},
-		{"local/qwen3", &agent.OpenAI{}},
+		{"openai/gpt-5", &agent.OpenAISDK{}},
+		{"anthropic/claude-opus-4-5", &agent.AnthropicSDK{}},
+		{"google/gemini-3-pro", &agent.GeminiSDK{}},
+		{"mistral/ministral-14b", &agent.OpenAISDK{}},
+		{"local/qwen3", &agent.OpenAISDK{}},
 	}
 	for _, tc := range cases {
 		llm, err := resolver.ResolveModel(context.Background(), tc.ref, "cred", media)
@@ -35,17 +35,17 @@ func TestCatalogModelResolverPicksImplementationByAPI(t *testing.T) {
 			continue
 		}
 		switch tc.want.(type) {
-		case *agent.OpenAI:
-			if _, ok := llm.(*agent.OpenAI); !ok {
-				t.Errorf("%s resolved to %T, want *agent.OpenAI", tc.ref, llm)
+		case *agent.OpenAISDK:
+			if _, ok := llm.(*agent.OpenAISDK); !ok {
+				t.Errorf("%s resolved to %T, want *agent.OpenAISDK", tc.ref, llm)
 			}
-		case *agent.Anthropic:
-			if _, ok := llm.(*agent.Anthropic); !ok {
-				t.Errorf("%s resolved to %T, want *agent.Anthropic", tc.ref, llm)
+		case *agent.AnthropicSDK:
+			if _, ok := llm.(*agent.AnthropicSDK); !ok {
+				t.Errorf("%s resolved to %T, want *agent.AnthropicSDK", tc.ref, llm)
 			}
-		case *agent.Gemini:
-			if _, ok := llm.(*agent.Gemini); !ok {
-				t.Errorf("%s resolved to %T, want *agent.Gemini", tc.ref, llm)
+		case *agent.GeminiSDK:
+			if _, ok := llm.(*agent.GeminiSDK); !ok {
+				t.Errorf("%s resolved to %T, want *agent.GeminiSDK", tc.ref, llm)
 			}
 		}
 	}
@@ -66,11 +66,11 @@ func TestCatalogModelResolverAppliesBaseURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}
-	o, ok := llm.(*agent.OpenAI)
+	o, ok := llm.(*agent.OpenAISDK)
 	if !ok {
-		t.Fatalf("local/qwen3 resolved to %T, want *agent.OpenAI", llm)
+		t.Fatalf("local/qwen3 resolved to %T, want *agent.OpenAISDK", llm)
 	}
-	if o.BaseURL != "http://localhost:8080/v1" {
-		t.Errorf("base URL = %q, want the trimmed override", o.BaseURL)
+	if o.BaseURL() != "http://localhost:8080/v1" {
+		t.Errorf("base URL = %q, want the trimmed override", o.BaseURL())
 	}
 }

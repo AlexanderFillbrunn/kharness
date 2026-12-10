@@ -36,7 +36,7 @@ func TestOpenAIResponses(t *testing.T) {
 	}))
 	defer server.Close()
 
-	llm := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithAPI(APIOpenAIResponses))
+	llm := NewOpenAILegacy("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithAPI(APIOpenAIResponses))
 	resp, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{SystemPrompt: "You are helpful."})
 	if err != nil {
 		t.Fatalf("Response: %v", err)
@@ -94,7 +94,7 @@ func TestOpenAIResponsesStream(t *testing.T) {
 			tokens = append(tokens, tok.Content)
 		}
 	})
-	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithAPI(APIOpenAIResponses))
+	llm := NewOpenAILegacy("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithAPI(APIOpenAIResponses))
 	resp, err := llm.StreamResponse(context.Background(), testTranscript(), &LLMOptions{}, sink)
 	if err != nil {
 		t.Fatalf("StreamResponse: %v", err)
@@ -117,7 +117,7 @@ func TestOpenAIResponsesContextOverflow(t *testing.T) {
 	}))
 	defer server.Close()
 
-	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithAPI(APIOpenAIResponses))
+	llm := NewOpenAILegacy("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithAPI(APIOpenAIResponses))
 	_, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{})
 	var overflow *ContextOverflowError
 	if !errors.As(err, &overflow) {

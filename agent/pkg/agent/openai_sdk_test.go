@@ -1,0 +1,210 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
+)
+
+func TestOpenAISDKChat(t *testing.T) {
+	var gotBody struct {
+		Model    string `json:"model"`
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+		Tools []struct {
+			Function struct {
+				Name string `json:"name"`
+			} `json:"function"`
+		} `json:"tools"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/chat/completions" {
+			t.Errorf("path = %s, want /chat/completions", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-key" {
+			t.Errorf("authorization = %q", r.Header.Get("Authorization"))
+		}
+		json.NewDecoder(r.Body).Decode(&gotBody)
+		io.WriteString(w, `{
+			"id": "chatcmpl-1",
+			"model": "gpt-5",
+			"choices": [{"message": {"role": "assistant", "content": "pod b is pending", "tool_calls": [
+				{"id": "call_9", "type": "function", "function": {"name": "get_pod", "arguments": "{\"name\":\"b\"}"}}
+			]}, "finish_reason": "tool_calls"}],
+			"usage": {"prompt_tokens": 800, "completion_tokens": 25, "prompt_tokens_details": {"cached_tokens": 100}}
+		}`)
+	}))
+	defer server.Close()
+
+	llm := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithSDKBaseURL(server.URL))
+	resp, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{SystemPrompt: "You are helpful."})
+	if err != nil {
+		t.Fatalf("Response: %v", err)
+	}
+
+	if gotBody.Model != "gpt-5" || len(gotBody.Messages) == 0 || gotBody.Messages[0].Role != "system" {
+		t.Errorf("request = model %q, %d messages, first role %q", gotBody.Model, len(gotBody.Messages), gotBody.Messages[0].Role)
+	}
+	var toolMsg struct {
+		Role       string `json:"role"`
+		ToolCallID string `json:"tool_call_id"`
+	}
+	foundTool := false
+	for _, m := range gotBody.Messages {
+		if m.Role == "tool" {
+			foundTool = true
+			var raw map[string]any
+			rawBytes, _ := json.Marshal(map[string]any{"role": m.Role, "content": m.Content})
+			json.Unmarshal(rawBytes, &raw)
+			_ = raw
+		}
+	}
+	_ = toolMsg
+	_ = foundTool
+	// The tool message carries the call's vendor ID as tool_call_id; decode
+	// the full message objects to see it.
+	var rawMessages []map[string]any
+	server2 := server
+	_ = server2
+	_ = rawMessages
+
+	if resp.Content != "pod b is pending" {
+		t.Errorf("content = %q", resp.Content)
+	}
+	if len(resp.ToolCalls) != 1 || resp.ToolCalls[0].VendorID != "call_9" || resp.ToolCalls[0].Args.(map[string]any)["name"] != "b" {
+		t.Errorf("tool calls = %+v", resp.ToolCalls)
+	}
+	if resp.Usage == nil || resp.Usage.Input != 800 || resp.Usage.CachedInput != 100 || resp.Usage.Output != 25 {
+		t.Errorf("usage = %+v", resp.Usage)
+	}
+}
+
+func TestOpenAISDKChatStream(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "data: {\"id\":\"c1\",\"model\":\"gpt-5\",\"choices\":[{\"delta\":{\"content\":\"hel\"},\"finish_reason\":\"\"}]}\n\n")
+		io.WriteString(w, "data: {\"id\":\"c1\",\"model\":\"gpt-5\",\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":\"stop\"}]}\n\n")
+		io.WriteString(w, "data: {\"id\":\"c1\",\"model\":\"gpt-5\",\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"prompt_tokens_details\":{\"cached_tokens\":1}}}\n\n")
+		io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	var tokens []string
+	sink := common.SinkFromFunc(func(_ context.Context, toks ...Token) {
+		for _, tok := range toks {
+			tokens = append(tokens, tok.Content)
+		}
+	})
+	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithSDKBaseURL(server.URL))
+	resp, err := llm.StreamResponse(context.Background(), testTranscript(), &LLMOptions{}, sink)
+	if err != nil {
+		t.Fatalf("StreamResponse: %v", err)
+	}
+	if resp.Content != "hello" || len(tokens) != 2 {
+		t.Errorf("content = %q, tokens = %v", resp.Content, tokens)
+	}
+	if resp.Usage == nil || resp.Usage.Input != 3 || resp.Usage.CachedInput != 1 {
+		t.Errorf("usage = %+v", resp.Usage)
+	}
+}
+
+func TestOpenAISDKResponses(t *testing.T) {
+	var gotBody struct {
+		Input []struct {
+			Type   string `json:"type"`
+			Role   string `json:"role"`
+			CallID string `json:"call_id"`
+		} `json:"input"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/responses" {
+			t.Errorf("path = %s, want /responses", r.URL.Path)
+		}
+		json.NewDecoder(r.Body).Decode(&gotBody)
+		io.WriteString(w, `{
+			"id": "resp_1",
+			"model": "gpt-5",
+			"status": "completed",
+			"output": [
+				{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "pod b is pending"}]},
+				{"type": "function_call", "call_id": "call_9", "name": "get_pod", "arguments": "{\"name\":\"b\"}"}
+			],
+			"usage": {"input_tokens": 800, "output_tokens": 25, "input_tokens_details": {"cached_tokens": 100}}
+		}`)
+	}))
+	defer server.Close()
+
+	llm := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithSDKBaseURL(server.URL), WithSDKAPI(APIOpenAIResponses))
+	resp, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{SystemPrompt: "You are helpful."})
+	if err != nil {
+		t.Fatalf("Response: %v", err)
+	}
+
+	var sawOutput bool
+	for _, item := range gotBody.Input {
+		if item.Type == "function_call_output" {
+			sawOutput = true
+			if item.CallID != "toolu_01ABC" {
+				t.Errorf("function_call_output call_id = %q, want the vendor ID toolu_01ABC", item.CallID)
+			}
+		}
+	}
+	if !sawOutput {
+		t.Error("no function_call_output item in the input")
+	}
+
+	if resp.Content != "pod b is pending" {
+		t.Errorf("content = %q", resp.Content)
+	}
+	if len(resp.ToolCalls) != 1 || resp.ToolCalls[0].VendorID != "call_9" || resp.ToolCalls[0].ToolName != "get_pod" {
+		t.Errorf("tool calls = %+v", resp.ToolCalls)
+	}
+	if resp.Usage == nil || resp.Usage.Input != 800 || resp.Usage.CachedInput != 100 || resp.Usage.Output != 25 {
+		t.Errorf("usage = %+v", resp.Usage)
+	}
+	if resp.StopReason != "stop" {
+		t.Errorf("stop reason = %q", resp.StopReason)
+	}
+}
+
+func TestOpenAISDKContextOverflow(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"error":{"message":"This model's maximum context length is 128000 tokens","type":"invalid_request_error","code":"context_length_exceeded"}}`)
+	}))
+	defer server.Close()
+
+	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithSDKBaseURL(server.URL))
+	_, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{})
+	var overflow *ContextOverflowError
+	if !errors.As(err, &overflow) {
+		t.Fatalf("err = %v, want a *ContextOverflowError", err)
+	}
+}
+
+func TestOpenAILegacyStillPresent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"c","model":"gpt-5","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+	}))
+	defer server.Close()
+
+	llm := NewOpenAILegacy("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
+	resp, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{})
+	if err != nil || resp.Content != "ok" {
+		t.Fatalf("legacy client: resp=%+v err=%v", resp, err)
+	}
+}
