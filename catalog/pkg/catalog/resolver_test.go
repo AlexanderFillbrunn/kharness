@@ -212,7 +212,10 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 	if err := os.WriteFile(path, []byte(settings), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	wideCatalog := MapModelCatalog{"test/gpt-4o": {Ref: "test/gpt-4o", ContextWindow: 90000}}
+	wideCatalog, err := NewModelCatalog(nil, map[string]agent.Model{"test/gpt-4o": {Ref: "test/gpt-4o", ContextWindow: 90000}})
+	if err != nil {
+		t.Fatalf("NewModelCatalog: %v", err)
+	}
 	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, wideCatalog, nil)
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)

@@ -99,9 +99,39 @@ func TestCatalogDefaultsContextWindow(t *testing.T) {
 func TestNewModelCatalogRefusesAmbiguousModelKeys(t *testing.T) {
 	_, err := NewModelCatalog(map[string]APISpec{
 		"openai": {API: agent.APIOpenAIChat, Models: map[string]ModelSpec{"a/b": {}}},
-	})
+	}, nil)
 	if err == nil {
 		t.Fatal("a model key with a slash was accepted")
+	}
+}
+
+// Flat model entries are taken verbatim and win over nested ones, keyed by
+// full ref or bare name — the old MapModelCatalog behavior.
+func TestCatalogFlatEntriesAreVerbatim(t *testing.T) {
+	cat, err := NewModelCatalog(nil, map[string]agent.Model{
+		"test/gpt-4o": {Ref: "test/gpt-4o", API: agent.APIOpenAIChat, ContextWindow: 90000},
+	})
+	if err != nil {
+		t.Fatalf("NewModelCatalog: %v", err)
+	}
+	m, ok := cat.Lookup("test/gpt-4o")
+	if !ok || m.ContextWindow != 90000 {
+		t.Errorf("flat full ref = %+v, %v, want the verbatim entry", m, ok)
+	}
+	if _, ok := cat.Lookup("gpt-4o"); !ok {
+		t.Error("flat bare name not found")
+	}
+
+	// A flat entry wins over a nested one with the same ref.
+	both, err := NewModelCatalog(
+		map[string]APISpec{"test": {API: agent.APIOpenAIChat, Models: map[string]ModelSpec{"gpt-4o": {ContextWindow: 1}}}},
+		map[string]agent.Model{"test/gpt-4o": {Ref: "test/gpt-4o", ContextWindow: 90000}},
+	)
+	if err != nil {
+		t.Fatalf("NewModelCatalog: %v", err)
+	}
+	if m, _ := both.Lookup("test/gpt-4o"); m.ContextWindow != 90000 {
+		t.Errorf("flat entry did not win: context window = %d, want 90000", m.ContextWindow)
 	}
 }
 

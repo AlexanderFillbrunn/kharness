@@ -27,13 +27,19 @@ type ModelSpec struct {
 	Capabilities  agent.Capabilities `json:"capabilities,omitempty" yaml:"capabilities,omitempty"`
 }
 
-// ModelCatalog is a ModelLookup over configured APIs. The nested form is flattened
-// at construction into one index keyed by "<api>/<model>", so lookups stay a
-// single map hit and LookupModel's bare-name fallback works unchanged.
+// ModelCatalog is a ModelLookup over configured models. Two forms mix:
+// nested APIs (APISpec with their models, capabilities layered API-defaults
+// under model overrides) and flat entries (Models, fully specified agent.Model
+// values taken verbatim, keyed by "<api>/<model>" or the bare model name).
+// The nested form is flattened at construction into one index keyed by
+// "<api>/<model>", so lookups stay a single map hit.
 type ModelCatalog struct {
-	APIs   map[string]APISpec `json:"apis" yaml:"apis"`
-	models map[string]catalogEntry
-	byName map[string]catalogEntry
+	APIs   map[string]APISpec     `json:"apis,omitempty" yaml:"apis,omitempty"`
+	Models map[string]agent.Model `json:"models,omitempty" yaml:"models,omitempty"`
+
+	models     map[string]catalogEntry
+	byName     map[string]catalogEntry
+	flatByName map[string]agent.Model
 }
 
 type catalogEntry struct {
@@ -42,9 +48,18 @@ type catalogEntry struct {
 }
 
 // NewModelCatalog flattens the nested API specs into the lookup index. A model key
-// containing "/" is refused: it would make the flattened ref ambiguous.
-func NewModelCatalog(apis map[string]APISpec) (*ModelCatalog, error) {
-	c := &ModelCatalog{APIs: apis, models: map[string]catalogEntry{}, byName: map[string]catalogEntry{}}
+// containing "/" is refused: it would make the flattened ref ambiguous. Flat
+// model entries are kept verbatim.
+func NewModelCatalog(apis map[string]APISpec, models map[string]agent.Model) (*ModelCatalog, error) {
+	c := &ModelCatalog{APIs: apis, Models: models, models: map[string]catalogEntry{}, byName: map[string]catalogEntry{}, flatByName: map[string]agent.Model{}}
+	for ref, m := range models {
+		if _, name, err := common.SplitRef(ref); err == nil {
+			if _, taken := c.flatByName[name]; taken {
+				return nil, fmt.Errorf("model name %q is configured under more than one flat key", name)
+			}
+			c.flatByName[name] = m
+		}
+	}
 	for apiKey, spec := range apis {
 		if apiKey == "" {
 			return nil, fmt.Errorf("an API is configured with an empty key")
@@ -71,12 +86,13 @@ func NewModelCatalog(apis map[string]APISpec) (*ModelCatalog, error) {
 // ParseModelCatalog reads a ModelCatalog from its JSON form.
 func ParseModelCatalog(data []byte) (*ModelCatalog, error) {
 	var raw struct {
-		APIs map[string]APISpec `json:"apis"`
+		APIs   map[string]APISpec     `json:"apis"`
+		Models map[string]agent.Model `json:"models"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parse model catalog: %w", err)
 	}
-	return NewModelCatalog(raw.APIs)
+	return NewModelCatalog(raw.APIs, raw.Models)
 }
 
 // LoadModelCatalog reads and parses the catalog file at path.
@@ -88,17 +104,27 @@ func LoadModelCatalog(path string) (*ModelCatalog, error) {
 	return ParseModelCatalog(data)
 }
 
-// Lookup returns the effective facts of the model the ref names: the API's
-// wire type, the model's context window (defaulted), and the capabilities
-// layered API-defaults-then-model-overrides. The full "<api>/<name>" key wins
-// over the bare model name.
+// Lookup returns the facts of the model the ref names. Flat entries are taken
+// verbatim and win; nested entries resolve to the API's wire type, the model's
+// context window (defaulted), and the capabilities layered
+// API-defaults-then-model-overrides. In both forms the full "<api>/<name>" key
+// wins over the bare model name.
 func (c *ModelCatalog) Lookup(ref string) (agent.Model, bool) {
+	if m, ok := c.Models[ref]; ok {
+		return m, true
+	}
+	name := ref
+	if _, n, err := common.SplitRef(ref); err == nil {
+		name = n
+	}
+	if m, ok := c.Models[name]; ok {
+		return m, true
+	}
+	if m, ok := c.flatByName[name]; ok {
+		return m, true
+	}
 	entry, ok := c.models[ref]
 	if !ok {
-		name := ref
-		if _, n, err := common.SplitRef(ref); err == nil {
-			name = n
-		}
 		entry, ok = c.byName[name]
 	}
 	if !ok {

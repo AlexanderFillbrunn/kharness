@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
 // DefaultContextWindow is the context window a model unknown to the catalog
@@ -13,26 +12,6 @@ const DefaultContextWindow = 32000
 // reference. A miss is not an error: the caller falls back to DefaultModel.
 type ModelLookup interface {
 	Lookup(ref string) (agent.Model, bool)
-}
-
-// MapModelCatalog is a ModelLookup over a static map, keyed by
-// "<source>/<name>" or by the bare model name.
-type MapModelCatalog map[string]agent.Model
-
-// Lookup returns the model the ref names, or false. The full
-// "<source>/<name>" key wins over the bare model name.
-func (m MapModelCatalog) Lookup(ref string) (agent.Model, bool) {
-	if v, ok := m[ref]; ok {
-		return v, true
-	}
-	_, name, err := common.SplitRef(ref)
-	if err != nil {
-		return agent.Model{}, false
-	}
-	if v, ok := m[name]; ok {
-		return v, true
-	}
-	return agent.Model{}, false
 }
 
 // DefaultModel is the fallback for a model the catalog does not know: it
