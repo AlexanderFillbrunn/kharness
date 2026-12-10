@@ -25,11 +25,11 @@ const (
 // false, so the zero value is the conservative set: a model that supports
 // none of them still runs.
 type Capabilities struct {
-	Tools              *bool `yaml:"tools,omitempty"`               // accepts a tools array at all
-	AdditionalTools    *bool `yaml:"additional_tools,omitempty"`    // a native channel for activated deferred tools
-	Media              *bool `yaml:"media,omitempty"`               // accepts image and other media content parts
-	Reasoning          *bool `yaml:"reasoning,omitempty"`           // carries reasoning with its messages
-	ProviderCompaction *bool `yaml:"provider_compaction,omitempty"` // the endpoint serves the provider's compaction endpoint
+	Tools              *bool `json:"tools,omitempty" yaml:"tools,omitempty"`                             // accepts a tools array at all
+	AdditionalTools    *bool `json:"additional_tools,omitempty" yaml:"additional_tools,omitempty"`       // a native channel for activated deferred tools
+	Media              *bool `json:"media,omitempty" yaml:"media,omitempty"`                             // accepts image and other media content parts
+	Reasoning          *bool `json:"reasoning,omitempty" yaml:"reasoning,omitempty"`                     // carries reasoning with its messages
+	ProviderCompaction *bool `json:"provider_compaction,omitempty" yaml:"provider_compaction,omitempty"` // the endpoint serves the provider's compaction endpoint
 }
 
 // SupportsTools reports whether the model accepts a tools array at all.
