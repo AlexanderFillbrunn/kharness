@@ -48,7 +48,7 @@ func TestDenySessionCreateWritesNothing(t *testing.T) {
 	if err != nil || len(sessions) != 0 {
 		t.Errorf("sessions = %v, %v; want none — the denial wrote no row", sessions, err)
 	}
-	_, evs, _ := store.GetEventsForSession(context.Background(), "", common.ReadOptions{})
+	_, evs, _ := store.GetEventsForSession(context.Background(), "", common.ReadOptions{After: -1})
 	if len(evs) != 0 {
 		t.Errorf("events = %d, want none — the denial wrote no event", len(evs))
 	}
@@ -99,7 +99,7 @@ func TestBeforeMessageBlockWritesNoEvent(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("code = %d, want 403", rec.Code)
 	}
-	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	if len(evs) != 0 {
 		t.Errorf("events = %d, want none — the blocked message wrote no event", len(evs))
 	}

@@ -120,7 +120,7 @@ func runE2E(t *testing.T, llm LLM) {
 	if _, err := persistor.Persist(context.Background(), seed); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	_, seeded, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, seeded, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read seed: %v", err)
 	}
@@ -142,7 +142,7 @@ func runE2E(t *testing.T, llm LLM) {
 	}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	_, logged, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, logged, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read log: %v", err)
 	}

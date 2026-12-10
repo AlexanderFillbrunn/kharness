@@ -225,7 +225,7 @@ func (p *PooledAgent) Cancel(ctx context.Context, sessionID, arcID, reason strin
 
 // History folds the session's whole log as it stands.
 func (p *PooledAgent) History(ctx context.Context, sessionID string) (*history.History, error) {
-	snap, evs, err := p.core.store.GetEventsForSession(ctx, sessionID, common.ReadOptions{})
+	snap, evs, err := p.core.store.GetEventsForSession(ctx, sessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		return nil, err
 	}

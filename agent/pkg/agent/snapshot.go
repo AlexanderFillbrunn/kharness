@@ -40,7 +40,7 @@ type SnapshotPolicy struct {
 
 // readOptions is how the worker reads the log under this policy.
 func (p SnapshotPolicy) readOptions() common.ReadOptions {
-	return common.ReadOptions{UseSnapshots: p.Enabled}
+	return common.ReadOptions{UseSnapshots: p.Enabled, After: -1}
 }
 
 // due reports whether a snapshot of the fold at seq should be saved now,

@@ -470,7 +470,7 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_, evs, err := s.Source.GetEventsForSession(r.Context(), sid, common.ReadOptions{})
+	_, evs, err := s.Source.GetEventsForSession(r.Context(), sid, common.ReadOptions{After: -1})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -567,7 +567,12 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	if s.sessionOr404(w, r, sid) == nil {
 		return
 	}
-	after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+	// Seqs start at 0, so an absent after means -1 (the whole log); an
+	// explicit after=0 means above the first event.
+	after := -1
+	if q := r.URL.Query().Get("after"); q != "" {
+		after, _ = strconv.Atoi(q)
+	}
 	limit := 200
 	if l := r.URL.Query().Get("limit"); l != "" {
 		if n, err := strconv.Atoi(l); err == nil && n > 0 && n <= 1000 {

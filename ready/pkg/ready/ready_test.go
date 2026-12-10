@@ -232,7 +232,7 @@ func TestSynchronousAnswerInterrupt(t *testing.T) {
 	); err != nil {
 		t.Fatalf("seed log: %v", err)
 	}
-	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	interruptID := evs[1].ID
 
 	ctx := users.ContextWithActor(context.Background(), actor)
@@ -412,7 +412,7 @@ func TestPooledAnswerInterruptResumesTheArc(t *testing.T) {
 	); err != nil {
 		t.Fatalf("seed log: %v", err)
 	}
-	_, evs, err := p.core.store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, err := p.core.store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read log: %v", err)
 	}

@@ -37,11 +37,13 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	if s.sessionOr404(w, r, sid) == nil {
 		return
 	}
-	after, _ := strconv.Atoi(r.URL.Query().Get("after"))
-	if after == 0 {
-		if h := r.Header.Get("Last-Event-ID"); h != "" {
-			after, _ = strconv.Atoi(h)
-		}
+	// Seqs start at 0, so an absent after means -1 (the whole log); an
+	// explicit after=0 means above the first event.
+	after := -1
+	if q := r.URL.Query().Get("after"); q != "" {
+		after, _ = strconv.Atoi(q)
+	} else if h := r.Header.Get("Last-Event-ID"); h != "" {
+		after, _ = strconv.Atoi(h)
 	}
 	arc := r.URL.Query().Get("arc")
 	s.streamFrom(w, r, sid, after, r.URL.Query().Get("tokens") == "true", arc, "")

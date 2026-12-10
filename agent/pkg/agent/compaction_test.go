@@ -85,7 +85,7 @@ func arcHistoryWith(t *testing.T, store *logStore, evs ...events.Event) *history
 	if _, err := store.Persist(context.Background(), ptrs(evs...)...); err != nil {
 		t.Fatalf("persist: %v", err)
 	}
-	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestTailCapIsLastTurnBoundaryAtOrBelowTheTokenPoint(t *testing.T) {
 			t.Fatalf("persist close: %v", err)
 		}
 	}
-	_, log, _ := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, log, _ := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	h2, err := history.Replay(log)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
@@ -672,7 +672,7 @@ func TestInFlightRunKeepsItsTranscript(t *testing.T) {
 	}
 
 	// The next run, fetched fresh, reads it.
-	_, fresh, err := store.GetEventsForArc(context.Background(), common.ArcRef{SessionID: testSessionID, ArcID: testArcID}, common.ReadOptions{})
+	_, fresh, err := store.GetEventsForArc(context.Background(), common.ArcRef{SessionID: testSessionID, ArcID: testArcID}, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -695,7 +695,7 @@ func TestCutoffIncludesSessionLevelRecords(t *testing.T) {
 		compactedEvent(1, "c1", 0, "summary"),
 		requestEvent(2, "a1", "req-1", 0),
 	)
-	_, got, err := store.GetEventsForArc(context.Background(), common.ArcRef{SessionID: testSessionID, ArcID: "a1"}, common.ReadOptions{})
+	_, got, err := store.GetEventsForArc(context.Background(), common.ArcRef{SessionID: testSessionID, ArcID: "a1"}, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -859,7 +859,7 @@ func TestArcWorkerStartsCompactionOutsideTheRun(t *testing.T) {
 	}
 
 	var requestID string
-	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -1103,7 +1103,7 @@ func TestArcWorkerWithoutStarterLeavesTheRequestStanding(t *testing.T) {
 	if err != nil || !worked {
 		t.Fatalf("Work = %v, %v", worked, err)
 	}
-	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
