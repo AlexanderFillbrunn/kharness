@@ -34,6 +34,10 @@ type OpenAI struct {
 	// OpenAI-compatible endpoint can be used in place of OpenAI's own.
 	BaseURL string
 
+	// api is the wire protocol this client speaks: Chat Completions by
+	// default, the Responses API where WithAPI says so.
+	api API
+
 	apiKey string
 	client *http.Client
 
@@ -63,6 +67,13 @@ type OpenAIOption func(*OpenAI)
 // WithBaseURL points the client at an OpenAI-compatible endpoint.
 func WithBaseURL(url string) OpenAIOption {
 	return func(o *OpenAI) { o.BaseURL = strings.TrimSuffix(url, "/") }
+}
+
+// WithAPI selects the wire protocol the client speaks: APIOpenAIChat (the
+// default) or APIOpenAIResponses. An OpenAI-compatible endpoint that only
+// serves one of them is pointed at it with this, not with the base URL alone.
+func WithAPI(api API) OpenAIOption {
+	return func(o *OpenAI) { o.api = api }
 }
 
 // WithHTTPClient supplies the client used for requests, which is where
@@ -122,6 +133,7 @@ func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...OpenAIOpti
 	llm := &OpenAI{
 		Model:    model,
 		BaseURL:  openAIDefaultBaseURL,
+		api:      APIOpenAIChat,
 		apiKey:   apiKey,
 		client:   http.DefaultClient,
 		noteRole: openAIRoleDeveloper,
@@ -157,6 +169,10 @@ type openAIRequest struct {
 type openAIStreamOptions struct {
 	IncludeUsage bool `json:"include_usage"`
 }
+
+// isStream reports whether the request asks for a stream, so post can set the
+// Accept header without knowing the body's concrete type.
+func (r *openAIRequest) isStream() bool { return r.Stream }
 
 // openAIUsage is what the provider says the exchange cost. Cached tokens are
 // counted within PromptTokens rather than alongside it.
@@ -222,6 +238,10 @@ func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *
 		opts = &LLMOptions{}
 	}
 
+	if o.api == APIOpenAIResponses {
+		return o.respondResponses(ctx, t, opts, tokSink)
+	}
+
 	body, err := o.buildRequest(ctx, t, opts, tokSink != nil)
 	if err != nil {
 		return nil, err
@@ -246,6 +266,44 @@ func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *
 	return lengthStop(o.asResponse(completion), completion.finishReason)
 }
 
+// respondResponses runs one exchange over the Responses API: the projected
+// transcript is encoded as Chat Completions messages first, then flattened
+// into the input list of a /responses call.
+func (o *OpenAI) respondResponses(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
+	chatBody, err := o.buildRequest(ctx, t, opts, tokSink != nil)
+	if err != nil {
+		return nil, err
+	}
+
+	body := &openAIResponsesRequest{
+		Model:  o.Model,
+		Input:  responsesInput(chatBody.Messages),
+		Tools:  chatBody.Tools,
+		Stream: tokSink != nil,
+	}
+	if len(chatBody.AdditionalTools) > 0 {
+		body.Tools = append(body.Tools, chatBody.AdditionalTools...)
+	}
+
+	response, err := o.post(ctx, "/responses", body)
+	if err != nil {
+		return nil, overflowOr(err)
+	}
+	defer response.Close()
+
+	var completion *responsesCompletion
+	if tokSink != nil {
+		completion, err = readResponsesStream(ctx, response, tokSink)
+	} else {
+		completion, err = readResponsesReply(response)
+	}
+	if err != nil {
+		return nil, overflowOr(err)
+	}
+
+	return o.asResponsesResponse(completion)
+}
+
 func (o *OpenAI) buildRequest(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, stream bool) (*openAIRequest, error) {
 	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media, caps: opts.Capabilities}
 	messages, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
@@ -268,7 +326,7 @@ func (o *OpenAI) buildRequest(ctx context.Context, t *history.ModelTranscript, o
 // post sends the request and returns the response body, which the caller
 // closes. An error status is drained here so that the caller only ever deals
 // with a body it can parse.
-func (o *OpenAI) post(ctx context.Context, path string, body *openAIRequest) (io.ReadCloser, error) {
+func (o *OpenAI) post(ctx context.Context, path string, body any) (io.ReadCloser, error) {
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
@@ -280,7 +338,7 @@ func (o *OpenAI) post(ctx context.Context, path string, body *openAIRequest) (io
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+o.apiKey)
-	if body.Stream {
+	if streamable, ok := body.(interface{ isStream() bool }); ok && streamable.isStream() {
 		req.Header.Set("Accept", "text/event-stream")
 	}
 

@@ -27,11 +27,9 @@ func DefaultAPIs() map[string]APISpec {
 			API:     agent.APIAnthropic,
 			BaseURL: "https://api.anthropic.com/v1",
 			Capabilities: agent.Capabilities{
-				Tools:              new(true),
-				AdditionalTools:    new(true),
-				Media:              new(true),
-				Reasoning:          new(true),
-				ProviderCompaction: new(true),
+				Tools:     new(true),
+				Media:     new(true),
+				Reasoning: new(true),
 			},
 		},
 		"mistral": {
