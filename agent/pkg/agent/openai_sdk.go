@@ -20,8 +20,8 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-// OpenAISDK is an LLM backed by the official openai-go SDK, speaking Chat
-// Completions by default and the Responses API where WithAPI says so. Requests
+// OpenAISDK is an LLM backed by the official openai-go SDK, speaking the
+// Responses API by default and Chat Completions where WithAPI says so. Requests
 // are rendered by the shared transcript encoders and cross into SDK parameter
 // types by JSON round-trip; replies are read through the SDK's own types. The
 // zero value is not usable; build one with NewOpenAI.
@@ -78,7 +78,7 @@ func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...LLMClientO
 	}
 	llm := &OpenAISDK{
 		Model:               model,
-		api:                 APIOpenAIChat,
+		api:                 APIOpenAIResponses,
 		apiKey:              apiKey,
 		httpClient:          http.DefaultClient,
 		media:               media,

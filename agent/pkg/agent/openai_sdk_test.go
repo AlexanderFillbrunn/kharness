@@ -46,7 +46,7 @@ func TestOpenAISDKChat(t *testing.T) {
 	}))
 	defer server.Close()
 
-	llm := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
+	llm := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithAPI(APIOpenAIChat))
 	resp, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{SystemPrompt: "You are helpful."})
 	if err != nil {
 		t.Fatalf("Response: %v", err)
@@ -106,7 +106,7 @@ func TestOpenAISDKChatStream(t *testing.T) {
 			tokens = append(tokens, tok.Content)
 		}
 	})
-	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
+	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithAPI(APIOpenAIChat))
 	resp, err := llm.StreamResponse(context.Background(), testTranscript(), &LLMOptions{}, sink)
 	if err != nil {
 		t.Fatalf("StreamResponse: %v", err)

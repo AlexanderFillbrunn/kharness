@@ -67,7 +67,9 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	secrets := common.EnvSecretStore{}
 	provider := func(opts ...agent.LLMClientOption) agent.ModelFactory {
 		return func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
-			return agent.NewOpenAI(credential, name, media, opts...), nil
+			// The stub and local endpoints speak Chat Completions, so ask for
+			// it explicitly instead of relying on the constructor's default.
+			return agent.NewOpenAI(credential, name, media, append(opts, agent.WithAPI(agent.APIOpenAIChat))...), nil
 		}
 	}
 	models := agent.MapModelResolvers{"openai": provider()}
