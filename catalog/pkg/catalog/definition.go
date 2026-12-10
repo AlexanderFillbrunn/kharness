@@ -12,15 +12,15 @@ import (
 // never resolved values, never provider facts. The enriched, run-ready form
 // is the agent package's AgentConfig, produced by the resolver from this.
 type AgentDefinition struct {
-	Name         string               `json:"name" yaml:"name"`
-	Description  string               `json:"description,omitempty" yaml:"description,omitempty"`
-	SystemPrompt string               `json:"system_prompt,omitempty" yaml:"system_prompt,omitempty"`
-	Model        string               `json:"model" yaml:"model"` // "<source>/<name>", e.g. "openai/gpt-5"
-	Tools        []ToolBinding        `json:"tools" yaml:"tools"`
-	Skills       []SkillBinding       `json:"skills,omitempty" yaml:"skills,omitempty"`
-	Tasks        []TaskBinding        `json:"tasks,omitempty" yaml:"tasks,omitempty"`
+	Name         string                `json:"name" yaml:"name"`
+	Description  string                `json:"description,omitempty" yaml:"description,omitempty"`
+	SystemPrompt string                `json:"system_prompt,omitempty" yaml:"system_prompt,omitempty"`
+	Model        string                `json:"model" yaml:"model"` // "<source>/<name>", e.g. "openai/gpt-5"
+	Tools        []ToolBinding         `json:"tools" yaml:"tools"`
+	Skills       []SkillBinding        `json:"skills,omitempty" yaml:"skills,omitempty"`
+	Tasks        []TaskBinding         `json:"tasks,omitempty" yaml:"tasks,omitempty"`
 	Interrupts   []agent.InterruptSpec `json:"interrupts,omitempty" yaml:"interrupts,omitempty"`
-	Compaction   CompactionDefinition `json:"compaction,omitempty" yaml:"compaction,omitempty"`
+	Compaction   CompactionDefinition  `json:"compaction,omitempty" yaml:"compaction,omitempty"`
 
 	// Data carries the columns of a custom agents table the harness does not
 	// know; hooks read and write it, the harness ignores it.

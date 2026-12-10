@@ -15,7 +15,7 @@ import (
 // facts), and the secret store the credential is read from.
 type ModelSource struct {
 	Models  agent.ModelResolver
-	Catalog ModelCatalog
+	Catalog ModelLookup
 	Secrets common.SecretStore
 }
 
