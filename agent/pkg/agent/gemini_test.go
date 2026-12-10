@@ -53,7 +53,7 @@ func TestGeminiResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	llm := NewGemini("test-key", "gemini-3-pro", inmeminfra.NewMemMediaStore(), WithGeminiBaseURL(server.URL))
+	llm := NewGemini("test-key", "gemini-3-pro", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 	resp, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{SystemPrompt: "You are helpful."})
 	if err != nil {
 		t.Fatalf("Response: %v", err)
@@ -117,7 +117,7 @@ func TestGeminiStream(t *testing.T) {
 			tokens = append(tokens, tok.Content)
 		}
 	})
-	llm := NewGemini("k", "gemini-3-pro", inmeminfra.NewMemMediaStore(), WithGeminiBaseURL(server.URL))
+	llm := NewGemini("k", "gemini-3-pro", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 	resp, err := llm.StreamResponse(context.Background(), testTranscript(), &LLMOptions{}, sink)
 	if err != nil {
 		t.Fatalf("StreamResponse: %v", err)
@@ -141,7 +141,7 @@ func TestGeminiContextOverflow(t *testing.T) {
 	}))
 	defer server.Close()
 
-	llm := NewGemini("k", "gemini-3-pro", inmeminfra.NewMemMediaStore(), WithGeminiBaseURL(server.URL))
+	llm := NewGemini("k", "gemini-3-pro", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 	_, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{})
 	var overflow *ContextOverflowError
 	if !errors.As(err, &overflow) {

@@ -20,7 +20,7 @@ import (
 )
 
 // OpenAISDK is an LLM backed by the official openai-go SDK, speaking Chat
-// Completions by default and the Responses API where WithSDKAPI says so. The
+// Completions by default and the Responses API where WithAPI says so. The
 // transcript encoders are shared with the legacy client; SDK values cross the
 // boundary by JSON round-trip, so only the transport differs. The zero value
 // is not usable; build one with NewOpenAI.
@@ -39,61 +39,39 @@ type OpenAISDK struct {
 	defaultCapabilities Capabilities
 }
 
-// OpenAISDKOption configures an OpenAISDK client.
-type OpenAISDKOption func(*OpenAISDK)
-
-// WithSDKBaseURL points the client at an OpenAI-compatible endpoint.
-func WithSDKBaseURL(url string) OpenAISDKOption {
-	return func(o *OpenAISDK) {
-		o.baseURL = strings.TrimSuffix(url, "/")
-		o.baseURLSet = true
-	}
-}
-
-// WithSDKAPI selects the wire protocol: APIOpenAIChat (the default) or
-// APIOpenAIResponses.
-func WithSDKAPI(api API) OpenAISDKOption {
-	return func(o *OpenAISDK) { o.api = api }
-}
-
-// WithSDKHTTPClient supplies the HTTP client the SDK uses for requests.
-func WithSDKHTTPClient(client *http.Client) OpenAISDKOption {
-	return func(o *OpenAISDK) { o.httpClient = client }
-}
-
-// WithSDKCapabilities sets capability defaults of the client. The model's
-// declared capabilities override these per field.
-func WithSDKCapabilities(caps Capabilities) OpenAISDKOption {
-	return func(o *OpenAISDK) { o.defaultCapabilities = o.defaultCapabilities.Or(caps) }
-}
-
-// WithSDKTaskRole carries the opening message of a task-opened arc under the
-// named role rather than `user`, for providers with an operator role such as
-// `developer`. The role must be one OpenAI accepts: user, developer or
-// system; anything else panics here rather than at request time.
-func WithSDKTaskRole(role string) OpenAISDKOption {
-	return func(o *OpenAISDK) {
-		switch role {
-		case openAIRoleUser, openAIRoleDeveloper, openAIRoleSystem:
-			o.taskRole = role
-		default:
-			panic(fmt.Sprintf("not an OpenAI message role: %q", role))
-		}
-	}
-}
-
 // DefaultCapabilities returns the client's wire-level capability defaults.
 func (o *OpenAISDK) DefaultCapabilities() Capabilities { return o.defaultCapabilities }
 
-// BaseURL returns the API root the client is pointed at.
+// BaseURL returns the API root the client is pointed at, empty where the SDK
+// default applies.
 func (o *OpenAISDK) BaseURL() string { return o.baseURL }
+
+// SetBaseURL points the client at a different API root.
+func (o *OpenAISDK) SetBaseURL(url string) {
+	o.baseURL = strings.TrimSuffix(url, "/")
+	o.baseURLSet = true
+}
+
+// SetHTTPClient supplies the HTTP client the SDK uses for requests.
+func (o *OpenAISDK) SetHTTPClient(client *http.Client) { o.httpClient = client }
+
+// SetCapabilities sets capability defaults of the client.
+func (o *OpenAISDK) SetCapabilities(caps Capabilities) {
+	o.defaultCapabilities = o.defaultCapabilities.Or(caps)
+}
+
+// SetTaskRole carries task-opened arc openings under the named role.
+func (o *OpenAISDK) SetTaskRole(role string) { o.taskRole = role }
+
+// SetAPI selects the wire protocol the client speaks.
+func (o *OpenAISDK) SetAPI(api API) { o.api = api }
 
 // NewOpenAI returns an SDK-based client for one model. The media store is
 // required: every client is built for one run, and that run's session store
 // is what the encoder resolves media references through. The SDK's own
 // retries are off: a retried tool-calling request is not the same request, and
 // retry policy belongs to the agent, not the transport.
-func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...OpenAISDKOption) *OpenAISDK {
+func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...LLMClientOption) *OpenAISDK {
 	if media == nil {
 		panic("NewOpenAI: a model client needs a media store")
 	}

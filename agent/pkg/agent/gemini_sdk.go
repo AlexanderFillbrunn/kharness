@@ -30,33 +30,31 @@ type GeminiSDK struct {
 	defaultCapabilities Capabilities
 }
 
-// GeminiOption configures a Gemini client.
-type GeminiOption func(*GeminiSDK)
-
-// WithGeminiBaseURL points the client at a different API root.
-func WithGeminiBaseURL(url string) GeminiOption {
-	return func(g *GeminiSDK) { g.baseURL = strings.TrimSuffix(url, "/") }
-}
-
-// WithGeminiHTTPClient supplies the HTTP client the SDK uses for requests.
-func WithGeminiHTTPClient(client *http.Client) GeminiOption {
-	return func(g *GeminiSDK) { g.httpClient = client }
-}
-
-// WithGeminiCapabilities sets capability defaults of the client for an
-// endpoint that differs from the API's baseline. The model's declared
-// capabilities override these per field.
-func WithGeminiCapabilities(caps Capabilities) GeminiOption {
-	return func(g *GeminiSDK) { g.defaultCapabilities = g.defaultCapabilities.Or(caps) }
-}
-
 // DefaultCapabilities returns the client's wire-level capability defaults.
 func (g *GeminiSDK) DefaultCapabilities() Capabilities { return g.defaultCapabilities }
+
+// SetBaseURL points the client at a different API root.
+func (g *GeminiSDK) SetBaseURL(url string) { g.baseURL = strings.TrimSuffix(url, "/") }
+
+// SetHTTPClient supplies the HTTP client the SDK uses for requests.
+func (g *GeminiSDK) SetHTTPClient(client *http.Client) { g.httpClient = client }
+
+// SetCapabilities sets capability defaults of the client.
+func (g *GeminiSDK) SetCapabilities(caps Capabilities) {
+	g.defaultCapabilities = g.defaultCapabilities.Or(caps)
+}
+
+// SetTaskRole is a no-op: generateContent has no operator role, so task
+// openings stay `user`, which every provider accepts.
+func (g *GeminiSDK) SetTaskRole(string) {}
+
+// SetAPI is a no-op: this provider speaks a single wire protocol.
+func (g *GeminiSDK) SetAPI(API) {}
 
 // NewGemini returns an SDK-based client for one model. The media store is
 // required: every client is built for one run, and that run's session store
 // is what the encoder resolves media references through.
-func NewGemini(apiKey, model string, media common.MediaStore, opts ...GeminiOption) *GeminiSDK {
+func NewGemini(apiKey, model string, media common.MediaStore, opts ...LLMClientOption) *GeminiSDK {
 	if media == nil {
 		panic("NewGemini: a model client needs a media store")
 	}

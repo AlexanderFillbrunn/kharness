@@ -65,14 +65,14 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// the environment, under the model ref as the key: "openai/gpt-5" reads
 	// <USER>_OPENAI_GPT_5, falling back to the shared OPENAI_GPT_5.
 	secrets := common.EnvSecretStore{}
-	provider := func(opts ...agent.OpenAISDKOption) agent.ModelFactory {
+	provider := func(opts ...agent.LLMClientOption) agent.ModelFactory {
 		return func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
 			return agent.NewOpenAI(credential, name, media, opts...), nil
 		}
 	}
 	models := agent.MapModelResolvers{"openai": provider()}
 	if baseURL := os.Getenv("OPENAI_BASE_URL"); baseURL != "" {
-		models["local"] = provider(agent.WithSDKBaseURL(baseURL))
+		models["local"] = provider(agent.WithBaseURL(baseURL))
 	}
 
 	// The settings file is what the resolver reads, so the prompt, the model

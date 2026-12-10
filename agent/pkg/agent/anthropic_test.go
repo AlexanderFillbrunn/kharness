@@ -80,7 +80,7 @@ func TestAnthropicResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	llm := NewAnthropic("test-key", "claude-opus-4-5", inmeminfra.NewMemMediaStore(), WithAnthropicBaseURL(server.URL))
+	llm := NewAnthropic("test-key", "claude-opus-4-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 	resp, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{SystemPrompt: "You are helpful."})
 	if err != nil {
 		t.Fatalf("Response: %v", err)
@@ -153,7 +153,7 @@ func TestAnthropicStream(t *testing.T) {
 			tokens = append(tokens, tok.Content)
 		}
 	})
-	llm := NewAnthropic("k", "claude", inmeminfra.NewMemMediaStore(), WithAnthropicBaseURL(server.URL))
+	llm := NewAnthropic("k", "claude", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 	resp, err := llm.StreamResponse(context.Background(), testTranscript(), &LLMOptions{}, sink)
 	if err != nil {
 		t.Fatalf("StreamResponse: %v", err)
@@ -180,7 +180,7 @@ func TestAnthropicContextOverflow(t *testing.T) {
 	}))
 	defer server.Close()
 
-	llm := NewAnthropic("k", "claude", inmeminfra.NewMemMediaStore(), WithAnthropicBaseURL(server.URL))
+	llm := NewAnthropic("k", "claude", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 	_, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{})
 	var overflow *ContextOverflowError
 	if !errors.As(err, &overflow) {

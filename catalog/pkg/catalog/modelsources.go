@@ -38,30 +38,23 @@ func (r *catalogModelResolver) ResolveModel(ctx context.Context, ref, credential
 }
 
 // newLLMForAPI picks the LLM implementation by the spec's wire protocol and
-// applies the endpoint and the API's capability defaults to it.
+// applies the endpoint and the API's capability defaults through the shared
+// LLMClientOption interface, whatever the implementation.
 func newLLMForAPI(spec APISpec, name, credential string, media common.MediaStore) (agent.LLM, error) {
+	opts := []agent.LLMClientOption{agent.WithCapabilities(spec.Capabilities)}
+	if spec.BaseURL != "" {
+		opts = append(opts, agent.WithBaseURL(spec.BaseURL))
+	}
+	if spec.API == agent.APIOpenAIResponses {
+		opts = append(opts, agent.WithAPI(agent.APIOpenAIResponses))
+	}
 	switch spec.API {
 	case agent.APIOpenAIChat, agent.APIOpenAIResponses:
-		opts := []agent.OpenAISDKOption{agent.WithSDKCapabilities(spec.Capabilities)}
-		if spec.BaseURL != "" {
-			opts = append(opts, agent.WithSDKBaseURL(spec.BaseURL))
-		}
-		if spec.API == agent.APIOpenAIResponses {
-			opts = append(opts, agent.WithSDKAPI(agent.APIOpenAIResponses))
-		}
 		return agent.NewOpenAI(credential, name, media, opts...), nil
 	case agent.APIAnthropic:
-		opts := []agent.AnthropicOption{agent.WithAnthropicCapabilities(spec.Capabilities)}
-		if spec.BaseURL != "" {
-			opts = append(opts, agent.WithAnthropicBaseURL(spec.BaseURL))
-		}
 		return agent.NewAnthropic(credential, name, media, opts...), nil
 	case agent.APIGemini:
-		opts := []agent.GeminiOption{agent.WithGeminiCapabilities(spec.Capabilities)}
-		if spec.BaseURL != "" {
-			opts = append(opts, agent.WithGeminiBaseURL(spec.BaseURL))
-		}
 		return agent.NewGemini(credential, name, media, opts...), nil
 	}
-	return nil, fmt.Errorf("no LLM implementation for API %q", spec.API)
+return nil, fmt.Errorf("no LLM implementation for API %q", spec.API)
 }

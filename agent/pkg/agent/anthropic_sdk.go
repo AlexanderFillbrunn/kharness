@@ -31,43 +31,35 @@ type AnthropicSDK struct {
 	defaultCapabilities Capabilities
 }
 
-// AnthropicOption configures an Anthropic client.
-type AnthropicOption func(*AnthropicSDK)
-
-// WithAnthropicBaseURL points the client at a different Messages API root.
-func WithAnthropicBaseURL(url string) AnthropicOption {
-	return func(a *AnthropicSDK) {
-		a.baseURL = strings.TrimSuffix(url, "/")
-		a.baseURLSet = true
-	}
-}
-
-// WithAnthropicHTTPClient supplies the HTTP client the SDK uses for requests.
-func WithAnthropicHTTPClient(client *http.Client) AnthropicOption {
-	return func(a *AnthropicSDK) { a.httpClient = client }
-}
-
-// WithAnthropicMaxTokens sets the max_tokens every request carries, which the
-// Messages API requires.
-func WithAnthropicMaxTokens(n int) AnthropicOption {
-	return func(a *AnthropicSDK) { a.maxTokens = int64(n) }
-}
-
-// WithAnthropicCapabilities sets capability defaults of the client for an
-// endpoint that differs from the API's baseline. The model's declared
-// capabilities override these per field.
-func WithAnthropicCapabilities(caps Capabilities) AnthropicOption {
-	return func(a *AnthropicSDK) { a.defaultCapabilities = a.defaultCapabilities.Or(caps) }
-}
-
 // DefaultCapabilities returns the client's wire-level capability defaults.
 func (a *AnthropicSDK) DefaultCapabilities() Capabilities { return a.defaultCapabilities }
+
+// SetBaseURL points the client at a different Messages API root.
+func (a *AnthropicSDK) SetBaseURL(url string) {
+	a.baseURL = strings.TrimSuffix(url, "/")
+	a.baseURLSet = true
+}
+
+// SetHTTPClient supplies the HTTP client the SDK uses for requests.
+func (a *AnthropicSDK) SetHTTPClient(client *http.Client) { a.httpClient = client }
+
+// SetCapabilities sets capability defaults of the client.
+func (a *AnthropicSDK) SetCapabilities(caps Capabilities) {
+	a.defaultCapabilities = a.defaultCapabilities.Or(caps)
+}
+
+// SetTaskRole is a no-op: the Messages API has no operator role, so task
+// openings stay `user`, which every provider accepts.
+func (a *AnthropicSDK) SetTaskRole(string) {}
+
+// SetAPI is a no-op: this provider speaks a single wire protocol.
+func (a *AnthropicSDK) SetAPI(API) {}
 
 // NewAnthropic returns an SDK-based client for one model. The media store is
 // required: every client is built for one run, and that run's session store
 // is what the encoder resolves media references through. The SDK's own retries
 // are off: retry policy belongs to the agent, not the transport.
-func NewAnthropic(apiKey, model string, media common.MediaStore, opts ...AnthropicOption) *AnthropicSDK {
+func NewAnthropic(apiKey, model string, media common.MediaStore, opts ...LLMClientOption) *AnthropicSDK {
 	if media == nil {
 		panic("NewAnthropic: a model client needs a media store")
 	}
