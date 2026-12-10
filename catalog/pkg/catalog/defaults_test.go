@@ -132,3 +132,35 @@ func TestMergeAPIsKeepsBaseOnlyEntries(t *testing.T) {
 		t.Errorf("openai API = %s, want the vendor default kept", merged["openai"].API)
 	}
 }
+
+func TestDefaultContextWindowOverride(t *testing.T) {
+	cat, err := ParseModelCatalog([]byte(`{
+		"default_context_window": 128000,
+		"apis": {"local": {"api": "openai-chat", "base_url": "http://localhost:8080/v1"}}
+	}`))
+	if err != nil {
+		t.Fatalf("ParseModelCatalog: %v", err)
+	}
+	m, ok := cat.Lookup("local/qwen3")
+	if !ok {
+		t.Fatal("local/qwen3 not found")
+	}
+	if m.ContextWindow != 128000 {
+		t.Errorf("context window = %d, want the catalog override 128000", m.ContextWindow)
+	}
+
+	// A model entry's own window still wins over the catalog default.
+	cat2, err := NewDefaultModelCatalog(map[string]APISpec{
+		"openai": {Models: map[string]ModelSpec{"gpt-5.2": {ContextWindow: 272000}}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewDefaultModelCatalog: %v", err)
+	}
+	cat2.DefaultContextWindow = 128000
+	if m, _ := cat2.Lookup("openai/gpt-5.2"); m.ContextWindow != 272000 {
+		t.Errorf("gpt-5.2 context window = %d, want the model entry 272000", m.ContextWindow)
+	}
+	if m, _ := cat2.Lookup("openai/other"); m.ContextWindow != 128000 {
+		t.Errorf("openai/other context window = %d, want the catalog override 128000", m.ContextWindow)
+	}
+}

@@ -37,9 +37,23 @@ type ModelCatalog struct {
 	APIs   map[string]APISpec     `json:"apis,omitempty" yaml:"apis,omitempty"`
 	Models map[string]agent.Model `json:"models,omitempty" yaml:"models,omitempty"`
 
+	// DefaultContextWindow is the window assumed for a model an API does not
+	// list and a model entry without one. Zero falls back to the package
+	// default. It is not a capability: it is an integer, not a wire feature.
+	DefaultContextWindow int `json:"default_context_window,omitempty" yaml:"default_context_window,omitempty"`
+
 	models     map[string]catalogEntry
 	byName     map[string]catalogEntry
 	flatByName map[string]agent.Model
+}
+
+// contextWindowDefault returns the catalog's default context window, or the
+// package default where the catalog does not set one.
+func (c *ModelCatalog) contextWindowDefault() int {
+	if c.DefaultContextWindow > 0 {
+		return c.DefaultContextWindow
+	}
+	return DefaultContextWindow
 }
 
 type catalogEntry struct {
@@ -86,13 +100,19 @@ func NewModelCatalog(apis map[string]APISpec, models map[string]agent.Model) (*M
 // ParseModelCatalog reads a ModelCatalog from its JSON form.
 func ParseModelCatalog(data []byte) (*ModelCatalog, error) {
 	var raw struct {
-		APIs   map[string]APISpec     `json:"apis"`
-		Models map[string]agent.Model `json:"models"`
+		APIs                 map[string]APISpec     `json:"apis"`
+		Models               map[string]agent.Model `json:"models"`
+		DefaultContextWindow int                    `json:"default_context_window"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parse model catalog: %w", err)
 	}
-	return NewModelCatalog(raw.APIs, raw.Models)
+	c, err := NewModelCatalog(raw.APIs, raw.Models)
+	if err != nil {
+		return nil, err
+	}
+	c.DefaultContextWindow = raw.DefaultContextWindow
+	return c, nil
 }
 
 // LoadModelCatalog reads and parses the catalog file at path.
@@ -135,7 +155,7 @@ func (c *ModelCatalog) Lookup(ref string) (agent.Model, bool) {
 				return agent.Model{
 					Ref:           ref,
 					API:           api.API,
-					ContextWindow: DefaultContextWindow,
+					ContextWindow: c.contextWindowDefault(),
 					Capabilities:  api.Capabilities,
 				}, true
 			}
@@ -145,7 +165,7 @@ func (c *ModelCatalog) Lookup(ref string) (agent.Model, bool) {
 	return agent.Model{
 		Ref:           ref,
 		API:           entry.api.API,
-		ContextWindow: orDefault(entry.spec.ContextWindow, DefaultContextWindow),
+		ContextWindow: orDefault(entry.spec.ContextWindow, c.contextWindowDefault()),
 		Capabilities:  entry.api.Capabilities.Or(entry.spec.Capabilities),
 	}, true
 }
