@@ -355,7 +355,7 @@ func (c *pruneCompactor) Compact(_ context.Context, h *history.History, modes hi
 // pruneSummary builds the note that replaces the pruned region.
 func pruneSummary(t history.ModelTranscript, through int) string {
 	var firstUser string
-	var users, instructions, taskOpenings, assistants, toolCalls, toolResults, notes int
+	var users, instructions, assistants, toolCalls, toolResults, notes int
 	for _, message := range t.Messages {
 		switch m := message.(type) {
 		case history.ModelTextMessage:
@@ -367,8 +367,6 @@ func pruneSummary(t history.ModelTranscript, through int) string {
 				}
 			case history.ModelRoleInstruction:
 				instructions++
-			case history.ModelRoleTask:
-				taskOpenings++
 			}
 		case history.ModelAssistantMessage:
 			assistants++
@@ -385,8 +383,8 @@ func pruneSummary(t history.ModelTranscript, through int) string {
 	return fmt.Sprintf(
 		"[pruned: the events up to seq %d were dropped and replaced by this note]\n"+
 			"First user message: %q\n"+
-			"Pruned: %d user messages, %d assistant messages carrying %d tool calls, %d tool results, %d notes, %d instructions, %d task openings.",
-		through, firstUser, users, assistants, toolCalls, toolResults, notes, instructions, taskOpenings)
+			"Pruned: %d user messages, %d assistant messages carrying %d tool calls, %d tool results, %d notes, %d instructions.",
+		through, firstUser, users, assistants, toolCalls, toolResults, notes, instructions)
 }
 
 // NewLLMCompactor returns the compactor that summarises the region below the

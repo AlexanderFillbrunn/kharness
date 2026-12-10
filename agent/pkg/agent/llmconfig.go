@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 )
@@ -17,10 +16,6 @@ type LLMClientConfig interface {
 	SetBaseURL(url string)
 	SetHTTPClient(client *http.Client)
 	SetCapabilities(caps Capabilities)
-	// SetTaskRole carries the opening message of a task-opened arc under an
-	// operator role. Providers without one keep `user`, which every provider
-	// accepts.
-	SetTaskRole(role string)
 }
 
 // LLMClientOption configures any LLM client through LLMClientConfig.
@@ -46,17 +41,3 @@ func WithCapabilities(caps Capabilities) LLMClientOption {
 	return func(c LLMClientConfig) { c.SetCapabilities(caps) }
 }
 
-// WithTaskRole carries the opening message of a task-opened arc under the named
-// role rather than `user`, for providers with an operator role such as
-// `developer`. The role must be one the provider accepts; anything else panics
-// here rather than at request time.
-func WithTaskRole(role string) LLMClientOption {
-	return func(c LLMClientConfig) {
-		switch role {
-		case openAIRoleUser, openAIRoleDeveloper, openAIRoleSystem:
-			c.SetTaskRole(role)
-		default:
-			panic(fmt.Sprintf("not an OpenAI message role: %q", role))
-		}
-	}
-}

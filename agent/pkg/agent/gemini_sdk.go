@@ -46,10 +46,6 @@ func (g *GeminiSDK) SetCapabilities(caps Capabilities) {
 	g.capabilities = g.capabilities.Or(caps)
 }
 
-// SetTaskRole is a no-op: generateContent has no operator role, so task
-// openings stay `user`, which every provider accepts.
-func (g *GeminiSDK) SetTaskRole(string) {}
-
 // NewGemini returns an SDK-based client for one model. The media store is
 // required: every client is built for one run, and that run's session store
 // is what the encoder resolves media references through.

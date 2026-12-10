@@ -150,12 +150,11 @@ Desired state
   result-opened arc the task's result as returned in
   `AsyncTaskResultPayload.Result`, not summarized (the payload struct does
   carry the result, proto/pkg/events/payloads.go). In the model-facing
-  projection an ask-opened arc keeps the TASK role — a question the model is
-  to answer — while a notification- or result-opened arc is rendered as a
-  synthetic `poll_task_state` call followed by its result carrying that
-  content, so a pushed report travels in the channel a model reads as
-  untrusted data rather than as instruction (the arc's kind is recorded on
-  the arc as `task_arc_kind` at fold time). Events declared `InResult`
+  projection any task-opened arc — ask, notification or result alike — is
+  rendered as a synthetic `poll_task_state` call followed by its result
+  carrying that content, so a pushed report or question travels in the
+  channel a model reads as untrusted data rather than as instruction (the
+  arc's kind is recorded on the arc as `task_arc_kind` at fold time). Events declared `InResult`
   are folded into the final result message of the result-opened arc,
   rendered from the task table at render time; they are not projected as
   their own messages. How much of the trail that message carries is

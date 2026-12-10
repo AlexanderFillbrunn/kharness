@@ -51,10 +51,6 @@ func (a *AnthropicSDK) SetCapabilities(caps Capabilities) {
 	a.capabilities = a.capabilities.Or(caps)
 }
 
-// SetTaskRole is a no-op: the Messages API has no operator role, so task
-// openings stay `user`, which every provider accepts.
-func (a *AnthropicSDK) SetTaskRole(string) {}
-
 // NewAnthropic returns an SDK-based client for one model. The media store is
 // required: every client is built for one run, and that run's session store
 // is what the encoder resolves media references through. The SDK's own retries

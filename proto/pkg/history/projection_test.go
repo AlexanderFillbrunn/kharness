@@ -214,10 +214,6 @@ func shape(transcript *ModelTranscript) []string {
 				out = append(out, "s{}")
 				continue
 			}
-			if typed.MessageRole == ModelRoleTask {
-				out = append(out, fmt.Sprintf("k(%s)", events.PartsText(typed.Parts)))
-				continue
-			}
 			out = append(out, fmt.Sprintf("u(%s)", events.PartsText(typed.Parts)))
 		case ModelAssistantMessage:
 			calls := make([]string, 0, len(typed.ToolCalls))
@@ -688,14 +684,13 @@ func TestAnAskOpensAnArcTheAnswerBelongsTo(t *testing.T) {
 	log.user("u2", "status?")
 
 	transcript := project(t, log, "u2", DefaultModes())
+	// The ask opens its arc as a synthetic poll_task_state call whose result
+	// carries the question, like any other task-opened arc.
 	wantShape(t, transcript,
 		"u(upgrade the cluster)",
 		"a(starting)",
 		"n{}", "n{}",
-		"k(Task upgrader with id a1.1 (asks a question)\n"+
-			"[background task, not the user — answer it with provide_task_input, "+
-			"or ask the user first and then call provide_task_input with their answer]\n"+
-			"which maintenance window?)", "n{}",
+		"a()[t(arc-aq1)]", "r(arc-aq1:ok)", "n{}",
 		"u(status?)")
 
 	// Projecting the ask's own arc reads the answer too, at any cutoff,

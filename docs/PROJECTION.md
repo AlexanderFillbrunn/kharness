@@ -419,17 +419,14 @@ declaration, and the correlation follows it:
                  and that it may be answered directly through the input tool or
                  put to the user first: `[background task, not the user —
                  answer it with provide_task_input, or ask the user first and
-                 then call provide_task_input with their answer]`. The header
-                 is what keeps the model from reading the question as the
-                 user's own words. That arc is a work item of its own, and the
-                 model works it like any other arc. The opening message of an
-                 ask-opened arc carries the TASK role, not USER; which wire
-                 role it is sent under is left to the encoder. The opening of
-                 a notification- or result-opened arc instead renders as a
-                 synthetic `poll_task_state` call (args naming the task ID)
-                 followed by a tool result carrying the composed content above,
-                 so a pushed report is delivered in the tool channel, which a
-                 model reads as data rather than as anyone's instruction.
+                 then call provide_task_input with their answer]`. That arc is
+                 a work item of its own, and the model works it like any other
+                 arc. The opening of any task-opened arc — notification, result,
+                 or ask alike — renders as a synthetic `poll_task_state` call
+                 (args naming the task ID) followed by a tool result carrying
+                 the composed content above, so a pushed report or question is
+                 delivered in the tool channel, which a model reads as data
+                 rather than as anyone's instruction.
     IN_RESULT    the event stays correlated to the task and is folded into the
                  final result message of the result-opened arc, gathered from
                  the task table at render time. The message carries the last N
@@ -712,11 +709,10 @@ Three questions about a projected transcript are answered per provider, in
 role that can carry a note at a position. Mistral and Gemini do not, so a note
 is user text there.
 
-*Task-arc rendering.* `k(…)` carries the TASK role. It is carried as `user`
-text by default, which every provider accepts; a provider with an operator
-role may carry it as that instead, configured per agent definition
-(`task_role`, e.g. `developer` on OpenAI). The content's own header names the
-provenance either way, so the role is a convenience, not the only signal.
+*Task-arc rendering.* every task-opened arc renders as `a()[t(<arc id>)]`
+followed by `r(<arc id>:ok)` — a synthetic `poll_task_state` call and its
+result — so task output always travels in the tool channel, never as a
+user-role message.
 
 *Role alternation.* Interleaved arcs can put two user messages in a row.
 Anthropic combines them, OpenAI accepts them, Mistral and Gemini reject them.

@@ -346,21 +346,10 @@ func taskAskHistory(t *testing.T) *history.History {
 	return h
 }
 
-// taskOpening returns the message that carries the ask arc's opening content.
-func taskOpening(captured *capturedRequest) *capturedMessage {
-	for i := range captured.Messages {
-		m := &captured.Messages[i]
-		if m.Content != nil && strings.Contains(m.Content.(string), "asks a question") {
-			return m
-		}
-	}
-	return nil
-}
-
-// A task-opened arc's opening message is not the user speaking, so a provider
-// with an operator role can carry it as one. By default it goes out as user,
-// which every provider accepts.
-func TestEncodeCarriesATaskArcUnderTheConfiguredRole(t *testing.T) {
+// A task's question is not the user speaking, so like a pushed report it
+// goes out as the result of a synthetic poll_task_state call, never as a user
+// message the model could mistake for instruction.
+func TestEncodeRendersATaskAskAsAPollCallAndResult(t *testing.T) {
 	body := `{"id":"chatcmpl-3","model":"gpt-5","choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`
 	h := taskAskHistory(t)
 
@@ -368,31 +357,39 @@ func TestEncodeCarriesATaskArcUnderTheConfiguredRole(t *testing.T) {
 	captureServer := newTestServer(t, body, &captured)
 	def := NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(captureServer.URL))
 	if _, err := def.Response(context.Background(), projectLast(t, h), &LLMOptions{}); err != nil {
-		t.Fatalf("default Response: %v", err)
-	}
-	opening := taskOpening(&captured)
-	if opening == nil {
-		t.Fatalf("no message carries the ask's opening content in %+v", captured.Messages)
-	}
-	if opening.Role != openAIRoleUser {
-		t.Errorf("default task arc role = %q, want user", opening.Role)
-	}
-	if !strings.Contains(opening.Content.(string), "[background task, not the user") {
-		t.Errorf("task arc content = %q, want the background-task header", opening.Content.(string))
+		t.Fatalf("Response: %v", err)
 	}
 
-	captured = capturedRequest{}
-	captureServer = newTestServer(t, body, &captured)
-	dev := NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(captureServer.URL), WithTaskRole(openAIRoleDeveloper))
-	if _, err := dev.Response(context.Background(), projectLast(t, h), &LLMOptions{}); err != nil {
-		t.Fatalf("developer Response: %v", err)
+	var call *capturedToolCall
+	for i := range captured.Messages {
+		m := &captured.Messages[i]
+		if m.Role != openAIRoleAssistant {
+			continue
+		}
+		for j := range m.ToolCalls {
+			if m.ToolCalls[j].Function.Name == events.PollTaskStateToolName {
+				call = &m.ToolCalls[j]
+			}
+		}
 	}
-	opening = taskOpening(&captured)
-	if opening == nil {
-		t.Fatalf("no message carries the ask's opening content in %+v", captured.Messages)
+	if call == nil {
+		t.Fatalf("no poll_task_state call in %+v", captured.Messages)
 	}
-	if opening.Role != openAIRoleDeveloper {
-		t.Errorf("configured task arc role = %q, want developer", opening.Role)
+	var result *capturedMessage
+	for i := range captured.Messages {
+		m := &captured.Messages[i]
+		if m.Role == openAIRoleTool && m.ToolCallID == call.ID {
+			result = &captured.Messages[i]
+		}
+		if m.Role == openAIRoleUser && strings.Contains(m.Content.(string), "asks a question") {
+			t.Errorf("ask rendered as a user message: %+v", m)
+		}
+	}
+	if result == nil {
+		t.Fatalf("no tool message answers the synthetic call %s in %+v", call.ID, captured.Messages)
+	}
+	if !strings.Contains(result.Content.(string), "which namespace?") {
+		t.Errorf("tool result content = %q, want the ask's question", result.Content.(string))
 	}
 }
 
@@ -504,17 +501,6 @@ func mcpToolNames(tools []*mcp.Tool) []string {
 		names = append(names, tool.Name)
 	}
 	return names
-}
-
-// A role the API does not define is refused at configuration time, not as a
-// 400 on the first request.
-func TestWithTaskRoleRefusesAnUnknownRole(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("WithTaskRole accepted a role OpenAI does not define")
-		}
-	}()
-	NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithTaskRole("bogus"))
 }
 
 // A final length stop is a context-budget signal: the partial reply comes
