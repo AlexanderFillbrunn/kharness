@@ -9,13 +9,13 @@ import (
 // is assumed to have.
 const DefaultContextWindow = 32000
 
-// ModelCatalog looks up the facts of a model by its "<source>/<name>"
+// ModelLookup looks up the facts of a model by its "<source>/<name>"
 // reference. A miss is not an error: the caller falls back to DefaultModel.
-type ModelCatalog interface {
+type ModelLookup interface {
 	Lookup(ref string) (agent.Model, bool)
 }
 
-// MapModelCatalog is a ModelCatalog over a static map, keyed by
+// MapModelCatalog is a ModelLookup over a static map, keyed by
 // "<source>/<name>" or by the bare model name.
 type MapModelCatalog map[string]agent.Model
 
@@ -46,8 +46,8 @@ func DefaultModel(ref string) agent.Model {
 // LookupModel resolves a "<source>/<name>" ref to its catalog facts, falling
 // back to DefaultModel where the catalog is nil or does not know it. There is
 // no built-in catalog of well-known models — the facts go stale quickly — so
-// a deployment passes its own ModelCatalog or none.
-func LookupModel(c ModelCatalog, ref string) agent.Model {
+// a deployment passes its own ModelLookup or none.
+func LookupModel(c ModelLookup, ref string) agent.Model {
 	if c != nil {
 		if m, ok := c.Lookup(ref); ok {
 			m.Ref = ref

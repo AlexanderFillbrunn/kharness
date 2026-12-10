@@ -96,8 +96,8 @@ func TestCatalogDefaultsContextWindow(t *testing.T) {
 }
 
 // A model key containing a slash would make the flattened ref ambiguous.
-func TestNewCatalogRefusesAmbiguousModelKeys(t *testing.T) {
-	_, err := NewCatalog(map[string]APISpec{
+func TestNewModelCatalogRefusesAmbiguousModelKeys(t *testing.T) {
+	_, err := NewModelCatalog(map[string]APISpec{
 		"openai": {API: agent.APIOpenAIChat, Models: map[string]ModelSpec{"a/b": {}}},
 	})
 	if err == nil {

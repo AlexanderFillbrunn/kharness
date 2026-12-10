@@ -30,7 +30,7 @@ type FileResolver struct {
 	skillSources map[string]agent.SkillSource
 	taskSources  map[string]agent.TaskSource
 	models       agent.ModelResolver
-	catalog      ModelCatalog
+	catalog      ModelLookup
 	secrets      common.SecretStore
 	options      []agent.AgentOption
 
@@ -43,7 +43,7 @@ type FileResolver struct {
 // its agent from the tool sources, the skill sources, the task sources, the
 // model resolver, the model catalog, the secret store and the options given,
 // which are the parts a file cannot supply.
-func NewFileResolver(path string, toolSources map[string]agent.ToolProvider, skillSources map[string]agent.SkillSource, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...agent.AgentOption) *FileResolver {
+func NewFileResolver(path string, toolSources map[string]agent.ToolProvider, skillSources map[string]agent.SkillSource, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *FileResolver {
 	return &FileResolver{path: path, toolSources: toolSources, skillSources: skillSources, taskSources: taskSources, models: models, catalog: modelCatalog, secrets: secrets, options: options}
 }
 
@@ -111,7 +111,7 @@ func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, sessionM
 
 // buildAgent turns a definition into the agent that runs it, using the
 // sources the process holds. Shared by FileResolver and CatalogResolver.
-func buildAgent(ctx context.Context, def AgentDefinition, toolSources map[string]agent.ToolProvider, skillSources map[string]agent.SkillSource, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...agent.AgentOption) (*agent.AgentLoop, error) {
+func buildAgent(ctx context.Context, def AgentDefinition, toolSources map[string]agent.ToolProvider, skillSources map[string]agent.SkillSource, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (*agent.AgentLoop, error) {
 	if def.Model == "" {
 		return nil, errors.New("the definition names no model to ask")
 	}

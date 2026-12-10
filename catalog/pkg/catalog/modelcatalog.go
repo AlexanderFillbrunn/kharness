@@ -10,7 +10,7 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
-// APISpec is one API endpoint in a Catalog: where it is, which wire protocol
+// APISpec is one API endpoint in a ModelCatalog: where it is, which wire protocol
 // it speaks, the capabilities every model on it gets by default, and the
 // models it serves. A model's ref is "<api key>/<model key>".
 type APISpec struct {
@@ -27,10 +27,10 @@ type ModelSpec struct {
 	Capabilities  agent.Capabilities `json:"capabilities,omitempty" yaml:"capabilities,omitempty"`
 }
 
-// Catalog is a ModelCatalog over configured APIs. The nested form is flattened
+// ModelCatalog is a ModelLookup over configured APIs. The nested form is flattened
 // at construction into one index keyed by "<api>/<model>", so lookups stay a
 // single map hit and LookupModel's bare-name fallback works unchanged.
-type Catalog struct {
+type ModelCatalog struct {
 	APIs   map[string]APISpec `json:"apis" yaml:"apis"`
 	models map[string]catalogEntry
 	byName map[string]catalogEntry
@@ -41,10 +41,10 @@ type catalogEntry struct {
 	spec ModelSpec
 }
 
-// NewCatalog flattens the nested API specs into the lookup index. A model key
+// NewModelCatalog flattens the nested API specs into the lookup index. A model key
 // containing "/" is refused: it would make the flattened ref ambiguous.
-func NewCatalog(apis map[string]APISpec) (*Catalog, error) {
-	c := &Catalog{APIs: apis, models: map[string]catalogEntry{}, byName: map[string]catalogEntry{}}
+func NewModelCatalog(apis map[string]APISpec) (*ModelCatalog, error) {
+	c := &ModelCatalog{APIs: apis, models: map[string]catalogEntry{}, byName: map[string]catalogEntry{}}
 	for apiKey, spec := range apis {
 		if apiKey == "" {
 			return nil, fmt.Errorf("an API is configured with an empty key")
@@ -68,19 +68,19 @@ func NewCatalog(apis map[string]APISpec) (*Catalog, error) {
 	return c, nil
 }
 
-// ParseModelCatalog reads a Catalog from its JSON form.
-func ParseModelCatalog(data []byte) (*Catalog, error) {
+// ParseModelCatalog reads a ModelCatalog from its JSON form.
+func ParseModelCatalog(data []byte) (*ModelCatalog, error) {
 	var raw struct {
 		APIs map[string]APISpec `json:"apis"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parse model catalog: %w", err)
 	}
-	return NewCatalog(raw.APIs)
+	return NewModelCatalog(raw.APIs)
 }
 
 // LoadModelCatalog reads and parses the catalog file at path.
-func LoadModelCatalog(path string) (*Catalog, error) {
+func LoadModelCatalog(path string) (*ModelCatalog, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read model catalog: %w", err)
@@ -92,7 +92,7 @@ func LoadModelCatalog(path string) (*Catalog, error) {
 // wire type, the model's context window (defaulted), and the capabilities
 // layered API-defaults-then-model-overrides. The full "<api>/<name>" key wins
 // over the bare model name.
-func (c *Catalog) Lookup(ref string) (agent.Model, bool) {
+func (c *ModelCatalog) Lookup(ref string) (agent.Model, bool) {
 	entry, ok := c.models[ref]
 	if !ok {
 		name := ref
