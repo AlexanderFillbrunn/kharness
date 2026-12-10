@@ -19,7 +19,7 @@ type CatalogResolver struct {
 	skillSources map[string]agent.SkillSource
 	taskSources  map[string]agent.TaskSource
 	models       agent.ModelResolver
-	modelCatalog ModelCatalog
+	modelCatalog ModelLookup
 	secrets      common.SecretStore
 	options      []agent.AgentOption
 	cache        bool
@@ -31,7 +31,7 @@ type CatalogResolver struct {
 
 // NewCatalogResolver reads agent definitions from the store, building agents
 // from the tool, skill, task and model sources the process holds.
-func NewCatalogResolver(agents AgentStore, toolSources map[string]agent.ToolProvider, skillSources map[string]agent.SkillSource, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelCatalog, secrets common.SecretStore, options ...agent.AgentOption) *CatalogResolver {
+func NewCatalogResolver(agents AgentStore, toolSources map[string]agent.ToolProvider, skillSources map[string]agent.SkillSource, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *CatalogResolver {
 	return &CatalogResolver{
 		cache:        true,
 		agents:       agents,
