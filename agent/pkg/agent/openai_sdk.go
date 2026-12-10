@@ -16,14 +16,15 @@ import (
 	"github.com/openai/openai-go/v3/shared"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 // OpenAISDK is an LLM backed by the official openai-go SDK, speaking Chat
-// Completions by default and the Responses API where WithAPI says so. The
-// transcript encoders are shared with the legacy client; SDK values cross the
-// boundary by JSON round-trip, so only the transport differs. The zero value
-// is not usable; build one with NewOpenAI.
+// Completions by default and the Responses API where WithAPI says so. Requests
+// are rendered by the shared transcript encoders and cross into SDK parameter
+// types by JSON round-trip; replies are read through the SDK's own types. The
+// zero value is not usable; build one with NewOpenAI.
 type OpenAISDK struct {
 	Model string
 	api   API
@@ -221,37 +222,74 @@ func (o *OpenAISDK) streamChat(ctx context.Context, t *history.ModelTranscript, 
 	stream := o.client.Chat.Completions.NewStreaming(ctx, params)
 	defer stream.Close()
 
-	completion := &openAICompletion{}
-	calls := map[int]*openAIToolCall{}
+	reply := &LLMResponse{ModelID: o.Model}
+	calls := map[int]*LLMToolCall{}
+	rawArgs := map[int]string{}
 	var order []int
 	tokCounter := 0
-	sink := common.SinkFromFunc(func(ctx context.Context, ss ...string) {
-		for _, s := range ss {
-			tokSink.Consume(ctx, Token{Content: s, Seq: tokCounter})
+	for stream.Next() {
+		chunk := stream.Current()
+		if chunk.ID != "" {
+			vendorID := chunk.ID
+			reply.VendorID = &vendorID
+		}
+		if chunk.Model != "" {
+			reply.ModelID = string(chunk.Model)
+		}
+		if usage := completionUsage(chunk.Usage); usage != nil {
+			reply.Usage = usage
+		}
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		choice := chunk.Choices[0]
+		if choice.FinishReason != "" {
+			reply.StopReason = string(choice.FinishReason)
+		}
+		if choice.Delta.Content != "" {
+			reply.Content += choice.Delta.Content
+			tokSink.Consume(ctx, Token{Content: choice.Delta.Content, Seq: tokCounter})
 			tokCounter++
 		}
-	})
-	for stream.Next() {
-		chunk, err := jsonConvert[openAIChunk](stream.Current())
-		if err != nil {
-			return nil, err
-		}
-		if err := applyChunk(ctx, completion, calls, &order, chunk, sink); err != nil {
-			return nil, overflowOr(err)
+		for _, delta := range choice.Delta.ToolCalls {
+			index := int(delta.Index)
+			call, ok := calls[index]
+			if !ok {
+				call = &LLMToolCall{}
+				calls[index] = call
+				order = append(order, index)
+			}
+			if delta.ID != "" {
+				call.VendorID = delta.ID
+			}
+			if delta.Function.Name != "" {
+				call.ToolName = delta.Function.Name
+			}
+			rawArgs[index] += delta.Function.Arguments
 		}
 	}
 	if err := stream.Err(); err != nil {
 		return nil, overflowOr(sdkLLMError(err))
 	}
 	for _, index := range order {
-		completion.toolCalls = append(completion.toolCalls, *calls[index])
+		call := calls[index]
+		call.Args = decodeArguments(rawArgs[index])
+		reply.ToolCalls = append(reply.ToolCalls, *call)
 	}
-	if completion.usage != nil && completion.usage.PromptTokens == 0 && completion.usage.CompletionTokens == 0 {
-		// An endpoint that ignores stream_options reports an empty usage
-		// object; that is no report, not a zero cost.
-		completion.usage = nil
+	return lengthStop(reply, reply.StopReason)
+}
+
+// completionUsage maps the SDK's chat usage to the recorded usage; an empty
+// usage object means no report, not a zero cost.
+func completionUsage(u openai.CompletionUsage) *events.TokenUsage {
+	if u.PromptTokens == 0 && u.CompletionTokens == 0 {
+		return nil
 	}
-	return lengthStop(openAIAsResponse(o.Model, completion), completion.finishReason)
+	return &events.TokenUsage{
+		Input:       int(u.PromptTokens),
+		CachedInput: int(u.PromptTokensDetails.CachedTokens),
+		Output:      int(u.CompletionTokens),
+	}
 }
 
 func toChatToolParams(tools []openAITool) []openai.ChatCompletionToolUnionParam {
@@ -267,40 +305,26 @@ func toChatToolParams(tools []openAITool) []openai.ChatCompletionToolUnionParam 
 
 // chatResponse turns an SDK chat completion into the reply the agent records.
 func chatResponse(completion *openai.ChatCompletion, fallbackModel string) *LLMResponse {
-	converted, err := jsonConvert[openAICompletionPayload](completion)
-	if err != nil {
-		return &LLMResponse{ModelID: fallbackModel}
+	response := &LLMResponse{ModelID: string(completion.Model), Usage: completionUsage(completion.Usage)}
+	if response.ModelID == "" {
+		response.ModelID = fallbackModel
 	}
-	return openAIAsResponse(fallbackModel, payloadCompletion(converted))
-}
-
-// openAICompletionPayload mirrors the wire fields of an SDK chat completion.
-type openAICompletionPayload struct {
-	ID      string `json:"id"`
-	Model   string `json:"model"`
-	Choices []struct {
-		Message struct {
-			Content   string           `json:"content"`
-			ToolCalls []openAIToolCall `json:"tool_calls"`
-		} `json:"message"`
-		FinishReason string `json:"finish_reason"`
-	} `json:"choices"`
-	Usage *openAIUsage `json:"usage"`
-}
-
-func payloadCompletion(p openAICompletionPayload) *openAICompletion {
-	if len(p.Choices) == 0 {
-		return &openAICompletion{vendorID: p.ID, model: p.Model, usage: p.Usage}
+	if completion.ID != "" {
+		response.VendorID = &completion.ID
 	}
-	choice := p.Choices[0]
-	return &openAICompletion{
-		vendorID:     p.ID,
-		model:        p.Model,
-		content:      choice.Message.Content,
-		toolCalls:    choice.Message.ToolCalls,
-		finishReason: choice.FinishReason,
-		usage:        p.Usage,
+	if len(completion.Choices) > 0 {
+		choice := completion.Choices[0]
+		response.Content = choice.Message.Content
+		response.StopReason = string(choice.FinishReason)
+		for _, call := range choice.Message.ToolCalls {
+			response.ToolCalls = append(response.ToolCalls, LLMToolCall{
+				VendorID: call.ID,
+				ToolName: call.Function.Name,
+				Args:     decodeArguments(call.Function.Arguments),
+			})
+		}
 	}
+	return response
 }
 
 func (o *OpenAISDK) responsesParams(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (responses.ResponseNewParams, error) {
@@ -335,11 +359,7 @@ func (o *OpenAISDK) callResponses(ctx context.Context, t *history.ModelTranscrip
 	if err != nil {
 		return nil, overflowOr(sdkLLMError(err))
 	}
-	payload, err := jsonConvert[openAIResponsesReply](reply)
-	if err != nil {
-		return nil, err
-	}
-	return responsesAsResponse(o.Model, completionFromResponses(payload))
+	return lengthStop(responsesReplyResponse(reply, o.Model), responsesFinish(reply.Status))
 }
 
 func (o *OpenAISDK) streamResponses(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
@@ -350,48 +370,109 @@ func (o *OpenAISDK) streamResponses(ctx context.Context, t *history.ModelTranscr
 	stream := o.client.Responses.NewStreaming(ctx, params)
 	defer stream.Close()
 
-	completion := &responsesCompletion{}
+	reply := &LLMResponse{}
 	tokCounter := 0
-	sink := common.SinkFromFunc(func(ctx context.Context, ss ...string) {
-		for _, s := range ss {
-			tokSink.Consume(ctx, Token{Content: s, Seq: tokCounter})
-			tokCounter++
-		}
-	})
 	for stream.Next() {
-		event, err := jsonConvert[openAIResponsesEvent](stream.Current())
-		if err != nil {
-			return nil, err
-		}
+		event := stream.Current()
 		switch event.Type {
 		case "response.output_text.delta":
-			completion.content += event.Delta
-			sink.Consume(ctx, event.Delta)
+			reply.Content += event.Delta
+			tokSink.Consume(ctx, Token{Content: event.Delta, Seq: tokCounter})
+			tokCounter++
 		case "response.output_item.added":
-			if event.Item != nil && event.Item.Type == "function_call" {
-				completion.toolCalls = append(completion.toolCalls, openAIToolCall{
-					ID:       event.Item.CallID,
-					Type:     "function",
-					Function: openAIFunctionCall{Name: event.Item.Name, Arguments: argumentsString(event.Item.Arguments)},
+			if event.Item.Type == "function_call" {
+				call := event.Item.AsFunctionCall()
+				reply.ToolCalls = append(reply.ToolCalls, LLMToolCall{
+					VendorID: call.CallID,
+					ToolName: call.Name,
+					Args:     decodeArguments(call.Arguments),
 				})
 			}
 		case "response.completed":
-			if event.Response != nil {
-				done := completionFromResponses(*event.Response)
-				completion.vendorID = done.vendorID
-				completion.model = done.model
-				completion.finishReason = done.finishReason
-				completion.usage = done.usage
-				if len(done.toolCalls) > 0 {
-					completion.toolCalls = done.toolCalls
-				}
+			final := responsesReplyResponse(&event.Response, o.Model)
+			if final.ModelID != "" {
+				reply.ModelID = final.ModelID
+			}
+			if final.VendorID != nil {
+				reply.VendorID = final.VendorID
+			}
+			reply.StopReason = final.StopReason
+			reply.Usage = final.Usage
+			if len(final.ToolCalls) > 0 {
+				reply.ToolCalls = final.ToolCalls
 			}
 		}
 	}
 	if err := stream.Err(); err != nil {
 		return nil, overflowOr(sdkLLMError(err))
 	}
-	return responsesAsResponse(o.Model, completion)
+	if reply.ModelID == "" {
+		reply.ModelID = o.Model
+	}
+	return lengthStop(reply, responsesFinish(responsesResponseStatus(reply)))
+}
+
+// responsesResponseStatus recovers the status from a streamed reply's stop
+// reason for the final length-stop classification.
+func responsesResponseStatus(reply *LLMResponse) responses.ResponseStatus {
+	if reply.StopReason == "length" {
+		return responses.ResponseStatusIncomplete
+	}
+	if reply.StopReason == "stop" {
+		return responses.ResponseStatusCompleted
+	}
+	return responses.ResponseStatus(reply.StopReason)
+}
+
+// responsesFinish maps the Responses API status to the stop reason the agent
+// records: completed is a normal stop, incomplete is a length stop.
+func responsesFinish(status responses.ResponseStatus) string {
+	switch status {
+	case responses.ResponseStatusCompleted:
+		return "stop"
+	case responses.ResponseStatusIncomplete:
+		return "length"
+	default:
+		return string(status)
+	}
+}
+
+// responsesReplyResponse turns a non-streamed SDK reply into the reply the
+// agent records.
+func responsesReplyResponse(reply *responses.Response, fallbackModel string) *LLMResponse {
+	response := &LLMResponse{ModelID: string(reply.Model), StopReason: responsesFinish(reply.Status)}
+	if response.ModelID == "" {
+		response.ModelID = fallbackModel
+	}
+	if reply.ID != "" {
+		response.VendorID = &reply.ID
+	}
+	if reply.Usage.InputTokens != 0 || reply.Usage.OutputTokens != 0 {
+		response.Usage = &events.TokenUsage{
+			Input:       int(reply.Usage.InputTokens),
+			CachedInput: int(reply.Usage.InputTokensDetails.CachedTokens),
+			Output:      int(reply.Usage.OutputTokens),
+		}
+	}
+	for _, item := range reply.Output {
+		switch item.Type {
+		case "message":
+			message := item.AsMessage()
+			for _, part := range message.Content {
+				if text := part.AsOutputText(); text.Text != "" {
+					response.Content += text.Text
+				}
+			}
+		case "function_call":
+			call := item.AsFunctionCall()
+			response.ToolCalls = append(response.ToolCalls, LLMToolCall{
+				VendorID: call.CallID,
+				ToolName: call.Name,
+				Args:     decodeArguments(call.Arguments),
+			})
+		}
+	}
+	return response
 }
 
 func toResponseToolParams(tools []openAITool) []responses.ToolUnionParam {
@@ -448,21 +529,17 @@ func (o *OpenAISDK) CompactTranscript(ctx context.Context, t history.ModelTransc
 	if resp.StatusCode != http.StatusOK {
 		return nil, overflowOr(&LLMError{Status: resp.StatusCode, Message: resp.Status})
 	}
-	payload, err := jsonConvert[openAICompletionPayload](json.RawMessage(mustReadAll(resp.Body)))
+	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read compactions reply: %w", err)
 	}
-	return lengthStop(openAIAsResponse(o.Model, payloadCompletion(payload)), payloadFinish(payload))
-}
-
-func payloadFinish(p openAICompletionPayload) string {
-	if len(p.Choices) == 0 {
-		return ""
+	var completion openai.ChatCompletion
+	if err := json.Unmarshal(raw, &completion); err != nil {
+		return nil, fmt.Errorf("decode compactions reply: %w", err)
 	}
-	return p.Choices[0].FinishReason
-}
-
-func mustReadAll(r io.Reader) []byte {
-	raw, _ := io.ReadAll(r)
-	return raw
+	finishReason := ""
+	if len(completion.Choices) > 0 {
+		finishReason = string(completion.Choices[0].FinishReason)
+	}
+	return lengthStop(chatResponse(&completion, o.Model), finishReason)
 }

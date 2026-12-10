@@ -2,18 +2,16 @@ package agent
 
 import (
 	"encoding/json"
-	"strings"
-
-	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )
 
-// This file is the Responses API half of the OpenAI client: the request items
-// and the streamed events of /responses, alongside the Chat Completions half
-// in openai.go. The Responses API carries the conversation as a flat `input`
-// list of items — messages, function_call and function_call_output — instead
-// of a messages array with per-call tool messages.
+// This file is the request-side half of the Responses API in the OpenAI
+// client, alongside the Chat Completions half in openai.go. The Responses API
+// carries the conversation as a flat `input` list of items — messages,
+// function_call and function_call_output — instead of a messages array with
+// per-call tool messages. Replies are read through the SDK's own types in
+// openai_sdk.go.
 
-// openAIResponsesItem is one entry of the `input` list or one output item.
+// openAIResponsesItem is one entry of the `input` list.
 type openAIResponsesItem struct {
 	Type      string           `json:"type,omitempty"` // message, function_call, function_call_output, output_text
 	Role      string           `json:"role,omitempty"`
@@ -70,138 +68,6 @@ func responsesInput(messages []openAIMessage) []openAIResponsesItem {
 		}
 	}
 	return items
-}
-
-// openAIResponsesUsage is the usage object of a /responses reply, which counts
-// input and output tokens under names the Chat Completions API does not use.
-type openAIResponsesUsage struct {
-	InputTokens        int `json:"input_tokens"`
-	OutputTokens       int `json:"output_tokens"`
-	InputTokensDetails struct {
-		CachedTokens int `json:"cached_tokens"`
-	} `json:"input_tokens_details"`
-}
-
-func (u *openAIResponsesUsage) tokenUsage() *events.TokenUsage {
-	if u == nil {
-		return nil
-	}
-	return &events.TokenUsage{
-		Input:       u.InputTokens,
-		CachedInput: u.InputTokensDetails.CachedTokens,
-		Output:      u.OutputTokens,
-	}
-}
-
-// openAIResponsesReply is the non-streamed body of a /responses call.
-type openAIResponsesReply struct {
-	ID     string                `json:"id"`
-	Model  string                `json:"model"`
-	Status string                `json:"status"` // completed, incomplete, ...
-	Output []openAIResponsesItem `json:"output"`
-	Usage  *openAIResponsesUsage `json:"usage"`
-	Error  *struct {
-		Message string `json:"message"`
-		Type    string `json:"type"`
-		Code    string `json:"code"`
-	} `json:"error"`
-}
-
-// responsesCompletion is one /responses reply, however it arrived.
-type responsesCompletion struct {
-	vendorID     string
-	model        string
-	content      string
-	toolCalls    []openAIToolCall
-	finishReason string
-	usage        *openAIResponsesUsage
-}
-
-func completionFromResponses(payload openAIResponsesReply) *responsesCompletion {
-	c := &responsesCompletion{vendorID: payload.ID, model: payload.Model, usage: payload.Usage}
-	switch payload.Status {
-	case "completed":
-		c.finishReason = "stop"
-	case "incomplete":
-		c.finishReason = "length"
-	default:
-		c.finishReason = payload.Status
-	}
-	for _, item := range payload.Output {
-		switch item.Type {
-		case "message":
-			c.content += responsesText(item.Content)
-		case "function_call":
-			c.toolCalls = append(c.toolCalls, openAIToolCall{
-				ID:       item.CallID,
-				Type:     "function",
-				Function: openAIFunctionCall{Name: item.Name, Arguments: argumentsString(item.Arguments)},
-			})
-		}
-	}
-	return c
-}
-
-// responsesText extracts the text of a message item's content, which is a
-// string or a list of output_text parts.
-func responsesText(content any) string {
-	switch c := content.(type) {
-	case string:
-		return c
-	case []any:
-		var sb strings.Builder
-		for _, part := range c {
-			if m, ok := part.(map[string]any); ok {
-				if t, ok := m["text"].(string); ok {
-					sb.WriteString(t)
-				}
-			}
-		}
-		return sb.String()
-	}
-	return ""
-}
-
-// openAIResponsesEvent is one server-sent event of a streamed /responses call.
-type openAIResponsesEvent struct {
-	Type     string                `json:"type"`
-	Delta    string                `json:"delta"`
-	Item     *openAIResponsesItem  `json:"item"`
-	Response *openAIResponsesReply `json:"response"`
-	Error    *struct {
-		Message string `json:"message"`
-		Type    string `json:"type"`
-		Code    string `json:"code"`
-	} `json:"error"`
-}
-
-// asResponsesResponse turns a responses completion into the reply the agent
-// records. An `incomplete` status is the output limit, which lengthStop
-// classifies: a final length stop may signal the context budget, an
-// output-limit stop never does — here it always is one or the other, and the
-// provider's status_reason says which; absent that, incomplete is treated as
-// a length stop.
-func responsesAsResponse(model string, completion *responsesCompletion) (*LLMResponse, error) {
-	response := &LLMResponse{
-		ModelID:    completion.model,
-		Content:    completion.content,
-		Usage:      completion.usage.tokenUsage(),
-		StopReason: completion.finishReason,
-	}
-	if response.ModelID == "" {
-		response.ModelID = model
-	}
-	if completion.vendorID != "" {
-		response.VendorID = &completion.vendorID
-	}
-	for _, call := range completion.toolCalls {
-		response.ToolCalls = append(response.ToolCalls, LLMToolCall{
-			VendorID: call.ID,
-			ToolName: call.Function.Name,
-			Args:     decodeArguments(call.Function.Arguments),
-		})
-	}
-	return lengthStop(response, completion.finishReason)
 }
 
 // argumentsString renders a function call's arguments as the JSON string the
