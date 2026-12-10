@@ -196,8 +196,8 @@ func (o *OpenAI) Response(ctx context.Context, t *history.ModelTranscript, opts 
 // transcript is sent as messages and the endpoint's text answer is the
 // summary. No tools are offered, no system prompt is prepended and nothing is
 // streamed — the endpoint compacts, it is not asked to continue anything.
-func (o *OpenAI) CompactTranscript(ctx context.Context, t history.ModelTranscript) (*LLMResponse, error) {
-	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media}
+func (o *OpenAI) CompactTranscript(ctx context.Context, t history.ModelTranscript, caps Capabilities) (*LLMResponse, error) {
+	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media, caps: o.defaultCapabilities.Or(caps)}
 	messages, err := enc.encodeTranscript(ctx, &t, "")
 	if err != nil {
 		return nil, fmt.Errorf("encode transcript: %w", err)
@@ -247,7 +247,7 @@ func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *
 }
 
 func (o *OpenAI) buildRequest(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, stream bool) (*openAIRequest, error) {
-	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media}
+	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media, caps: opts.Capabilities}
 	messages, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return nil, fmt.Errorf("encode transcript: %w", err)

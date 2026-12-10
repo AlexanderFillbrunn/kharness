@@ -907,7 +907,7 @@ func TestLLMCompactorSummarisesThroughTheModel(t *testing.T) {
 	)
 	media := inmeminfra.NewMemMediaStore()
 	limits := testLimits()
-	result, err := NewLLMCompactor(llm, media, limits).Compact(context.Background(), h, history.DefaultModes())
+	result, err := NewLLMCompactor(llm, media, limits, Capabilities{}).Compact(context.Background(), h, history.DefaultModes())
 	if err != nil {
 		t.Fatalf("Compact: %v", err)
 	}
@@ -928,7 +928,7 @@ func TestLLMCompactorSummarisesThroughTheModel(t *testing.T) {
 	}
 
 	llm.err = errors.New("provider down")
-	if _, err := NewLLMCompactor(llm, media, limits).Compact(context.Background(), h, history.DefaultModes()); err == nil {
+	if _, err := NewLLMCompactor(llm, media, limits, Capabilities{}).Compact(context.Background(), h, history.DefaultModes()); err == nil {
 		t.Error("a failed summary call returned no error")
 	}
 }
@@ -945,7 +945,7 @@ func (f *fakeEndpointLLM) StreamResponse(context.Context, *history.ModelTranscri
 func (f *fakeEndpointLLM) Response(context.Context, *history.ModelTranscript, *LLMOptions) (*LLMResponse, error) {
 	return f.reply, f.err
 }
-func (f *fakeEndpointLLM) CompactTranscript(context.Context, history.ModelTranscript) (*LLMResponse, error) {
+func (f *fakeEndpointLLM) CompactTranscript(context.Context, history.ModelTranscript, Capabilities) (*LLMResponse, error) {
 	return f.reply, f.err
 }
 
@@ -953,7 +953,7 @@ func TestProviderCompactorUsesTheEndpoint(t *testing.T) {
 	llm := &fakeEndpointLLM{reply: &LLMResponse{ModelID: "gpt-5", Content: "compacted by the provider"}}
 	store := &logStore{}
 	h := arcHistoryWith(t, store, userEvent(0, "a1", "q"))
-	result, err := NewProviderCompactor(llm, testLimits()).Compact(context.Background(), h, history.DefaultModes())
+	result, err := NewProviderCompactor(llm, testLimits(), Capabilities{}).Compact(context.Background(), h, history.DefaultModes())
 	if err != nil {
 		t.Fatalf("Compact: %v", err)
 	}
@@ -962,7 +962,7 @@ func TestProviderCompactorUsesTheEndpoint(t *testing.T) {
 	}
 
 	// A client without the endpoint is refused, not silently skipped.
-	if _, err := NewProviderCompactor(&scriptedLLM{}, testLimits()).Compact(context.Background(), h, history.DefaultModes()); err == nil {
+	if _, err := NewProviderCompactor(&scriptedLLM{}, testLimits(), Capabilities{}).Compact(context.Background(), h, history.DefaultModes()); err == nil {
 		t.Error("a model client with no compaction endpoint was accepted")
 	}
 }

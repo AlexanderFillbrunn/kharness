@@ -31,7 +31,7 @@ func TestEncoderResolvesMediaPartsThroughTheSessionStore(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, noteRole: openAIRoleDeveloper, taskRole: openAIRoleUser, media: sessionMedia}
+	enc := encoder{vendorIDs: map[string]string{}, noteRole: openAIRoleDeveloper, taskRole: openAIRoleUser, media: sessionMedia, caps: Capabilities{Media: boolPtr(true)}}
 	messages, err := enc.encodeTranscript(ctx, transcript, "system")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
@@ -62,7 +62,7 @@ func TestEncoderWithoutStoreRendersMediaAsPlaceholder(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}}
+	enc := encoder{vendorIDs: map[string]string{}, caps: Capabilities{Media: boolPtr(true)}}
 	messages, err := enc.encodeTranscript(context.Background(), transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
@@ -221,7 +221,7 @@ func TestEncoderEncodesAudioAsInputAudio(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, media: sessionMedia}
+	enc := encoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Media: boolPtr(true)}}
 	messages, err := enc.encodeTranscript(ctx, transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
@@ -241,3 +241,34 @@ func TestEncoderEncodesAudioAsInputAudio(t *testing.T) {
 // DefaultCapabilities returns no defaults: the fake declares no wire-level
 // capabilities of its own.
 func (fake *mediaCapturingLLM) DefaultCapabilities() Capabilities { return Capabilities{} }
+
+// A model whose capabilities exclude media gets every media part as a text
+// placeholder, even with a store that could resolve it.
+func TestEncoderWithoutMediaCapabilityRendersPlaceholder(t *testing.T) {
+	sessionMedia := inmeminfra.NewMemMediaStore()
+	key, err := sessionMedia.Put(context.Background(), []byte("png-bytes"), "image/png")
+	if err != nil {
+		t.Fatalf("put media: %v", err)
+	}
+	transcript := &history.ModelTranscript{Messages: []history.ModelMessage{
+		history.ModelTextMessage{
+			MessageRole: history.ModelRoleUser,
+			Parts: []events.ContentPart{
+				{Text: "what is this?"},
+				{Media: &events.MediaRef{Key: key, Mime: "image/png"}},
+			},
+		},
+	}}
+	enc := encoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Tools: boolPtr(true)}}
+	messages, err := enc.encodeTranscript(context.Background(), transcript, "")
+	if err != nil {
+		t.Fatalf("encodeTranscript: %v", err)
+	}
+	content, ok := messages[0].Content.(string)
+	if !ok {
+		t.Fatalf("content is %T, want a plain string with the media as a placeholder", messages[0].Content)
+	}
+	if want := "what is this?\n[image/png " + key + "]"; content != want {
+		t.Errorf("content = %q, want %q", content, want)
+	}
+}

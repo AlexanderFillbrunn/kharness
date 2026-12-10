@@ -391,10 +391,10 @@ func pruneSummary(t history.ModelTranscript, through int) string {
 
 // NewLLMCompactor returns the compactor that summarises the region below the
 // watermark with a model call: the most faithful and the most expensive
-// method. The session media store rides on the compactor from resolution
-// time and travels with the summary call.
-func NewLLMCompactor(llm LLM, media common.MediaStore, limits TranscriptLimits) Compactor {
-	return &llmCompactor{compactorBase: compactorBase{limits: limits}, llm: llm, media: media}
+// method. The session media store and the model's effective capabilities ride
+// on the compactor from resolution time and travel with the summary call.
+func NewLLMCompactor(llm LLM, media common.MediaStore, limits TranscriptLimits, caps Capabilities) Compactor {
+	return &llmCompactor{compactorBase: compactorBase{limits: limits}, llm: llm, media: media, caps: caps}
 }
 
 // llmCompactor summarises the region below the watermark with a model call
@@ -404,6 +404,7 @@ type llmCompactor struct {
 	compactorBase
 	llm   LLM
 	media common.MediaStore
+	caps  Capabilities
 }
 
 func (c *llmCompactor) Compact(ctx context.Context, h *history.History, modes history.Modes) (CompactionResult, error) {
@@ -411,7 +412,7 @@ func (c *llmCompactor) Compact(ctx context.Context, h *history.History, modes hi
 	if err != nil {
 		return CompactionResult{}, err
 	}
-	reply, err := c.llm.Response(ctx, transcript, &LLMOptions{SystemPrompt: compactionPrompt, Media: c.media})
+	reply, err := c.llm.Response(ctx, transcript, &LLMOptions{SystemPrompt: compactionPrompt, Media: c.media, Capabilities: c.caps})
 	if err != nil {
 		return CompactionResult{}, fmt.Errorf("summarise through seq %d: %w", through, err)
 	}
@@ -421,19 +422,23 @@ func (c *llmCompactor) Compact(ctx context.Context, h *history.History, modes hi
 // NewProviderCompactor returns the compactor that delegates to the
 // provider's own compaction endpoint, on a model that has one. What the
 // endpoint is sent and how its answer is rendered is the provider's business;
-// what comes back must be text.
-func NewProviderCompactor(llm LLM, limits TranscriptLimits) Compactor {
-	return &providerCompactor{compactorBase: compactorBase{limits: limits}, llm: llm}
+// what comes back must be text. The model's effective capabilities travel with
+// the call, so the endpoint's encoder renders media the model supports.
+func NewProviderCompactor(llm LLM, limits TranscriptLimits, caps Capabilities) Compactor {
+	return &providerCompactor{compactorBase: compactorBase{limits: limits}, llm: llm, caps: caps}
 }
 
 type providerCompactor struct {
 	compactorBase
-	llm LLM
+	llm  LLM
+	caps Capabilities
 }
 
-// transcriptCompactor is a model client with a compaction endpoint.
+// transcriptCompactor is a model client with a compaction endpoint. The
+// capabilities handed in are the model's effective set, already merged with
+// the client's own defaults by the caller.
 type transcriptCompactor interface {
-	CompactTranscript(ctx context.Context, t history.ModelTranscript) (*LLMResponse, error)
+	CompactTranscript(ctx context.Context, t history.ModelTranscript, caps Capabilities) (*LLMResponse, error)
 }
 
 func (c *providerCompactor) Compact(ctx context.Context, h *history.History, modes history.Modes) (CompactionResult, error) {
@@ -445,7 +450,7 @@ func (c *providerCompactor) Compact(ctx context.Context, h *history.History, mod
 	if err != nil {
 		return CompactionResult{}, err
 	}
-	reply, err := endpoint.CompactTranscript(ctx, *transcript)
+	reply, err := endpoint.CompactTranscript(ctx, *transcript, c.caps)
 	if err != nil {
 		return CompactionResult{}, fmt.Errorf("compact through seq %d: %w", through, err)
 	}

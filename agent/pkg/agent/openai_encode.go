@@ -98,6 +98,11 @@ type encoder struct {
 	// run path always supplies a store.
 	media common.MediaStore
 
+	// caps is the effective capabilities of the model being encoded. A model
+	// without media support gets every media part as a text placeholder, not
+	// a content part.
+	caps Capabilities
+
 	// noteRole is where a note is carried. Every note in one request uses the
 	// same role, so the role is a stable signal of provenance.
 	noteRole string
@@ -165,14 +170,16 @@ func (e encoder) encodeMessage(ctx context.Context, message history.ModelMessage
 }
 
 // encodeParts renders a message's content: a plain string where no part
-// carries media, a content array where the message does. Media parts are
-// resolved through the encoder's store — images as image_url data URLs,
-// audio as input_audio; with no store they become text placeholders, which
-// is what a summarizer wants.
+// carries media the model supports, a content array where the message does.
+// Media parts are resolved through the encoder's store — images as image_url
+// data URLs, audio as input_audio; with no store, or where the model's
+// capabilities exclude media, they become text placeholders, which is what a
+// summarizer wants.
 func (e encoder) encodeParts(ctx context.Context, role string, parts []events.ContentPart) (openAIMessage, error) {
+	supportsMedia := e.caps.SupportsMedia()
 	hasMedia := false
 	for _, part := range parts {
-		if part.Media != nil {
+		if part.Media != nil && supportsMedia {
 			hasMedia = true
 			break
 		}
