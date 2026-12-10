@@ -440,6 +440,35 @@ func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
 	}
 }
 
+// The model's capabilities choose where activated deferred tools go: a model
+// with a native additional-tools channel gets them in the second list, any
+// other model gets them appended to the single tools array.
+func TestEncodeToolsSplitsOnTheAdditionalToolsCapability(t *testing.T) {
+	set := toolList{
+		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
+		MarkDeferredTool(&mcp.Tool{Name: "extra", Description: "held back", InputSchema: map[string]any{"type": "object"}}, DeferredMetaActivated),
+	}
+	tools, additional := encodeTools(set, Capabilities{AdditionalTools: new(true)})
+	if len(tools) != 1 || tools[0].Function.Name != "top" {
+		t.Errorf("tools = %v, want only the top-level tool", encodedNames(tools))
+	}
+	if len(additional) != 1 || additional[0].Function.Name != "extra" {
+		t.Errorf("additional = %v, want the activated deferred tool", encodedNames(additional))
+	}
+	tools, additional = encodeTools(set, Capabilities{})
+	if len(additional) != 0 || len(tools) != 2 {
+		t.Errorf("without the capability: tools = %d, additional = %d, want 2 appended and none separate", len(tools), len(additional))
+	}
+}
+
+func encodedNames(tools []openAITool) []string {
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		names = append(names, tool.Function.Name)
+	}
+	return names
+}
+
 // A role the API does not define is refused at configuration time, not as a
 // 400 on the first request.
 func TestWithTaskRoleRefusesAnUnknownRole(t *testing.T) {
@@ -624,7 +653,7 @@ func TestCompactTranscriptPostsToTheCompactionEndpoint(t *testing.T) {
 	transcript := history.ModelTranscript{Messages: []history.ModelMessage{
 		history.ModelTextMessage{MessageRole: history.ModelRoleUser, Parts: events.TextContent("what happened?")},
 	}}
-	response, err := llm.CompactTranscript(context.Background(), transcript)
+	response, err := llm.CompactTranscript(context.Background(), transcript, Capabilities{})
 	if err != nil {
 		t.Fatalf("CompactTranscript: %v", err)
 	}

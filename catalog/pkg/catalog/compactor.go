@@ -12,8 +12,7 @@ import (
 
 // ModelSource is the model-resolution inputs the definition-based compactor
 // builder needs: the resolver, the facts catalog (nil means DefaultModel
-// facts, task role "user"), and the secret store the credential is read
-// from.
+// facts), and the secret store the credential is read from.
 type ModelSource struct {
 	Models  agent.ModelResolver
 	Catalog ModelCatalog
@@ -40,17 +39,17 @@ func NewCompactor(ctx context.Context, c CompactionDefinition, modelRef string, 
 	case agent.CompactionMethodPrune:
 		return &agent.Compaction{Compactor: agent.NewPruneCompactor(limits), Method: method}, nil
 	case agent.CompactionMethodLLM:
-		llm, err := resolveModelRef(ctx, modelRef, src, media)
+		llm, caps, err := resolveModelRef(ctx, modelRef, src, media)
 		if err != nil {
 			return nil, err
 		}
-		return &agent.Compaction{Compactor: agent.NewLLMCompactor(llm, media, limits), Method: method, ModelRef: modelRef}, nil
+		return &agent.Compaction{Compactor: agent.NewLLMCompactor(llm, media, limits, caps), Method: method, ModelRef: modelRef}, nil
 	case agent.CompactionMethodProvider:
-		llm, err := resolveModelRef(ctx, modelRef, src, media)
+		llm, caps, err := resolveModelRef(ctx, modelRef, src, media)
 		if err != nil {
 			return nil, err
 		}
-		return &agent.Compaction{Compactor: agent.NewProviderCompactor(llm, limits), Method: method, ModelRef: modelRef}, nil
+		return &agent.Compaction{Compactor: agent.NewProviderCompactor(llm, limits, caps), Method: method, ModelRef: modelRef}, nil
 	default:
 		return nil, fmt.Errorf("unknown compaction method %q", method)
 	}
@@ -70,22 +69,24 @@ func transcriptLimits(c CompactionDefinition) agent.TranscriptLimits {
 
 // resolveModelRef resolves one model ref for one compaction: the credential
 // is read for the actor on the context, under the ref as the opaque secret
-// key, and the session media store is built into the client. The catalog's
-// task role is applied where the model declares one.
-func resolveModelRef(ctx context.Context, ref string, src ModelSource, sessionMedia common.MediaStore) (agent.LLM, error) {
+// key, and the session media store is built into the client. It also returns
+// the model's effective capabilities — the client's own defaults layered
+// under the catalog's per-ref declaration, the same merge a run performs.
+func resolveModelRef(ctx context.Context, ref string, src ModelSource, sessionMedia common.MediaStore) (agent.LLM, agent.Capabilities, error) {
 	var credential string
 	if src.Secrets != nil {
 		var err error
 		credential, err = src.Secrets.Get(ctx, ref)
 		if err != nil {
-			return nil, fmt.Errorf("resolve the credential for %s as %s: %w", ref, users.ActorFrom(ctx).String(), err)
+			return nil, agent.Capabilities{}, fmt.Errorf("resolve the credential for %s as %s: %w", ref, users.ActorFrom(ctx).String(), err)
 		}
 	}
-	// The task role travels into construction: the factory applies it as an
-	// option, so a client that cannot carry the role fails to build rather
-	// than being mutated after the fact.
-	role := LookupModel(src.Catalog, ref).DefaultTaskRole
-	return src.Models.ResolveModel(ctx, ref, credential, sessionMedia, role)
+	llm, err := src.Models.ResolveModel(ctx, ref, credential, sessionMedia)
+	if err != nil {
+		return nil, agent.Capabilities{}, err
+	}
+	caps := llm.DefaultCapabilities().Or(LookupModel(src.Catalog, ref).Capabilities)
+	return llm, caps, nil
 }
 
 // orDefault returns value where the definition set one, and fallback where it

@@ -50,11 +50,11 @@ func (f *FixedResolver) ResolveAgent(_ context.Context, _ string) (*AgentLoop, e
 type fixedLLMResolver struct{ llm LLM }
 
 // FixedLLMResolver returns the ModelResolver that answers every ref with the
-// model given, ignoring credential and session.
+// model given, ignoring credential and media store.
 func FixedLLMResolver(llm LLM) ModelResolver { return fixedLLMResolver{llm: llm} }
 
-// ResolveModel returns the model, whatever the ref, actor and session.
-func (r fixedLLMResolver) ResolveModel(context.Context, string, string, common.MediaStore, string) (LLM, error) {
+// ResolveModel returns the model, whatever the ref, credential and media store.
+func (r fixedLLMResolver) ResolveModel(context.Context, string, string, common.MediaStore) (LLM, error) {
 	return r.llm, nil
 }
 

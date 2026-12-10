@@ -51,6 +51,10 @@ type OpenAI struct {
 	// transcript that carries a media part (the encoder falls back to text
 	// placeholders only for a nil store, which a run never has).
 	media common.MediaStore
+
+	// defaultCapabilities is the wire-level capability defaults of this
+	// client, layered under the model's declared ones on every run.
+	defaultCapabilities Capabilities
 }
 
 // OpenAIOption configures an OpenAI client.
@@ -72,6 +76,17 @@ func WithHTTPClient(client *http.Client) OpenAIOption {
 func WithSystemNoteRole() OpenAIOption {
 	return func(o *OpenAI) { o.noteRole = openAIRoleSystem }
 }
+
+// WithDefaultCapabilities sets capability defaults of the client for an
+// endpoint that differs from the API's baseline — a local endpoint without
+// the compaction endpoint, say. The model's declared capabilities override
+// these per field.
+func WithDefaultCapabilities(caps Capabilities) OpenAIOption {
+	return func(o *OpenAI) { o.defaultCapabilities = o.defaultCapabilities.Or(caps) }
+}
+
+// DefaultCapabilities returns the client's wire-level capability defaults.
+func (o *OpenAI) DefaultCapabilities() Capabilities { return o.defaultCapabilities }
 
 // WithTaskRole carries the opening message of a task-opened arc under the
 // named role rather than `user`, for providers with an operator role such as
@@ -112,6 +127,9 @@ func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...OpenAIOpti
 		noteRole: openAIRoleDeveloper,
 		taskRole: openAIRoleUser,
 		media:    media,
+		// The Chat Completions API accepts a tools array; every other
+		// capability is left unset so the model's declaration decides.
+		defaultCapabilities: Capabilities{Tools: new(true)},
 	}
 	for _, opt := range opts {
 		opt(llm)
@@ -121,13 +139,16 @@ func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...OpenAIOpti
 
 var _ LLM = (*OpenAI)(nil)
 
-// openAIRequest is the body of a Chat Completions call.
+// openAIRequest is the body of a Chat Completions call. AdditionalTools is
+// the native channel for activated deferred tools, sent where the model's
+// capabilities name one instead of appending those tools to Tools.
 type openAIRequest struct {
-	Model         string               `json:"model"`
-	Messages      []openAIMessage      `json:"messages"`
-	Tools         []openAITool         `json:"tools,omitempty"`
-	Stream        bool                 `json:"stream,omitempty"`
-	StreamOptions *openAIStreamOptions `json:"stream_options,omitempty"`
+	Model           string               `json:"model"`
+	Messages        []openAIMessage      `json:"messages"`
+	Tools           []openAITool         `json:"tools,omitempty"`
+	AdditionalTools []openAITool         `json:"additional_tools,omitempty"`
+	Stream          bool                 `json:"stream,omitempty"`
+	StreamOptions   *openAIStreamOptions `json:"stream_options,omitempty"`
 }
 
 // openAIStreamOptions asks for the usage chunk. A stream reports nothing about
@@ -175,8 +196,8 @@ func (o *OpenAI) Response(ctx context.Context, t *history.ModelTranscript, opts 
 // transcript is sent as messages and the endpoint's text answer is the
 // summary. No tools are offered, no system prompt is prepended and nothing is
 // streamed — the endpoint compacts, it is not asked to continue anything.
-func (o *OpenAI) CompactTranscript(ctx context.Context, t history.ModelTranscript) (*LLMResponse, error) {
-	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media}
+func (o *OpenAI) CompactTranscript(ctx context.Context, t history.ModelTranscript, caps Capabilities) (*LLMResponse, error) {
+	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media, caps: o.defaultCapabilities.Or(caps)}
 	messages, err := enc.encodeTranscript(ctx, &t, "")
 	if err != nil {
 		return nil, fmt.Errorf("encode transcript: %w", err)
@@ -226,7 +247,7 @@ func (o *OpenAI) respond(ctx context.Context, t *history.ModelTranscript, opts *
 }
 
 func (o *OpenAI) buildRequest(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, stream bool) (*openAIRequest, error) {
-	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media}
+	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: o.noteRole, taskRole: o.taskRole, media: o.media, caps: opts.Capabilities}
 	messages, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return nil, fmt.Errorf("encode transcript: %w", err)
@@ -235,9 +256,9 @@ func (o *OpenAI) buildRequest(ctx context.Context, t *history.ModelTranscript, o
 	request := &openAIRequest{
 		Model:    o.Model,
 		Messages: messages,
-		Tools:    encodeTools(opts.Tools),
 		Stream:   stream,
 	}
+	request.Tools, request.AdditionalTools = encodeTools(opts.Tools, opts.Capabilities)
 	if stream {
 		request.StreamOptions = &openAIStreamOptions{IncludeUsage: true}
 	}

@@ -231,3 +231,7 @@ func TestLoadSkillToolSchemaIsStable(t *testing.T) {
 		t.Error("an empty skill set still answers Get for load_skill")
 	}
 }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *recordingLLM) DefaultCapabilities() Capabilities { return Capabilities{Tools: new(true)} }

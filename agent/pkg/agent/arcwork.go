@@ -263,7 +263,7 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 			return false, fmt.Errorf("resolve the credential for %s as %s: %w", modelRef, users.ActorFrom(ctx).String(), err)
 		}
 	}
-	runLLM, err := w.models.ResolveModel(ctx, modelRef, credential, sessionMedia, agent.config.Model.DefaultTaskRole)
+	runLLM, err := w.models.ResolveModel(ctx, modelRef, credential, sessionMedia)
 	if err != nil {
 		return false, fmt.Errorf("resolve the model for arc %s: %w", ref, err)
 	}

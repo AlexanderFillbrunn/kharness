@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -96,6 +98,11 @@ type encoder struct {
 	// run path always supplies a store.
 	media common.MediaStore
 
+	// caps is the effective capabilities of the model being encoded. A model
+	// without media support gets every media part as a text placeholder, not
+	// a content part.
+	caps Capabilities
+
 	// noteRole is where a note is carried. Every note in one request uses the
 	// same role, so the role is a stable signal of provenance.
 	noteRole string
@@ -163,14 +170,16 @@ func (e encoder) encodeMessage(ctx context.Context, message history.ModelMessage
 }
 
 // encodeParts renders a message's content: a plain string where no part
-// carries media, a content array where the message does. Media parts are
-// resolved through the encoder's store — images as image_url data URLs,
-// audio as input_audio; with no store they become text placeholders, which
-// is what a summarizer wants.
+// carries media the model supports, a content array where the message does.
+// Media parts are resolved through the encoder's store — images as image_url
+// data URLs, audio as input_audio; with no store, or where the model's
+// capabilities exclude media, they become text placeholders, which is what a
+// summarizer wants.
 func (e encoder) encodeParts(ctx context.Context, role string, parts []events.ContentPart) (openAIMessage, error) {
+	supportsMedia := e.caps.SupportsMedia()
 	hasMedia := false
 	for _, part := range parts {
-		if part.Media != nil {
+		if part.Media != nil && supportsMedia {
 			hasMedia = true
 			break
 		}
@@ -268,19 +277,24 @@ func vendorToolCallIDs(t *history.ModelTranscript) map[string]string {
 	return ids
 }
 
-// encodeTools renders the registry as the request's tool list. The Chat
-// Completions wire format has a single tools array, so deferred tools activated
-// for this request are appended after the top-level tools: the array's
-// top-level prefix then stays byte-identical across activations, which is what
-// a provider's prefix cache keys on. Encoders for APIs with a native
-// additional-tools channel should send SplitRequestTools' second list there
-// instead.
-func encodeTools(set ToolSet) []openAITool {
+// encodeTools renders the registry as the request's two tool lists. Tools
+// activated from the deferred set go to additional where the model's
+// capabilities name a native additional-tools channel; otherwise they are
+// appended to the top-level list, whose prefix then stays byte-identical
+// across activations, which is what a provider's prefix cache keys on.
+func encodeTools(set ToolSet, caps Capabilities) (tools, additional []openAITool) {
 	if set == nil {
-		return nil
+		return nil, nil
 	}
 	topLevel, deferredActivated := SplitRequestTools(set.All())
-	tools := append(topLevel, deferredActivated...)
+	if caps.SupportsAdditionalTools() {
+		return encodeToolList(topLevel), encodeToolList(deferredActivated)
+	}
+	return encodeToolList(append(topLevel, deferredActivated...)), nil
+}
+
+// encodeToolList renders one tool list in the wire format.
+func encodeToolList(tools []*mcp.Tool) []openAITool {
 	encoded := make([]openAITool, 0, len(tools))
 	for _, tool := range tools {
 		encoded = append(encoded, openAITool{

@@ -16,6 +16,11 @@ type LLMOptions struct {
 	SystemPrompt string
 	Tools        ToolSet
 
+	// Capabilities is the resolved model's capabilities, stamped by the run
+	// from the agent's model facts: the encoder branches on them when it
+	// builds a request.
+	Capabilities Capabilities
+
 	// Media resolves the media references a transcript carries, for an encoder
 	// that sends content parts. It is the run's session-scoped store, minted
 	// by the worker from the MediaStoreProvider; a call with media parts and
@@ -112,6 +117,12 @@ type LLMToolCall struct {
 // sees the log. Projecting is a pure function of the history, and it lives
 // in pkg/history with the agent that runs it.
 type LLM interface {
+	// DefaultCapabilities returns the wire-level capability defaults of this
+	// implementation: what its API supports before the model's declared
+	// capabilities override it per field. The zero Capabilities means the
+	// implementation declares no defaults.
+	DefaultCapabilities() Capabilities
+
 	// StreamResponse and Response return a *ContextOverflowError where the
 	// provider rejects the transcript as over budget. Where the signal was a
 	// final length stop, StreamResponse returns the partial reply non-nil
@@ -140,7 +151,16 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	if err != nil {
 		return fmt.Errorf("project arc %s: %w", state.arc.ID, err)
 	}
+	// The effective capabilities of this run's model: the implementation's
+	// wire-level defaults layered under the model's declared ones, so a field
+	// the model left unset falls back to what the API supports.
+	caps := state.llm.DefaultCapabilities().Or(a.config.Model.Capabilities)
 	tools := a.requestTools(state)
+	if !caps.SupportsTools() {
+		// A model that accepts no tools array is offered none, rather than
+		// failing on the first request.
+		tools = nil
+	}
 	req := AssistantRequest{
 		ArcID:           state.arc.ID,
 		Modes:           state.modes,
@@ -165,6 +185,7 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	response, err := state.llm.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
 		Tools:        toolList(tools),
+		Capabilities: caps,
 	}, sink)
 	// The stream has ended however the call ended — success, partial reply,
 	// or error — so the end mark goes out now. It says the stream ended and

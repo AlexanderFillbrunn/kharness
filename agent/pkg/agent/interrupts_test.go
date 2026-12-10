@@ -305,3 +305,7 @@ func typesOfEvents(evs []*events.Event) []events.EventType {
 	}
 	return types
 }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *offeredLLM) DefaultCapabilities() Capabilities { return Capabilities{Tools: new(true)} }
