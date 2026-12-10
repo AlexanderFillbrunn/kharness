@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	anthropicDefaultBaseURL   = "https://api.anthropic.com/v1"
 	anthropicVersion          = "2023-06-01"
 	anthropicDefaultMaxTokens = 8192
 )

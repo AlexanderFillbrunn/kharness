@@ -29,6 +29,7 @@ type OpenAISDK struct {
 	api   API
 
 	baseURL    string
+	baseURLSet bool
 	apiKey     string
 	httpClient *http.Client
 	client     openai.Client
@@ -43,7 +44,10 @@ type OpenAISDKOption func(*OpenAISDK)
 
 // WithSDKBaseURL points the client at an OpenAI-compatible endpoint.
 func WithSDKBaseURL(url string) OpenAISDKOption {
-	return func(o *OpenAISDK) { o.baseURL = strings.TrimSuffix(url, "/") }
+	return func(o *OpenAISDK) {
+		o.baseURL = strings.TrimSuffix(url, "/")
+		o.baseURLSet = true
+	}
 }
 
 // WithSDKAPI selects the wire protocol: APIOpenAIChat (the default) or
@@ -96,7 +100,6 @@ func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...OpenAISDKO
 	llm := &OpenAISDK{
 		Model:               model,
 		api:                 APIOpenAIChat,
-		baseURL:             openAIDefaultBaseURL,
 		apiKey:              apiKey,
 		httpClient:          http.DefaultClient,
 		media:               media,
@@ -105,12 +108,16 @@ func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...OpenAISDKO
 	for _, opt := range opts {
 		opt(llm)
 	}
-	llm.client = openai.NewClient(
+	clientOpts := []option.RequestOption{
 		option.WithAPIKey(llm.apiKey),
-		option.WithBaseURL(llm.baseURL),
 		option.WithHTTPClient(llm.httpClient),
 		option.WithMaxRetries(0),
-	)
+	}
+	if llm.baseURLSet {
+		// No override: the SDK's own default endpoint applies.
+		clientOpts = append(clientOpts, option.WithBaseURL(llm.baseURL))
+	}
+	llm.client = openai.NewClient(clientOpts...)
 	return llm
 }
 
@@ -440,7 +447,11 @@ func (o *OpenAISDK) CompactTranscript(ctx context.Context, t history.ModelTransc
 	if err != nil {
 		return nil, fmt.Errorf("marshal compaction request: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.baseURL+"/compactions", bytes.NewReader(body))
+	baseURL := o.baseURL
+	if baseURL == "" {
+		baseURL = openAIDefaultBaseURL
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/compactions", bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}

@@ -14,8 +14,6 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-const geminiDefaultBaseURL = "https://generativelanguage.googleapis.com/v1beta"
-
 // GeminiSDK is an LLM backed by the official google.golang.org/genai SDK,
 // speaking the generateContent API. The transcript encoder is shared with the
 // package's wire structs; SDK values cross the boundary by JSON round-trip, so
@@ -64,7 +62,6 @@ func NewGemini(apiKey, model string, media common.MediaStore, opts ...GeminiOpti
 	}
 	llm := &GeminiSDK{
 		Model:               model,
-		baseURL:             geminiDefaultBaseURL,
 		apiKey:              apiKey,
 		httpClient:          http.DefaultClient,
 		media:               media,
@@ -85,14 +82,16 @@ func (g *GeminiSDK) client(ctx context.Context) (*genai.Client, error) {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
+	httpOpts := genai.HTTPOptions{APIVersion: "v1beta"}
+	if g.baseURL != "" {
+		// No override: the SDK's own default endpoint applies.
+		httpOpts.BaseURL = g.baseURL
+	}
 	return genai.NewClient(ctx, &genai.ClientConfig{
-		APIKey:     g.apiKey,
-		Backend:    genai.BackendGeminiAPI,
-		HTTPClient: httpClient,
-		HTTPOptions: genai.HTTPOptions{
-			BaseURL:    g.baseURL,
-			APIVersion: "v1beta",
-		},
+		APIKey:      g.apiKey,
+		Backend:     genai.BackendGeminiAPI,
+		HTTPClient:  httpClient,
+		HTTPOptions: httpOpts,
 	})
 }
 

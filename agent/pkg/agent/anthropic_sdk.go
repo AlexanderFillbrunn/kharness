@@ -21,6 +21,7 @@ type AnthropicSDK struct {
 	Model string
 
 	baseURL    string
+	baseURLSet bool
 	apiKey     string
 	httpClient *http.Client
 	client     anthropic.Client
@@ -35,7 +36,10 @@ type AnthropicOption func(*AnthropicSDK)
 
 // WithAnthropicBaseURL points the client at a different Messages API root.
 func WithAnthropicBaseURL(url string) AnthropicOption {
-	return func(a *AnthropicSDK) { a.baseURL = strings.TrimSuffix(url, "/") }
+	return func(a *AnthropicSDK) {
+		a.baseURL = strings.TrimSuffix(url, "/")
+		a.baseURLSet = true
+	}
 }
 
 // WithAnthropicHTTPClient supplies the HTTP client the SDK uses for requests.
@@ -69,7 +73,6 @@ func NewAnthropic(apiKey, model string, media common.MediaStore, opts ...Anthrop
 	}
 	llm := &AnthropicSDK{
 		Model:               model,
-		baseURL:             anthropicDefaultBaseURL,
 		apiKey:              apiKey,
 		httpClient:          http.DefaultClient,
 		media:               media,
@@ -79,12 +82,16 @@ func NewAnthropic(apiKey, model string, media common.MediaStore, opts ...Anthrop
 	for _, opt := range opts {
 		opt(llm)
 	}
-	llm.client = anthropic.NewClient(
+	clientOpts := []option.RequestOption{
 		option.WithAPIKey(llm.apiKey),
-		option.WithBaseURL(llm.baseURL),
 		option.WithHTTPClient(llm.httpClient),
 		option.WithMaxRetries(0),
-	)
+	}
+	if llm.baseURLSet {
+		// No override: the SDK's own default endpoint applies.
+		clientOpts = append(clientOpts, option.WithBaseURL(llm.baseURL))
+	}
+	llm.client = anthropic.NewClient(clientOpts...)
 	return llm
 }
 
