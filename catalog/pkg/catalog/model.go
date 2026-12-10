@@ -4,9 +4,14 @@ import (
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 )
 
-// DefaultContextWindow is the context window a model unknown to the catalog
-// is assumed to have.
-const DefaultContextWindow = 32000
+// DefaultContextWindow is the context window assumed for a model the catalog
+// does not size: a model entry without context_window and a model an API does
+// not list at all. 128k matches the smallest window among the default vendor
+// models, so assuming it never overestimates what a real model accepts; a
+// model with a larger window is listed or configured, and anything smaller
+// gets a compaction request earlier than strictly necessary, which is the safe
+// direction. A catalog overrides it with its default_context_window field.
+const DefaultContextWindow = 128000
 
 // ModelLookup looks up the facts of a model by its "<source>/<name>"
 // reference. A miss is not an error: the caller falls back to DefaultModel.

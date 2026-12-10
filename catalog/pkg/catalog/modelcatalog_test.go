@@ -72,8 +72,15 @@ func TestCatalogLookupLayersCapabilities(t *testing.T) {
 	if _, ok := cat.Lookup("gpt-5"); !ok {
 		t.Error("bare name gpt-5 not found")
 	}
-	if _, ok := cat.Lookup("openai/no-such-model"); ok {
-		t.Error("an unknown model resolved")
+	// A model the API does not list resolves with the API's defaults; a ref
+	// naming an unknown API does not.
+	if m, ok := cat.Lookup("openai/no-such-model"); !ok {
+		t.Error("an unlisted model of a known API not found")
+	} else if m.API != agent.APIOpenAIChat || m.ContextWindow != DefaultContextWindow {
+		t.Errorf("openai/no-such-model = %+v, want the openai API defaults", m)
+	}
+	if _, ok := cat.Lookup("nosuchapi/whatever"); ok {
+		t.Error("a ref naming an unknown API resolved")
 	}
 }
 
