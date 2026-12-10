@@ -195,16 +195,3 @@ func TestOpenAISDKContextOverflow(t *testing.T) {
 	}
 }
 
-func TestOpenAILegacyStillPresent(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"id":"c","model":"gpt-5","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
-	}))
-	defer server.Close()
-
-	llm := NewOpenAILegacy("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
-	resp, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{})
-	if err != nil || resp.Content != "ok" {
-		t.Fatalf("legacy client: resp=%+v err=%v", resp, err)
-	}
-}

@@ -384,7 +384,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	llm := agent.NewOpenAILegacy("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(model.URL))
+	llm := agent.NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithSDKBaseURL(model.URL))
 	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]agent.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user one or more questions",
@@ -558,7 +558,7 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	}
 	// A turn needs a worker; the stub model answers one reply.
 	server := stubModel(t, sse(`data: {"id":"c1","model":"gpt-5","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`))
-	llm := agent.NewOpenAILegacy("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
+	llm := agent.NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithSDKBaseURL(server.URL))
 	chat, err := agent.NewAgentLoop(&agent.AgentConfig{}, agent.NewToolRegistry())
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
@@ -649,13 +649,13 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 		map[string]agent.ToolProvider{"local": registry},
 		nil, nil,
 		agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
-			return agent.NewOpenAILegacy(credential, name, media, agent.WithBaseURL(recorder.URL)), nil
+			return agent.NewOpenAI(credential, name, media, agent.WithSDKBaseURL(recorder.URL)), nil
 		}},
 		nil, nil,
 	)
 	persistor := common.MintIdentity(store)
 	worker, err := agent.NewArcWorker(persistor, store, resolver, inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
-		return agent.NewOpenAILegacy(credential, name, media, agent.WithBaseURL(recorder.URL)), nil
+		return agent.NewOpenAI(credential, name, media, agent.WithSDKBaseURL(recorder.URL)), nil
 	}}, nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -731,7 +731,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 	if err := registerFakeTools(registry); err != nil {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
-	llm := agent.NewOpenAILegacy("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
+	llm := agent.NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithSDKBaseURL(server.URL))
 	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]agent.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user",

@@ -1,16 +1,9 @@
 package agent
 
 import (
-	"bufio"
-	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
 	"strings"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )
 
@@ -19,18 +12,6 @@ import (
 // in openai.go. The Responses API carries the conversation as a flat `input`
 // list of items — messages, function_call and function_call_output — instead
 // of a messages array with per-call tool messages.
-
-// openAIResponsesRequest is the body of a Responses API call.
-type openAIResponsesRequest struct {
-	Model  string                 `json:"model"`
-	Input  []openAIResponsesItem  `json:"input"`
-	Tools  []openAITool           `json:"tools,omitempty"`
-	Stream bool                   `json:"stream,omitempty"`
-}
-
-// isStream reports whether the request asks for a stream, so post can set the
-// Accept header without knowing the body's concrete type.
-func (r *openAIResponsesRequest) isStream() bool { return r.Stream }
 
 // openAIResponsesItem is one entry of the `input` list or one output item.
 type openAIResponsesItem struct {
@@ -136,17 +117,6 @@ type responsesCompletion struct {
 	usage        *openAIResponsesUsage
 }
 
-func readResponsesReply(body io.Reader) (*responsesCompletion, error) {
-	var payload openAIResponsesReply
-	if err := json.NewDecoder(body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode responses reply: %w", err)
-	}
-	if payload.Error != nil {
-		return nil, &LLMError{Status: http.StatusOK, Type: payload.Error.Type, Code: payload.Error.Code, Message: payload.Error.Message}
-	}
-	return completionFromResponses(payload), nil
-}
-
 func completionFromResponses(payload openAIResponsesReply) *responsesCompletion {
 	c := &responsesCompletion{vendorID: payload.ID, model: payload.Model, usage: payload.Usage}
 	switch payload.Status {
@@ -194,77 +164,15 @@ func responsesText(content any) string {
 
 // openAIResponsesEvent is one server-sent event of a streamed /responses call.
 type openAIResponsesEvent struct {
-	Type     string                 `json:"type"`
-	Delta    string                 `json:"delta"`
-	Item     *openAIResponsesItem   `json:"item"`
-	Response *openAIResponsesReply  `json:"response"`
+	Type     string                `json:"type"`
+	Delta    string                `json:"delta"`
+	Item     *openAIResponsesItem  `json:"item"`
+	Response *openAIResponsesReply `json:"response"`
 	Error    *struct {
 		Message string `json:"message"`
 		Type    string `json:"type"`
 		Code    string `json:"code"`
 	} `json:"error"`
-}
-
-// readResponsesStream consumes the SSE stream of a /responses call, handing
-// each text delta to tokSink as it arrives.
-func readResponsesStream(ctx context.Context, body io.Reader, tokSink common.Sink[Token]) (*responsesCompletion, error) {
-	completion := &responsesCompletion{}
-
-	tokCounter := 0
-	sink := common.SinkFromFunc(func(ctx context.Context, ss ...string) {
-		for _, s := range ss {
-			tokSink.Consume(ctx, Token{Content: s, Seq: tokCounter})
-			tokCounter++
-		}
-	})
-
-	reader := bufio.NewReader(body)
-	for {
-		line, err := reader.ReadString('\n')
-		if data, ok := sseData(line); ok {
-			if data == openAIDoneSentinel {
-				break
-			}
-			var event openAIResponsesEvent
-			if err := json.Unmarshal([]byte(data), &event); err != nil {
-				return nil, fmt.Errorf("decode stream event: %w", err)
-			}
-			if event.Error != nil {
-				return nil, &LLMError{Status: http.StatusOK, Type: event.Error.Type, Code: event.Error.Code, Message: event.Error.Message}
-			}
-			switch event.Type {
-			case "response.output_text.delta":
-				completion.content += event.Delta
-				sink.Consume(ctx, event.Delta)
-			case "response.output_item.added":
-				if event.Item != nil && event.Item.Type == "function_call" {
-					completion.toolCalls = append(completion.toolCalls, openAIToolCall{
-						ID:       event.Item.CallID,
-						Type:     "function",
-						Function: openAIFunctionCall{Name: event.Item.Name, Arguments: argumentsString(event.Item.Arguments)},
-					})
-				}
-			case "response.completed":
-				if event.Response != nil {
-					done := completionFromResponses(*event.Response)
-					completion.vendorID = done.vendorID
-					completion.model = done.model
-					completion.finishReason = done.finishReason
-					completion.usage = done.usage
-					if len(done.toolCalls) > 0 {
-						completion.toolCalls = done.toolCalls
-					}
-				}
-			}
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			return nil, fmt.Errorf("read stream: %w", err)
-		}
-	}
-	return completion, nil
 }
 
 // asResponsesResponse turns a responses completion into the reply the agent
@@ -273,7 +181,7 @@ func readResponsesStream(ctx context.Context, body io.Reader, tokSink common.Sin
 // output-limit stop never does — here it always is one or the other, and the
 // provider's status_reason says which; absent that, incomplete is treated as
 // a length stop.
-func (o *OpenAI) asResponsesResponse(completion *responsesCompletion) (*LLMResponse, error) {
+func responsesAsResponse(model string, completion *responsesCompletion) (*LLMResponse, error) {
 	response := &LLMResponse{
 		ModelID:    completion.model,
 		Content:    completion.content,
@@ -281,7 +189,7 @@ func (o *OpenAI) asResponsesResponse(completion *responsesCompletion) (*LLMRespo
 		StopReason: completion.finishReason,
 	}
 	if response.ModelID == "" {
-		response.ModelID = o.Model
+		response.ModelID = model
 	}
 	if completion.vendorID != "" {
 		response.VendorID = &completion.vendorID

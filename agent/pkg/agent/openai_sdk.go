@@ -1,9 +1,12 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -30,6 +33,7 @@ type OpenAISDK struct {
 	httpClient *http.Client
 	client     openai.Client
 	media      common.MediaStore
+	taskRole   string
 
 	defaultCapabilities Capabilities
 }
@@ -57,6 +61,21 @@ func WithSDKHTTPClient(client *http.Client) OpenAISDKOption {
 // declared capabilities override these per field.
 func WithSDKCapabilities(caps Capabilities) OpenAISDKOption {
 	return func(o *OpenAISDK) { o.defaultCapabilities = o.defaultCapabilities.Or(caps) }
+}
+
+// WithSDKTaskRole carries the opening message of a task-opened arc under the
+// named role rather than `user`, for providers with an operator role such as
+// `developer`. The role must be one OpenAI accepts: user, developer or
+// system; anything else panics here rather than at request time.
+func WithSDKTaskRole(role string) OpenAISDKOption {
+	return func(o *OpenAISDK) {
+		switch role {
+		case openAIRoleUser, openAIRoleDeveloper, openAIRoleSystem:
+			o.taskRole = role
+		default:
+			panic(fmt.Sprintf("not an OpenAI message role: %q", role))
+		}
+	}
 }
 
 // DefaultCapabilities returns the client's wire-level capability defaults.
@@ -119,7 +138,7 @@ func (o *OpenAISDK) sdkEncode(ctx context.Context, t *history.ModelTranscript, o
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
-	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: openAIRoleDeveloper, media: o.media, caps: opts.Capabilities}
+	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: openAIRoleDeveloper, taskRole: o.taskRole, media: o.media, caps: opts.Capabilities}
 	messages, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return nil, nil, err
@@ -150,7 +169,20 @@ func sdkLLMError(err error) error {
 	if errors.As(err, &sdkErr) {
 		return &LLMError{Status: sdkErr.StatusCode, Type: sdkErr.Type, Code: sdkErr.Code, Message: sdkErr.Message}
 	}
-	return &LLMError{Message: err.Error()}
+	// A mid-stream error arrives wrapped in prose; the provider's error
+	// object is embedded as JSON in it.
+	msg := err.Error()
+	if i := strings.Index(msg, "{"); i >= 0 {
+		var payload struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+			Type    string `json:"type"`
+		}
+		if jerr := json.Unmarshal([]byte(msg[i:]), &payload); jerr == nil && payload.Message != "" {
+			return &LLMError{Status: http.StatusOK, Type: payload.Type, Code: payload.Code, Message: payload.Message}
+		}
+	}
+	return &LLMError{Message: msg}
 }
 
 func (o *OpenAISDK) callChat(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
@@ -229,7 +261,12 @@ func (o *OpenAISDK) streamChat(ctx context.Context, t *history.ModelTranscript, 
 	for _, index := range order {
 		completion.toolCalls = append(completion.toolCalls, *calls[index])
 	}
-	return lengthStop((&OpenAI{Model: o.Model}).asResponse(completion), completion.finishReason)
+	if completion.usage != nil && completion.usage.PromptTokens == 0 && completion.usage.CompletionTokens == 0 {
+		// An endpoint that ignores stream_options reports an empty usage
+		// object; that is no report, not a zero cost.
+		completion.usage = nil
+	}
+	return lengthStop(openAIAsResponse(o.Model, completion), completion.finishReason)
 }
 
 func toChatToolParams(tools []openAITool) []openai.ChatCompletionToolUnionParam {
@@ -249,7 +286,7 @@ func chatResponse(completion *openai.ChatCompletion, fallbackModel string) *LLMR
 	if err != nil {
 		return &LLMResponse{ModelID: fallbackModel}
 	}
-	return (&OpenAI{Model: fallbackModel}).asResponse(payloadCompletion(converted))
+	return openAIAsResponse(fallbackModel, payloadCompletion(converted))
 }
 
 // openAICompletionPayload mirrors the wire fields of an SDK chat completion.
@@ -317,7 +354,7 @@ func (o *OpenAISDK) callResponses(ctx context.Context, t *history.ModelTranscrip
 	if err != nil {
 		return nil, err
 	}
-	return (&OpenAI{Model: o.Model}).asResponsesResponse(completionFromResponses(payload))
+	return responsesAsResponse(o.Model, completionFromResponses(payload))
 }
 
 func (o *OpenAISDK) streamResponses(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
@@ -369,7 +406,7 @@ func (o *OpenAISDK) streamResponses(ctx context.Context, t *history.ModelTranscr
 	if err := stream.Err(); err != nil {
 		return nil, overflowOr(sdkLLMError(err))
 	}
-	return (&OpenAI{Model: o.Model}).asResponsesResponse(completion)
+	return responsesAsResponse(o.Model, completion)
 }
 
 func toResponseToolParams(tools []openAITool) []responses.ToolUnionParam {
@@ -381,4 +418,62 @@ func toResponseToolParams(tools []openAITool) []responses.ToolUnionParam {
 		}
 	}
 	return out
+}
+
+// CompactTranscript asks the provider's compaction endpoint to compact the
+// transcript itself, which is what the provider compaction method needs: the
+// transcript is sent as messages and the endpoint's text answer is the
+// summary. The compactions endpoint is not in the SDK's typed services, so
+// this one call goes over the SDK's HTTP client directly, in Chat Completions
+// shape.
+func (o *OpenAISDK) CompactTranscript(ctx context.Context, t history.ModelTranscript, caps Capabilities) (*LLMResponse, error) {
+	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: openAIRoleDeveloper, taskRole: o.taskRole, media: o.media, caps: o.defaultCapabilities.Or(caps)}
+	messages, err := enc.encodeTranscript(ctx, &t, "")
+	if err != nil {
+		return nil, fmt.Errorf("encode transcript: %w", err)
+	}
+
+	body, err := json.Marshal(map[string]any{
+		"model":    o.Model,
+		"messages": messages,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("marshal compaction request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.baseURL+"/compactions", bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+o.apiKey)
+
+	httpClient := o.httpClient
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("call compactions endpoint: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, overflowOr(&LLMError{Status: resp.StatusCode, Message: resp.Status})
+	}
+	payload, err := jsonConvert[openAICompletionPayload](json.RawMessage(mustReadAll(resp.Body)))
+	if err != nil {
+		return nil, err
+	}
+	return lengthStop(openAIAsResponse(o.Model, payloadCompletion(payload)), payloadFinish(payload))
+}
+
+func payloadFinish(p openAICompletionPayload) string {
+	if len(p.Choices) == 0 {
+		return ""
+	}
+	return p.Choices[0].FinishReason
+}
+
+func mustReadAll(r io.Reader) []byte {
+	raw, _ := io.ReadAll(r)
+	return raw
 }

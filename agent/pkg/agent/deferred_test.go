@@ -175,7 +175,7 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 		`"usage":{"prompt_tokens":10,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":0}}}`
 
 	send := func(t *testing.T, state *agentState) []string {
-		var captured openAIRequest
+		var captured capturedRequest
 		llm := newTestLLM(t, newTestServer(t, body, &captured))
 		tools := loop.requestTools(state)
 		if _, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{Tools: toolList(tools)}); err != nil {
