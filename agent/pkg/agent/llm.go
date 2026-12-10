@@ -117,6 +117,12 @@ type LLMToolCall struct {
 // sees the log. Projecting is a pure function of the history, and it lives
 // in pkg/history with the agent that runs it.
 type LLM interface {
+	// DefaultCapabilities returns the wire-level capability defaults of this
+	// implementation: what its API supports before the model's declared
+	// capabilities override it per field. The zero Capabilities means the
+	// implementation declares no defaults.
+	DefaultCapabilities() Capabilities
+
 	// StreamResponse and Response return a *ContextOverflowError where the
 	// provider rejects the transcript as over budget. Where the signal was a
 	// final length stop, StreamResponse returns the partial reply non-nil
@@ -145,7 +151,16 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	if err != nil {
 		return fmt.Errorf("project arc %s: %w", state.arc.ID, err)
 	}
+	// The effective capabilities of this run's model: the implementation's
+	// wire-level defaults layered under the model's declared ones, so a field
+	// the model left unset falls back to what the API supports.
+	caps := state.llm.DefaultCapabilities().Or(a.config.Model.Capabilities)
 	tools := a.requestTools(state)
+	if !caps.SupportsTools() {
+		// A model that accepts no tools array is offered none, rather than
+		// failing on the first request.
+		tools = nil
+	}
 	req := AssistantRequest{
 		ArcID:           state.arc.ID,
 		Modes:           state.modes,
@@ -170,7 +185,7 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	response, err := state.llm.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
 		Tools:        toolList(tools),
-		Capabilities: a.config.Model.Capabilities,
+		Capabilities: caps,
 	}, sink)
 	// The stream has ended however the call ended — success, partial reply,
 	// or error — so the end mark goes out now. It says the stream ended and

@@ -448,7 +448,7 @@ func TestEncodeToolsSplitsOnTheAdditionalToolsCapability(t *testing.T) {
 		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
 		MarkDeferredTool(&mcp.Tool{Name: "extra", Description: "held back", InputSchema: map[string]any{"type": "object"}}, DeferredMetaActivated),
 	}
-	tools, additional := encodeTools(set, Capabilities{AdditionalTools: true})
+	tools, additional := encodeTools(set, Capabilities{AdditionalTools: boolPtr(true)})
 	if len(tools) != 1 || tools[0].Function.Name != "top" {
 		t.Errorf("tools = %v, want only the top-level tool", encodedNames(tools))
 	}

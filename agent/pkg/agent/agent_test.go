@@ -899,3 +899,11 @@ func TestAnAskDoesNotHoldTheOriginArcOpen(t *testing.T) {
 func fixedModels(llm LLM) ModelResolver {
 	return FixedLLMResolver(llm)
 }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *cancellingLLM) DefaultCapabilities() Capabilities { return Capabilities{} }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *scriptedLLM) DefaultCapabilities() Capabilities { return Capabilities{} }

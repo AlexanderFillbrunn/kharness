@@ -51,6 +51,10 @@ type OpenAI struct {
 	// transcript that carries a media part (the encoder falls back to text
 	// placeholders only for a nil store, which a run never has).
 	media common.MediaStore
+
+	// defaultCapabilities is the wire-level capability defaults of this
+	// client, layered under the model's declared ones on every run.
+	defaultCapabilities Capabilities
 }
 
 // OpenAIOption configures an OpenAI client.
@@ -72,6 +76,17 @@ func WithHTTPClient(client *http.Client) OpenAIOption {
 func WithSystemNoteRole() OpenAIOption {
 	return func(o *OpenAI) { o.noteRole = openAIRoleSystem }
 }
+
+// WithDefaultCapabilities sets capability defaults of the client for an
+// endpoint that differs from the API's baseline — a local endpoint without
+// the compaction endpoint, say. The model's declared capabilities override
+// these per field.
+func WithDefaultCapabilities(caps Capabilities) OpenAIOption {
+	return func(o *OpenAI) { o.defaultCapabilities = o.defaultCapabilities.Or(caps) }
+}
+
+// DefaultCapabilities returns the client's wire-level capability defaults.
+func (o *OpenAI) DefaultCapabilities() Capabilities { return o.defaultCapabilities }
 
 // WithTaskRole carries the opening message of a task-opened arc under the
 // named role rather than `user`, for providers with an operator role such as
@@ -112,6 +127,9 @@ func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...OpenAIOpti
 		noteRole: openAIRoleDeveloper,
 		taskRole: openAIRoleUser,
 		media:    media,
+		// The Chat Completions API accepts a tools array; every other
+		// capability is left unset so the model's declaration decides.
+		defaultCapabilities: Capabilities{Tools: boolPtr(true)},
 	}
 	for _, opt := range opts {
 		opt(llm)

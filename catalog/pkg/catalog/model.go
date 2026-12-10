@@ -36,9 +36,9 @@ func (m MapModelCatalog) Lookup(ref string) (agent.Model, bool) {
 }
 
 // DefaultModel is the fallback for a model the catalog does not know: it
-// still runs, with the default context window, the default API and the zero
-// capabilities — the conservative set, since an unknown model is assumed to
-// support nothing beyond the basics.
+// still runs, with the default context window, the default API and every
+// capability unset — the accessors read unset as false, so an unknown model
+// is assumed to support nothing beyond what its implementation's defaults say.
 func DefaultModel(ref string) agent.Model {
 	return agent.Model{Ref: ref, API: agent.APIOpenAIChat, ContextWindow: DefaultContextWindow}
 }

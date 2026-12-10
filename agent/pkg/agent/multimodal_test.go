@@ -237,3 +237,7 @@ func TestEncoderEncodesAudioAsInputAudio(t *testing.T) {
 		t.Errorf("input_audio = %+v, want base64 wav bytes with format wav", parts[1].InputAudio)
 	}
 }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *mediaCapturingLLM) DefaultCapabilities() Capabilities { return Capabilities{} }

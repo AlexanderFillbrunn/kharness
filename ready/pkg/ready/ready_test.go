@@ -556,3 +556,15 @@ func TestPooledStopShutsThePoolDown(t *testing.T) {
 		t.Errorf("after Stop the session holds %d arcs, want 1 done arc", len(h.Arcs))
 	}
 }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *blockingLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *countingLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *fakeLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }

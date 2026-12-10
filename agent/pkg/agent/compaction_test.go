@@ -1119,3 +1119,11 @@ func TestArcWorkerWithoutStarterLeavesTheRequestStanding(t *testing.T) {
 }
 
 var _ = errors.New
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *fakeEndpointLLM) DefaultCapabilities() Capabilities { return Capabilities{} }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *fakeSummaryLLM) DefaultCapabilities() Capabilities { return Capabilities{} }

@@ -280,7 +280,7 @@ func encodeTools(set ToolSet, caps Capabilities) (tools, additional []openAITool
 		return nil, nil
 	}
 	topLevel, deferredActivated := SplitRequestTools(set.All())
-	if caps.AdditionalTools {
+	if caps.SupportsAdditionalTools() {
 		return encodeToolList(topLevel), encodeToolList(deferredActivated)
 	}
 	return encodeToolList(append(topLevel, deferredActivated...)), nil

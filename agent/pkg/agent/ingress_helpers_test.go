@@ -44,3 +44,7 @@ func typesOf(stored []*events.Event) string {
 	}
 	return strings.Join(names, ", ")
 }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *fakeLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }

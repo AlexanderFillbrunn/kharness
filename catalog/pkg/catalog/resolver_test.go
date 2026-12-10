@@ -601,3 +601,11 @@ func TestCatalogResolverBuildsFromDefinition(t *testing.T) {
 		t.Errorf("unknown id = %v, want ErrNotFound", err)
 	}
 }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *namedLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake stubLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }

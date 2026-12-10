@@ -488,3 +488,7 @@ func TestAnAnswerToASupersededQuestionIsRefused(t *testing.T) {
 		t.Error("the task was handed input it had not asked for")
 	}
 }
+
+// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// capabilities of its own.
+func (fake *scriptLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
