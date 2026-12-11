@@ -368,6 +368,11 @@ func (o *OpenAIChat) encodeTranscript(ctx context.Context, transcript *history.M
 		case history.ModelAssistantMessage:
 			return encodeAssistant(m)
 
+		case history.ModelAdditionalToolsMessage:
+			// Chat Completions has no additional-tools channel; the activated
+			// tools are already in the single tools array.
+			return nil, nil
+
 		case history.ModelToolMessage:
 			// A tool result carries text only: the wire has no media part for
 			// the tool role, so media degrades to a placeholder via PartsText.

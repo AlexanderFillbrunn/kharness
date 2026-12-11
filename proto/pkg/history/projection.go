@@ -37,6 +37,11 @@ const (
 	// Which role carries it to a provider is the encoder's decision, so the
 	// projection leaves it in a role of its own. See ENCODING.md.
 	ModelRoleNote ModelMessageRole = "NOTE"
+	// ModelRoleAdditionalTools marks a deferred-tool activation declared at
+	// this position: the tools it names became available to the model here.
+	// Providers with a native channel transcribe it as an item at this
+	// position; the rest fold the named tools into their single tool array.
+	ModelRoleAdditionalTools ModelMessageRole = "ADDITIONAL_TOOLS"
 )
 
 // ModelMessage is one entry in a model transcript. The unexported method keeps
@@ -108,6 +113,19 @@ const (
 // Synthesized reports whether the projection invented this outcome rather than
 // reading it from the log.
 func (o ModelToolOutcome) Synthesized() bool { return o == ModelToolOutcomePending }
+
+// ModelAdditionalToolsMessage is a deferred-tool activation transcribed at the
+// position its ACTIVATE_DEFERRED_TOOLS event happened. ToolNames names the
+// tools that became available; the encoder resolves their definitions from the
+// request's tool set, so the message itself carries no schemas.
+type ModelAdditionalToolsMessage struct {
+	ToolNames []string
+}
+
+// Role reports that the message is a deferred-tool activation.
+func (ModelAdditionalToolsMessage) Role() ModelMessageRole { return ModelRoleAdditionalTools }
+
+func (ModelAdditionalToolsMessage) modelMessage() {}
 
 // ModelToolMessage returns the outcome of one tool call to the model.
 type ModelToolMessage struct {
@@ -698,6 +716,12 @@ func (p *projector) keepArc(arc *Arc) {
 	// and none is coming".
 	stoppedSeq, stopped := arcEnd(arc)
 	tasks := p.history.TasksOfArc(arc.ID)
+	for _, activation := range arc.Activations {
+		if p.aboveCeiling(activation.Seq) {
+			continue
+		}
+		p.emit(activation.Seq, 0, ModelAdditionalToolsMessage{ToolNames: activation.ToolNames})
+	}
 	for _, message := range arc.Responses {
 		if p.aboveCeiling(message.Seq) {
 			continue

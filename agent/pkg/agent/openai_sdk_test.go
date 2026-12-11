@@ -13,6 +13,8 @@ import (
 
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
+	"fillbrunn.ai/kube-agent/proto/pkg/events"
+	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 func TestOpenAIChat(t *testing.T) {
@@ -236,7 +238,7 @@ func TestOpenAIResponsesCompact(t *testing.T) {
 	}
 }
 
-func TestOpenAIResponsesSendsActivatedDeferredToolsAsAdditionalTools(t *testing.T) {
+func TestOpenAIResponsesTranscribesActivationsAtTheirPosition(t *testing.T) {
 	var gotBody struct {
 		Tools []struct {
 			Name string `json:"name"`
@@ -257,42 +259,67 @@ func TestOpenAIResponsesSendsActivatedDeferredToolsAsAdditionalTools(t *testing.
 
 	set := toolList{
 		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
-		MarkDeferredTool(&mcp.Tool{Name: "extra", Description: "activated", InputSchema: map[string]any{"type": "object"}}, DeferredMetaActivated),
+		MarkDeferredTool(&mcp.Tool{Name: "extra", Description: "deferred", InputSchema: map[string]any{"type": "object"}}, DeferredMetaActivated),
 	}
+	// The activation sits between the tool result and the follow-up user
+	// message, where its event happened.
+	transcript := &history.ModelTranscript{Messages: []history.ModelMessage{
+		history.ModelTextMessage{MessageRole: history.ModelRoleUser, Parts: events.TextContent("list the pods")},
+		history.ModelToolMessage{ToolCallID: "call-log-1", Outcome: history.ModelToolOutcomeSuccess, Parts: events.TextContent("pod/a running")},
+		history.ModelAdditionalToolsMessage{ToolNames: []string{"extra"}},
+		history.ModelTextMessage{MessageRole: history.ModelRoleUser, Parts: events.TextContent("and pod b?")},
+	}}
+
 	llm := NewOpenAIResponses("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithCapabilities(Capabilities{AdditionalTools: new(true)}))
-	if _, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{Tools: set}); err != nil {
+	if _, err := llm.Response(context.Background(), transcript, &LLMOptions{Tools: set}); err != nil {
 		t.Fatalf("Response: %v", err)
 	}
 	if len(gotBody.Tools) != 1 || gotBody.Tools[0].Name != "top" {
 		t.Errorf("top-level tools = %+v, want only the always-offered tool", gotBody.Tools)
 	}
-	var additional []string
-	for _, item := range gotBody.Input {
+	var additionalAt = -1
+	var additionalNames []string
+	for i, item := range gotBody.Input {
 		if item.Type == "additional_tools" {
+			additionalAt = i
 			for _, tool := range item.Tools {
-				additional = append(additional, tool.Name)
+				additionalNames = append(additionalNames, tool.Name)
 			}
 		}
 	}
-	if len(additional) != 1 || additional[0] != "extra" {
-		t.Errorf("additional_tools item = %v, want the activated deferred tool", additional)
+	if len(additionalNames) != 1 || additionalNames[0] != "extra" {
+		t.Fatalf("additional_tools item = %v, want the activated tool", additionalNames)
+	}
+	// Input: user, tool result, additional_tools, user — the item sits at
+	// index 2, not at the end.
+	if additionalAt != 2 {
+		t.Errorf("additional_tools item at input index %d, want 2 (its event position), input = %+v", additionalAt, gotBody.Input)
 	}
 
-	// Without the capability the activated tool is appended to the single array.
+	// Without the capability the activated tool is appended to the single
+	// tools array and no additional_tools item is sent.
+	var gotBody2 struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+		Input []struct {
+			Type string `json:"type"`
+		} `json:"input"`
+	}
 	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewDecoder(r.Body).Decode(&gotBody)
+		json.NewDecoder(r.Body).Decode(&gotBody2)
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"id":"resp_1","model":"gpt-5","status":"completed","output":[]}`)
 	}))
 	defer server2.Close()
 	llm = NewOpenAIResponses("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server2.URL))
-	if _, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{Tools: set}); err != nil {
+	if _, err := llm.Response(context.Background(), transcript, &LLMOptions{Tools: set}); err != nil {
 		t.Fatalf("Response: %v", err)
 	}
-	if len(gotBody.Tools) != 2 {
-		t.Errorf("top-level tools = %d, want both tools appended without the channel", len(gotBody.Tools))
+	if len(gotBody2.Tools) != 2 {
+		t.Errorf("top-level tools = %d, want both tools appended without the channel", len(gotBody2.Tools))
 	}
-	for _, item := range gotBody.Input {
+	for _, item := range gotBody2.Input {
 		if item.Type == "additional_tools" {
 			t.Error("an additional_tools item was sent without the capability")
 		}

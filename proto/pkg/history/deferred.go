@@ -21,7 +21,8 @@ func (h *History) applyActivateDeferredTools(ev *events.Event, state *FoldState)
 	if ev.CorrelationID == nil {
 		return fmt.Errorf("event %q of type %q has no correlation ID", ev.ID, ev.Typ)
 	}
-	if _, ok := state.arcs[*ev.CorrelationID]; !ok {
+	arc, ok := state.arcs[*ev.CorrelationID]
+	if !ok {
 		return fmt.Errorf("no arc with ID=%s found for deferred tool activation", *ev.CorrelationID)
 	}
 	if h.ActivatedDeferredTools == nil {
@@ -30,6 +31,7 @@ func (h *History) applyActivateDeferredTools(ev *events.Event, state *FoldState)
 	for _, name := range pl.ToolNames {
 		h.ActivatedDeferredTools[name] = true
 	}
+	arc.Activations = append(arc.Activations, DeferredActivation{Seq: ev.Seq, ToolNames: pl.ToolNames})
 	return nil
 }
 

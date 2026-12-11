@@ -77,3 +77,45 @@ func TestFoldRejectsActivationForAnUnknownArc(t *testing.T) {
 		t.Fatal("activation against an unknown arc folded without error")
 	}
 }
+
+// An ACTIVATE_DEFERRED_TOOLS record is transcribed as a ModelAdditionalToolsMessage
+// in the position its event happened, not folded into a set at the end.
+func TestProjectionTranscribesActivationsInPlace(t *testing.T) {
+	start := time.Date(2026, time.November, 19, 9, 0, 0, 0, time.UTC)
+	arc1 := "arc-1"
+	arc2 := "arc-2"
+	user := users.Actor{UserID: "user-1", TenantID: "tenant-1"}
+
+	log := []*events.Event{
+		{ID: arc1, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("hi"), Actor: user}},
+		{ID: "act-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.ActivateDeferredToolsEventType, CorrelationID: &arc1, Payload: events.ActivateDeferredToolsPayload{ToolNames: []string{"list_pods"}}},
+		{ID: arc2, Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.UserMessageEventType, CorrelationID: &arc2, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("again"), Actor: user}},
+	}
+
+	h := foldEvents(t, log)
+	transcript, err := h.Project(arc2, DefaultModes())
+	if err != nil {
+		t.Fatalf("Project: %v", err)
+	}
+	pos := -1
+	var names []string
+	for i, m := range transcript.Messages {
+		if a, ok := m.(ModelAdditionalToolsMessage); ok {
+			pos = i
+			names = a.ToolNames
+		}
+	}
+	if pos < 0 {
+		t.Fatalf("no ModelAdditionalToolsMessage in %+v", transcript.Messages)
+	}
+	if len(names) != 1 || names[0] != "list_pods" {
+		t.Errorf("names = %v, want [list_pods]", names)
+	}
+	// Messages: user "hi", activation, user "again" — the activation sits at
+	// index 1, its event position, not at the end.
+	// The activation sits at its event position — after arc-1's opening and
+	// note, before arc-2's message — not at the end of the transcript.
+	if pos != len(transcript.Messages)-2 {
+		t.Errorf("activation at index %d of %d messages, want the second-to-last (its event position)", pos, len(transcript.Messages))
+	}
+}

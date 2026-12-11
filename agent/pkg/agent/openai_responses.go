@@ -96,19 +96,15 @@ func (o *OpenAIResponses) responsesParams(ctx context.Context, t *history.ModelT
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
-	input, err := o.encodeTranscript(ctx, t, opts.SystemPrompt)
+	input, err := o.encodeTranscript(ctx, t, opts.SystemPrompt, opts.Tools)
 	if err != nil {
 		return responses.ResponseNewParams{}, err
-	}
-	tools, additional := o.encodeTools(opts.Tools)
-	if additional != nil {
-		input = append(input, *additional)
 	}
 	params := responses.ResponseNewParams{
 		Model: shared.ResponsesModel(o.Model),
 		Input: responses.ResponseNewParamsInputUnion{OfInputItemList: input},
 	}
-	if len(tools) > 0 {
+	if tools := o.encodeTools(opts.Tools); len(tools) > 0 {
 		params.Tools = tools
 	}
 	return params, nil
@@ -233,7 +229,7 @@ func responsesReplyResponse(reply *responses.Response, fallbackModel string) *LL
 // transcript: the transcript goes as the flat input list the Responses API
 // uses, and the reply is read like any other Responses reply.
 func (o *OpenAIResponses) CompactTranscript(ctx context.Context, t history.ModelTranscript) (*LLMResponse, error) {
-	input, err := o.encodeTranscript(ctx, &t, "")
+	input, err := o.encodeTranscript(ctx, &t, "", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -256,8 +252,32 @@ func (o *OpenAIResponses) CompactTranscript(ctx context.Context, t history.Model
 // prepended as a system message. Notes are not, since a note belongs at the
 // position it was raised. It decides how the transcript is carried, never what
 // the model is told.
-func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string) (responses.ResponseInputParam, error) {
+func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string, set ToolSet) (responses.ResponseInputParam, error) {
 	vendorIDs := vendorToolCallIDs(transcript)
+
+	// additionalToolsItem resolves an activation's tool names against the
+	// request's tool set and renders them as an additional_tools input item.
+	// With no tool set (compaction) there is nothing to resolve, so the
+	// activation is not transcribed.
+	additionalToolsItem := func(names []string) *responses.ResponseInputItemUnionParam {
+		if set == nil || !o.capabilities.SupportsAdditionalTools() {
+			return nil
+		}
+		var defs []*mcp.Tool
+		for _, tool := range set.All() {
+			for _, name := range names {
+				if tool.Name == name {
+					defs = append(defs, tool)
+				}
+			}
+		}
+		if len(defs) == 0 {
+			return nil
+		}
+		return &responses.ResponseInputItemUnionParam{OfAdditionalTools: &responses.ResponseInputItemAdditionalToolsParam{
+			Tools: encodeResponseToolList(defs),
+		}}
+	}
 
 	// messageItem renders a plain text message as one input item.
 	messageItem := func(role responses.EasyInputMessageRole, text string) responses.ResponseInputItemUnionParam {
@@ -342,6 +362,15 @@ func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *hist
 			}
 			return items, nil
 
+		case history.ModelAdditionalToolsMessage:
+			// A deferred-tool activation becomes an additional_tools item at
+			// this position in the input, so the prefix before it stays stable
+			// for the provider's cache.
+			if item := additionalToolsItem(m.ToolNames); item != nil {
+				return []responses.ResponseInputItemUnionParam{*item}, nil
+			}
+			return nil, nil
+
 		case history.ModelToolMessage:
 			// A tool result carries text only: the wire has no media part for a
 			// function_call_output, so media degrades to a placeholder via
@@ -374,16 +403,15 @@ func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *hist
 // the top-level array's prefix stays byte-identical across activations, which
 // is what the provider's prefix cache keys on. Without the channel, the
 // activated tools are appended to the top-level array.
-func (o *OpenAIResponses) encodeTools(set ToolSet) (tools []responses.ToolUnionParam, additional *responses.ResponseInputItemUnionParam) {
+func (o *OpenAIResponses) encodeTools(set ToolSet) []responses.ToolUnionParam {
 	topLevel, deferred := splitRequestTools(set, o.capabilities)
-	tools = encodeResponseToolList(topLevel)
-	if o.capabilities.SupportsAdditionalTools() && len(deferred) > 0 {
-		additional = &responses.ResponseInputItemUnionParam{OfAdditionalTools: &responses.ResponseInputItemAdditionalToolsParam{
-			Tools: encodeResponseToolList(deferred),
-		}}
-		return tools, additional
+	if o.capabilities.SupportsAdditionalTools() {
+		// Activated deferred tools are transcribed as additional_tools input
+		// items at their activation positions; the top-level array stays
+		// prefix-stable.
+		return encodeResponseToolList(topLevel)
 	}
-	return append(tools, encodeResponseToolList(deferred)...), nil
+	return encodeResponseToolList(append(topLevel, deferred...))
 }
 
 // encodeResponseToolList renders one tool list in the Responses wire format.

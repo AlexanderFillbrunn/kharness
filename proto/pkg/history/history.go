@@ -309,6 +309,13 @@ const (
 // task event written AsMessage — including its responses and other events.
 // Every other record carries the arc's ID as its correlation ID, which is what
 // nests it here.
+// DeferredActivation is one ACTIVATE_DEFERRED_TOOLS record as folded: where
+// in the arc it happened (Seq) and which tools it declared (ToolNames).
+type DeferredActivation struct {
+	Seq       int      `json:"seq"`
+	ToolNames []string `json:"tool_names"`
+}
+
 type Arc struct {
 	// ID is the correlation ID every record in this arc is tagged with.
 	ID string `json:"id"`
@@ -341,6 +348,11 @@ type Arc struct {
 	// Closed is set once the agent closed the arc, and is nil while it is
 	// open. An arc can only be closed once.
 	Closed *ArcClosed `json:"closed,omitempty"`
+
+	// Activations are the deferred-tool activations declared inside this
+	// arc, at the event's own sequence, so the projection can transcribe
+	// them at the position they happened.
+	Activations []DeferredActivation `json:"activations,omitempty"`
 
 	// Responses are the agent's replies within this arc, in order. One arc can
 	// produce several, since each round of tool calls yields another message.
