@@ -308,10 +308,10 @@ const (
 	// the arc until a human answers.
 	opInterrupt
 	// opSearchTools is a call to the search_tools tool: it activates deferred
-	// tools on the arc, recorded as ACTIVATE_DEFERRED_TOOLS.
+	// tools on the arc, recorded as a DEFERRED_TOOLS_DELTA.
 	opSearchTools
 	// opRemoveTools is a call to the remove_tools tool: it withdraws activated
-	// deferred tools, recorded as DEACTIVATE_DEFERRED_TOOLS.
+	// deferred tools, recorded as DEFERRED_TOOLS_DELTA.
 	opRemoveTools
 )
 

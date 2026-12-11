@@ -8,7 +8,7 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
-// An ACTIVATE_DEFERRED_TOOLS record folds into the session-level set of
+// A DEFERRED_TOOLS_DELTA record folds into the session-level set of
 // activated names, and activating a name twice changes nothing. It is
 // session-level because each user message opens a new arc: the activation in
 // one arc must be in force for the next.
@@ -19,9 +19,9 @@ func TestFoldCollectsActivatedDeferredToolsSessionWide(t *testing.T) {
 
 	log := []*events.Event{
 		{ID: arc1, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("hi"), Actor: user}},
-		{ID: "act-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.ActivateDeferredToolsEventType, CorrelationID: &arc1, Payload: events.ActivateDeferredToolsPayload{ToolNames: []string{"restart_deployment", "list_pods"}}},
+		{ID: "act-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.DeferredToolsDeltaEventType, CorrelationID: &arc1, Payload: events.DeferredToolsDeltaPayload{Activated: []string{"restart_deployment", "list_pods"}}},
 		{ID: arc2, Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.UserMessageEventType, CorrelationID: &arc2, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("again"), Actor: user}},
-		{ID: "act-2", Seq: 3, Timestamp: start.Add(3 * time.Second), Typ: events.ActivateDeferredToolsEventType, CorrelationID: &arc2, Payload: events.ActivateDeferredToolsPayload{ToolNames: []string{"list_pods", "scale"}}},
+		{ID: "act-2", Seq: 3, Timestamp: start.Add(3 * time.Second), Typ: events.DeferredToolsDeltaEventType, CorrelationID: &arc2, Payload: events.DeferredToolsDeltaPayload{Activated: []string{"list_pods", "scale"}}},
 	}
 
 	h := foldEvents(t, log)
@@ -37,8 +37,9 @@ func TestFoldCollectsActivatedDeferredToolsSessionWide(t *testing.T) {
 	}
 }
 
-// A DEACTIVATE_DEFERRED_TOOLS record removes names from the session-level set;
-// removing a name that is not active changes nothing.
+// The deactivated side of a DEFERRED_TOOLS_DELTA record removes names from the
+// session-level set; removing a name that is not active changes nothing. One
+// event can carry both sides at once.
 func TestFoldDeactivatesDeferredTools(t *testing.T) {
 	start := time.Date(2026, time.November, 19, 9, 0, 0, 0, time.UTC)
 	arc := "arc-1"
@@ -46,8 +47,8 @@ func TestFoldDeactivatesDeferredTools(t *testing.T) {
 
 	log := []*events.Event{
 		{ID: arc, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("hi"), Actor: user}},
-		{ID: "act-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.ActivateDeferredToolsEventType, CorrelationID: &arc, Payload: events.ActivateDeferredToolsPayload{ToolNames: []string{"restart_deployment", "list_pods", "scale"}}},
-		{ID: "deact-1", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.DeactivateDeferredToolsEventType, CorrelationID: &arc, Payload: events.DeactivateDeferredToolsPayload{ToolNames: []string{"list_pods", "never-active"}}},
+		{ID: "act-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.DeferredToolsDeltaEventType, CorrelationID: &arc, Payload: events.DeferredToolsDeltaPayload{Activated: []string{"restart_deployment", "list_pods", "scale"}}},
+		{ID: "deact-1", Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.DeferredToolsDeltaEventType, CorrelationID: &arc, Payload: events.DeferredToolsDeltaPayload{Deactivated: []string{"list_pods", "never-active"}}},
 	}
 
 	h := foldEvents(t, log)
@@ -65,20 +66,20 @@ func TestFoldDeactivatesDeferredTools(t *testing.T) {
 	}
 }
 
-// An activation against an arc the fold does not know is rejected, like the
+// A delta against an arc the fold does not know is rejected, like the
 // other arc-scoped records.
-func TestFoldRejectsActivationForAnUnknownArc(t *testing.T) {
+func TestFoldRejectsDeltaForAnUnknownArc(t *testing.T) {
 	start := time.Date(2026, time.November, 19, 9, 0, 0, 0, time.UTC)
 	missing := "no-such-arc"
 	_, err := Replay([]*events.Event{
-		{ID: "act-1", Seq: 0, Timestamp: start, Typ: events.ActivateDeferredToolsEventType, CorrelationID: &missing, Payload: events.ActivateDeferredToolsPayload{ToolNames: []string{"list_pods"}}},
+		{ID: "delta-1", Seq: 0, Timestamp: start, Typ: events.DeferredToolsDeltaEventType, CorrelationID: &missing, Payload: events.DeferredToolsDeltaPayload{Activated: []string{"list_pods"}}},
 	})
 	if err == nil {
-		t.Fatal("activation against an unknown arc folded without error")
+		t.Fatal("delta against an unknown arc folded without error")
 	}
 }
 
-// An ACTIVATE_DEFERRED_TOOLS record is transcribed as a ModelAdditionalToolsMessage
+// A DEFERRED_TOOLS_DELTA record is transcribed as a ModelAdditionalToolsMessage
 // in the position its event happened, not folded into a set at the end.
 func TestProjectionTranscribesActivationsInPlace(t *testing.T) {
 	start := time.Date(2026, time.November, 19, 9, 0, 0, 0, time.UTC)
@@ -88,7 +89,7 @@ func TestProjectionTranscribesActivationsInPlace(t *testing.T) {
 
 	log := []*events.Event{
 		{ID: arc1, Seq: 0, Timestamp: start, Typ: events.UserMessageEventType, CorrelationID: &arc1, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("hi"), Actor: user}},
-		{ID: "act-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.ActivateDeferredToolsEventType, CorrelationID: &arc1, Payload: events.ActivateDeferredToolsPayload{ToolNames: []string{"list_pods"}}},
+		{ID: "act-1", Seq: 1, Timestamp: start.Add(time.Second), Typ: events.DeferredToolsDeltaEventType, CorrelationID: &arc1, Payload: events.DeferredToolsDeltaPayload{Activated: []string{"list_pods"}}},
 		{ID: arc2, Seq: 2, Timestamp: start.Add(2 * time.Second), Typ: events.UserMessageEventType, CorrelationID: &arc2, Actor: user, Payload: events.UserMessagePayload{Content: events.TextContent("again"), Actor: user}},
 	}
 

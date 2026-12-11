@@ -15,7 +15,7 @@ import (
 // DeferredToolMetaKey is the mcp.Tool _meta key that marks a tool as deferred.
 // A tool source stamps it with deferredMetaBinding when the agent definition
 // binds the tool as deferred; the agent stamps the copy it offers the model
-// with deferredMetaActivated once an ACTIVATE_DEFERRED_TOOLS record has
+// with deferredMetaActivated once an DEFERRED_TOOLS_DELTA record has
 // activated the tool on the arc. The marker never reaches the model: encoders
 // read only name, description and schema.
 const DeferredToolMetaKey = "kharness/deferred"
@@ -188,10 +188,10 @@ func SplitRequestTools(tools []*mcp.Tool) (topLevel, deferredActivated []*mcp.To
 }
 
 // searchDeferredTools runs a search_tools call: it matches the query against
-// the deferred tools, records an ACTIVATE_DEFERRED_TOOLS event for the matches
-// on the arc, and settles the call with what was activated. The activation and
-// the call's result go in one write, so a worker that dies between them leaves
-// neither.
+// the deferred tools, records a DEFERRED_TOOLS_DELTA event for the activated
+// matches on the arc, and settles the call with what was activated. The delta
+// and the call's result go in one write, so a worker that dies between them
+// leaves neither.
 func (a AgentLoop) searchDeferredTools(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
 	query, _ := stringArg(args, "query")
 	matches := a.matchDeferredTools(query, state.history.ActiveDeferredTools())
@@ -203,9 +203,9 @@ func (a AgentLoop) searchDeferredTools(ctx context.Context, call *history.ToolCa
 			names = append(names, tool.Name)
 		}
 		evs = append(evs, &events.Event{
-			Typ:           events.ActivateDeferredToolsEventType,
+			Typ:           events.DeferredToolsDeltaEventType,
 			CorrelationID: &state.arc.ID,
-			Payload:       events.ActivateDeferredToolsPayload{ToolNames: names},
+			Payload:       events.DeferredToolsDeltaPayload{Activated: names},
 		})
 	}
 	evs = append(evs, callResult(call, ToolOutcome{Result: searchResult(query, matches)}, state.arc.ID))
@@ -245,7 +245,7 @@ func searchResult(query string, matches []*mcp.Tool) string {
 }
 
 // removeDeferredTools runs a remove_tools call: it withdraws the named tools
-// from the session's activated set, recording a DEACTIVATE_DEFERRED_TOOLS event
+// from the session's activated set, recording a DEFERRED_TOOLS_DELTA event
 // for the ones that were active, and settles the call with what was removed.
 // The event and the call's result go in one write, like searchDeferredTools.
 func (a AgentLoop) removeDeferredTools(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
@@ -262,9 +262,9 @@ func (a AgentLoop) removeDeferredTools(ctx context.Context, call *history.ToolCa
 	var evs []*events.Event
 	if len(removed) > 0 {
 		evs = append(evs, &events.Event{
-			Typ:           events.DeactivateDeferredToolsEventType,
+			Typ:           events.DeferredToolsDeltaEventType,
 			CorrelationID: &state.arc.ID,
-			Payload:       events.DeactivateDeferredToolsPayload{ToolNames: removed},
+			Payload:       events.DeferredToolsDeltaPayload{Deactivated: removed},
 		})
 	}
 	evs = append(evs, callResult(call, ToolOutcome{Result: removeResult(names, removed)}, state.arc.ID))

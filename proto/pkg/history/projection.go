@@ -120,7 +120,7 @@ const (
 func (o ModelToolOutcome) Synthesized() bool { return o == ModelToolOutcomePending }
 
 // ModelAdditionalToolsMessage is a deferred-tool activation transcribed at the
-// position its ACTIVATE_DEFERRED_TOOLS event happened. ToolNames names the
+// position its DEFERRED_TOOLS_DELTA event happened. ToolNames names the
 // tools that became available; the encoder resolves their definitions from the
 // request's tool set, so the message itself carries no schemas.
 type ModelAdditionalToolsMessage struct {
@@ -133,7 +133,7 @@ func (ModelAdditionalToolsMessage) Role() ModelMessageRole { return ModelRoleAdd
 func (ModelAdditionalToolsMessage) modelMessage() {}
 
 // ModelRemovedToolsMessage is a deferred-tool withdrawal transcribed at the
-// position its DEACTIVATE_DEFERRED_TOOLS event happened. The named tools are no
+// position its DEDEFERRED_TOOLS_DELTA event happened. The named tools are no
 // longer active for requests after this point.
 type ModelRemovedToolsMessage struct {
 	ToolNames []string
@@ -733,17 +733,16 @@ func (p *projector) keepArc(arc *Arc) {
 	// and none is coming".
 	stoppedSeq, stopped := arcEnd(arc)
 	tasks := p.history.TasksOfArc(arc.ID)
-	for _, activation := range arc.Activations {
-		if p.aboveCeiling(activation.Seq) {
+	for _, change := range arc.DeferredToolChanges {
+		if p.aboveCeiling(change.Seq) {
 			continue
 		}
-		p.emit(activation.Seq, 0, ModelAdditionalToolsMessage{ToolNames: activation.ToolNames})
-	}
-	for _, withdrawal := range arc.Deactivations {
-		if p.aboveCeiling(withdrawal.Seq) {
-			continue
+		if len(change.Activated) > 0 {
+			p.emit(change.Seq, 0, ModelAdditionalToolsMessage{ToolNames: change.Activated})
 		}
-		p.emit(withdrawal.Seq, 0, ModelRemovedToolsMessage{ToolNames: withdrawal.ToolNames})
+		if len(change.Deactivated) > 0 {
+			p.emit(change.Seq, 0, ModelRemovedToolsMessage{ToolNames: change.Deactivated})
+		}
 	}
 	for _, message := range arc.Responses {
 		if p.aboveCeiling(message.Seq) {

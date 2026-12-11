@@ -68,7 +68,7 @@ func TestRequestToolsSplitsTopLevelFromActivatedDeferred(t *testing.T) {
 	}
 
 	activated := &agentState{
-		history: historyWithActivations("restart_deployment", "scale"),
+		history: historyWithActivatedTools("restart_deployment", "scale"),
 		arc:     &history.Arc{ID: "arc-1"},
 	}
 	got = toolNamesOf(loop.requestTools(activated))
@@ -196,7 +196,7 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 	}
 
 	activated := &agentState{
-		history: historyWithActivations("scale", "restart_deployment"),
+		history: historyWithActivatedTools("scale", "restart_deployment"),
 		arc:     &history.Arc{ID: "arc-1"},
 	}
 	got = send(t, activated)
@@ -208,7 +208,7 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 	// After a deactivation the tool drops off the tail; the top-level prefix
 	// is unchanged.
 	afterRemoval := &agentState{
-		history: historyWithActivations("scale"),
+		history: historyWithActivatedTools("scale"),
 		arc:     &history.Arc{ID: "arc-1"},
 	}
 	got = send(t, afterRemoval)
@@ -239,9 +239,9 @@ func TestMatchDeferredTools(t *testing.T) {
 	}
 }
 
-// historyWithActivations builds a history whose one arc carries an activation
-// record per name, so the derived active set contains them.
-func historyWithActivations(names ...string) *history.History {
-	arc := &history.Arc{ID: "arc-1", Activations: []history.DeferredActivation{{Seq: 1, ToolNames: names}}}
+// historyWithActivatedTools builds a history whose one arc carries one delta
+// record activating the names, so the derived active set contains them.
+func historyWithActivatedTools(names ...string) *history.History {
+	arc := &history.Arc{ID: "arc-1", DeferredToolChanges: []history.DeferredToolChange{{Seq: 1, Activated: names}}}
 	return &history.History{Arcs: []*history.Arc{arc}}
 }

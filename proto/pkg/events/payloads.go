@@ -512,27 +512,17 @@ func (CompactedPayload) EventType() EventType {
 }
 func (CompactedPayload) eventPayload() {}
 
-// ActivateDeferredToolsPayload records that the search_tools call named by the
-// event's causation ID activated deferred tools: each name is a tool that was
-// deferred at binding time and is declared to the model from here on, on this
-// arc's branch. The event correlates to the arc the activation belongs to.
-type ActivateDeferredToolsPayload struct {
-	ToolNames []string `json:"tool_names"`
+// DeferredToolsDeltaPayload records one change to the session's deferred-tool
+// set: the names activated and the names withdrawn by a search_tools or
+// remove_tools call, either side possibly empty. The event correlates to the
+// arc the call ran in; the change itself is session-level and stays in force
+// for the arcs that follow.
+type DeferredToolsDeltaPayload struct {
+	Activated   []string `json:"activated,omitempty"`
+	Deactivated []string `json:"deactivated,omitempty"`
 }
 
-func (ActivateDeferredToolsPayload) EventType() EventType {
-	return ActivateDeferredToolsEventType
+func (DeferredToolsDeltaPayload) EventType() EventType {
+	return DeferredToolsDeltaEventType
 }
-func (ActivateDeferredToolsPayload) eventPayload() {}
-
-// DeactivateDeferredToolsPayload records that deferred tools activated earlier
-// are withdrawn from the model again, the inverse of ActivateDeferredToolsPayload.
-// The event correlates to the arc the remove_tools call ran in.
-type DeactivateDeferredToolsPayload struct {
-	ToolNames []string `json:"tool_names"`
-}
-
-func (DeactivateDeferredToolsPayload) EventType() EventType {
-	return DeactivateDeferredToolsEventType
-}
-func (DeactivateDeferredToolsPayload) eventPayload() {}
+func (DeferredToolsDeltaPayload) eventPayload() {}
