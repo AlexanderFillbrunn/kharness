@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"unicode"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
@@ -50,24 +51,60 @@ func (EnvSecretStore) Get(ctx context.Context, key string) (string, error) {
 	return "", fmt.Errorf("common: no secret %q for actor %s/%s", key, actor.TenantID, actor.UserID)
 }
 
-// envName builds the variable name for a tenant, user and key, each
-// uppercased with '-', '.', ' ' and '/' mapped to '_'.
+// envName builds the variable name for a tenant, user and key.
 func envName(tenant, user, key string) string {
-	up := func(s string) string {
-		out := []rune(s)
-		for i, r := range out {
-			if r == '-' || r == '.' || r == ' ' || r == '/' {
-				out[i] = '_'
-			}
-		}
-		return strings.ToUpper(string(out))
-	}
-	name := up(key)
+	name := EnvVarName(key)
 	if user != "" {
-		name = up(user) + "_" + name
+		name = EnvVarName(user) + "_" + name
 	}
 	if tenant != "" {
-		name = up(tenant) + "_" + name
+		name = EnvVarName(tenant) + "_" + name
 	}
 	return name
+}
+
+// EnvVarName sanitizes s into an environment variable name: upper-cased, with
+// every rune that is not a letter or digit mapped to '_'. It is the one
+// sanitization rule for provider names and MCP auth keys alike.
+func EnvVarName(s string) string {
+	out := []rune(strings.ToUpper(s))
+	for i, r := range out {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			out[i] = '_'
+		}
+	}
+	return string(out)
+}
+
+// APIKeyEnvVar returns the environment variable holding the credential of the
+// named catalog API key: <API-KEY>_API_KEY. The wire protocol is not part of
+// the name, so every protocol of one provider (openai-responses and
+// openai-chat, say) shares a single key.
+func APIKeyEnvVar(apiKey string) string {
+	return EnvVarName(apiKey) + "_API_KEY"
+}
+
+// ModelRefEnvStore resolves model credentials through a SecretStore: a
+// "<api>/<model>" ref maps to the env var derived from its API key, so one
+// credential serves every model and every wire protocol of that provider.
+type ModelRefEnvStore struct {
+	secrets SecretStore
+}
+
+// NewModelRefEnvStore returns a resolver that reads credentials from secrets.
+func NewModelRefEnvStore(secrets SecretStore) ModelRefEnvStore {
+	return ModelRefEnvStore{secrets: secrets}
+}
+
+// Credential resolves the credential for ref. The per-actor layering of the
+// wrapped store applies to the derived variable as to any other key.
+func (s ModelRefEnvStore) Credential(ctx context.Context, ref string) (string, error) {
+	api, _, ok := strings.Cut(ref, "/")
+	if !ok || api == "" {
+		return "", fmt.Errorf("common: model ref %q is not <api>/<model>", ref)
+	}
+	if s.secrets == nil {
+		return "", fmt.Errorf("common: model ref %q named but no secret store given", ref)
+	}
+	return s.secrets.Get(ctx, APIKeyEnvVar(api))
 }
