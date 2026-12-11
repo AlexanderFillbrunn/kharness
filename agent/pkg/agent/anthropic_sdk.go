@@ -225,8 +225,7 @@ func (a *AnthropicSDK) params(ctx context.Context, t *history.ModelTranscript, o
 // carrying the status, code, type and message the SDK parsed out of the
 // provider's error body.
 func anthropicSDKError(err error) error {
-	var sdkErr *anthropic.Error
-	if errors.As(err, &sdkErr) {
+	if sdkErr, ok := errors.AsType[*anthropic.Error](err); ok {
 		return &LLMError{Status: sdkErr.StatusCode, Type: string(sdkErr.Type()), Message: sdkErr.Message}
 	}
 	return &LLMError{Message: err.Error()}
