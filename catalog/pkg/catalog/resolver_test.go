@@ -66,7 +66,7 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 	if fresh == first {
 		t.Error("a changed file resolved to the same agent, want a fresh one")
 	}
-	freshLLM, _, err := resolveModelRef(context.Background(), "test/gpt-5-mini", ModelSource{Models: scriptedModels}, inmeminfra.NewMemMediaStore())
+	freshLLM, err := resolveModelRef(context.Background(), "test/gpt-5-mini", ModelSource{Models: scriptedModels}, inmeminfra.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}
@@ -93,7 +93,7 @@ func (l *namedLLM) Response(context.Context, *history.ModelTranscript, *agent.LL
 // The model a definition names is the model the agent asks, through the
 // factory the process supplied: the ref travels, the credentials do not.
 var scriptedModels = agent.MapModelResolvers{
-	"test": func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
+	"test": func(ctx context.Context, name, credential string, media common.MediaStore, _ agent.Capabilities) (agent.LLM, error) {
 		return &namedLLM{name: name}, nil
 	},
 }
@@ -181,7 +181,7 @@ func TestFileResolverRefusesAnUnknownModelSource(t *testing.T) {
 	if err := os.WriteFile(path, []byte(settings), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	if _, _, err := resolveModelRef(context.Background(), "nowhere/gpt-5", ModelSource{Models: scriptedModels, Catalog: nil, Secrets: nil}, inmeminfra.NewMemMediaStore()); err == nil {
+	if _, err := resolveModelRef(context.Background(), "nowhere/gpt-5", ModelSource{Models: scriptedModels, Catalog: nil, Secrets: nil}, inmeminfra.NewMemMediaStore()); err == nil {
 		t.Error("settings naming a model source nothing holds resolved")
 	}
 }
@@ -189,7 +189,7 @@ func TestFileResolverRefusesAnUnknownModelSource(t *testing.T) {
 // A compaction's model resolves through the process's factory with the name
 // the ref carries.
 func TestResolveModelRefBuildsTheNamedModel(t *testing.T) {
-	llm, _, err := resolveModelRef(context.Background(), "test/gpt-5", ModelSource{Models: scriptedModels, Secrets: nil}, inmeminfra.NewMemMediaStore())
+	llm, err := resolveModelRef(context.Background(), "test/gpt-5", ModelSource{Models: scriptedModels, Secrets: nil}, inmeminfra.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}
@@ -580,7 +580,7 @@ func (stubLLM) Response(context.Context, *history.ModelTranscript, *agent.LLMOpt
 
 func testModelResolver() agent.MapModelResolvers {
 	return agent.MapModelResolvers{
-		"test": func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
+		"test": func(ctx context.Context, name, credential string, media common.MediaStore, _ agent.Capabilities) (agent.LLM, error) {
 			return stubLLM{}, nil
 		},
 	}
@@ -605,10 +605,10 @@ func TestCatalogResolverBuildsFromDefinition(t *testing.T) {
 	}
 }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *namedLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+func (fake *namedLLM) Capabilities() agent.Capabilities { return agent.Capabilities{} }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake stubLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+func (fake stubLLM) Capabilities() agent.Capabilities { return agent.Capabilities{} }

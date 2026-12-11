@@ -251,7 +251,7 @@ func TestATaskAsksTheUserAndFinishes(t *testing.T) {
 	h.waitFor(t, "the answer to be recorded", func(folded *history.History) bool {
 		return strings.Contains(logTypes(t, h), string(events.AsyncTaskInputProvidedEventType))
 	})
-	_, askEvents, err := h.store.GetEventsForArc(ctx, h.session.ref(askArc), common.ReadOptions{})
+	_, askEvents, err := h.store.GetEventsForArc(ctx, h.session.ref(askArc), common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read the ask arc: %v", err)
 	}
@@ -489,6 +489,6 @@ func TestAnAnswerToASupersededQuestionIsRefused(t *testing.T) {
 	}
 }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *scriptLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+func (fake *scriptLLM) Capabilities() agent.Capabilities { return agent.Capabilities{} }

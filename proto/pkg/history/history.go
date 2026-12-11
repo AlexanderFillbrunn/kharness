@@ -309,6 +309,14 @@ const (
 // task event written AsMessage — including its responses and other events.
 // Every other record carries the arc's ID as its correlation ID, which is what
 // nests it here.
+// DeferredToolChange is one DEFERRED_TOOLS_DELTA record as folded: where in
+// the arc it happened (Seq) and the names it activated and withdrew.
+type DeferredToolChange struct {
+	Seq         int      `json:"seq"`
+	Activated   []string `json:"activated,omitempty"`
+	Deactivated []string `json:"deactivated,omitempty"`
+}
+
 type Arc struct {
 	// ID is the correlation ID every record in this arc is tagged with.
 	ID string `json:"id"`
@@ -341,6 +349,11 @@ type Arc struct {
 	// Closed is set once the agent closed the arc, and is nil while it is
 	// open. An arc can only be closed once.
 	Closed *ArcClosed `json:"closed,omitempty"`
+
+	// DeferredToolChanges are the deferred-tool activations and withdrawals
+	// declared inside this arc, at the events' own sequences, so the
+	// projection can transcribe them at the positions they happened.
+	DeferredToolChanges []DeferredToolChange `json:"deferred_tool_changes,omitempty"`
 
 	// Responses are the agent's replies within this arc, in order. One arc can
 	// produce several, since each round of tool calls yields another message.
@@ -570,13 +583,25 @@ type History struct {
 	// event ID, in the order they were written. A request is satisfied once a
 	// COMPACTED covering its watermark has landed.
 	CompactionRequests []*CompactionRequest `json:"compaction_requests,omitempty"`
+}
 
-	// ActivatedDeferredTools holds the names of the deferred tools that
-	// ACTIVATE_DEFERRED_TOOLS records have declared to the model. It is
-	// session-level, not arc-level: each user message opens a new arc, and an
-	// activation must stay in force for the arcs that follow it, so the fold
-	// alone says which deferred tools the session offers.
-	ActivatedDeferredTools map[string]bool `json:"activated_deferred_tools,omitempty"`
+// ActiveDeferredTools derives the session's active deferred-tool set from the
+// arcs' delta records, applied strictly in event order. It is computed, never
+// stored: the records are the source of truth, and each user message opens a
+// new arc while an activated tool stays in force for the arcs that follow it.
+func (h *History) ActiveDeferredTools() map[string]bool {
+	active := map[string]bool{}
+	for _, arc := range h.Arcs {
+		for _, c := range arc.DeferredToolChanges {
+			for _, name := range c.Activated {
+				active[name] = true
+			}
+			for _, name := range c.Deactivated {
+				delete(active, name)
+			}
+		}
+	}
+	return active
 }
 
 // NewHistory returns an empty history. LastSeq starts at -1 so that the
@@ -773,8 +798,7 @@ var applyFuncs = map[events.EventType]applyFunc{
 	events.CompactionRequestedEventType:     (*History).applyCompactionRequested,
 	events.ArcSuspendedEventType:            (*History).applyArcSuspended,
 	events.CompactedEventType:               (*History).applyCompacted,
-	events.ActivateDeferredToolsEventType:   (*History).applyActivateDeferredTools,
-	events.DeactivateDeferredToolsEventType: (*History).applyDeactivateDeferredTools,
+	events.DeferredToolsDeltaEventType:      (*History).applyDeferredToolsDelta,
 }
 
 // applyEvent routes an event to its fold function.

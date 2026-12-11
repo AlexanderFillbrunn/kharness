@@ -232,7 +232,7 @@ func TestSynchronousAnswerInterrupt(t *testing.T) {
 	); err != nil {
 		t.Fatalf("seed log: %v", err)
 	}
-	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	interruptID := evs[1].ID
 
 	ctx := users.ContextWithActor(context.Background(), actor)
@@ -412,7 +412,7 @@ func TestPooledAnswerInterruptResumesTheArc(t *testing.T) {
 	); err != nil {
 		t.Fatalf("seed log: %v", err)
 	}
-	_, evs, err := p.core.store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, err := p.core.store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read log: %v", err)
 	}
@@ -557,14 +557,14 @@ func TestPooledStopShutsThePoolDown(t *testing.T) {
 	}
 }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *blockingLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+func (fake *blockingLLM) Capabilities() agent.Capabilities { return agent.Capabilities{} }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *countingLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+func (fake *countingLLM) Capabilities() agent.Capabilities { return agent.Capabilities{} }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *fakeLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+func (fake *fakeLLM) Capabilities() agent.Capabilities { return agent.Capabilities{} }

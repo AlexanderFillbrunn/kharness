@@ -7,48 +7,29 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )
 
-// applyActivateDeferredTools records that deferred tools were declared to the
-// model. The event correlates to the arc the search_tools call ran in, but the
-// activation is session-level: every user message opens a new arc, and the
-// tools stay active for the arcs that follow. Activation is additive and
-// idempotent: the fold keeps a set of names, so a repeat activation of a name
-// already active changes nothing.
-func (h *History) applyActivateDeferredTools(ev *events.Event, state *FoldState) error {
-	pl, ok := ev.Payload.(events.ActivateDeferredToolsPayload)
+// applyDeferredToolsDelta records one change to the session's deferred-tool
+// set on the arc the search_tools or remove_tools call ran in. The event
+// correlates to that arc, but the change itself is session-level: every user
+// message opens a new arc, and the change stays in force for the arcs that
+// follow. The fold keeps the records in order, so the active set is derived
+// by applying them strictly in sequence — an activation and a withdrawal of
+// the same name in one arc cancel out in the order they happened.
+func (h *History) applyDeferredToolsDelta(ev *events.Event, state *FoldState) error {
+	pl, ok := ev.Payload.(events.DeferredToolsDeltaPayload)
 	if !ok {
-		return errors.New("expected payload type to be ActivateDeferredToolsPayload")
+		return errors.New("expected payload type to be DeferredToolsDeltaPayload")
 	}
 	if ev.CorrelationID == nil {
 		return fmt.Errorf("event %q of type %q has no correlation ID", ev.ID, ev.Typ)
 	}
-	if _, ok := state.arcs[*ev.CorrelationID]; !ok {
-		return fmt.Errorf("no arc with ID=%s found for deferred tool activation", *ev.CorrelationID)
-	}
-	if h.ActivatedDeferredTools == nil {
-		h.ActivatedDeferredTools = map[string]bool{}
-	}
-	for _, name := range pl.ToolNames {
-		h.ActivatedDeferredTools[name] = true
-	}
-	return nil
-}
-
-// applyDeactivateDeferredTools withdraws deferred tools from the session's
-// declared set, the inverse of applyActivateDeferredTools. Removing a name that
-// is not active changes nothing.
-func (h *History) applyDeactivateDeferredTools(ev *events.Event, state *FoldState) error {
-	pl, ok := ev.Payload.(events.DeactivateDeferredToolsPayload)
+	arc, ok := state.arcs[*ev.CorrelationID]
 	if !ok {
-		return errors.New("expected payload type to be DeactivateDeferredToolsPayload")
+		return fmt.Errorf("no arc with ID=%s found for deferred tools delta", *ev.CorrelationID)
 	}
-	if ev.CorrelationID == nil {
-		return fmt.Errorf("event %q of type %q has no correlation ID", ev.ID, ev.Typ)
-	}
-	if _, ok := state.arcs[*ev.CorrelationID]; !ok {
-		return fmt.Errorf("no arc with ID=%s found for deferred tool deactivation", *ev.CorrelationID)
-	}
-	for _, name := range pl.ToolNames {
-		delete(h.ActivatedDeferredTools, name)
-	}
+	arc.DeferredToolChanges = append(arc.DeferredToolChanges, DeferredToolChange{
+		Seq:         ev.Seq,
+		Activated:   pl.Activated,
+		Deactivated: pl.Deactivated,
+	})
 	return nil
 }

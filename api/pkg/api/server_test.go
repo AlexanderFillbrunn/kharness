@@ -143,15 +143,15 @@ func TestPostMessageOpensArcAndEnqueues(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if resp.ArcID == "" || resp.TriggerSeq != 1 || resp.MessageID == "" {
-		t.Fatalf("response = %+v, want arc id, trigger seq 1, message id", resp)
+	if resp.ArcID == "" || resp.TriggerSeq != 0 || resp.MessageID == "" {
+		t.Fatalf("response = %+v, want arc id, trigger seq 0, message id", resp)
 	}
-	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	if len(evs) != 1 || evs[0].Typ != events.UserMessageEventType || evs[0].CorrelationID == nil || *evs[0].CorrelationID != resp.ArcID {
 		t.Fatalf("log = %+v, want one USER_MESSAGE correlated to the new arc", evs)
 	}
-	if len(enq.items) != 1 || enq.items[0].ref.ArcID != resp.ArcID || enq.items[0].triggerSeq != 1 || enq.items[0].agentID != "helper" {
-		t.Fatalf("enqueued = %+v, want the arc at trigger seq 1", enq.items)
+	if len(enq.items) != 1 || enq.items[0].ref.ArcID != resp.ArcID || enq.items[0].triggerSeq != 0 || enq.items[0].agentID != "helper" {
+		t.Fatalf("enqueued = %+v, want the arc at trigger seq 0", enq.items)
 	}
 }
 
@@ -164,11 +164,11 @@ func TestListMessagesAndEvents(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"role":"USER"`) || !strings.Contains(rec.Body.String(), "hi") {
 		t.Fatalf("messages: %d %s", rec.Code, rec.Body)
 	}
-	rec = do(t, srv, "GET", "/api/v1/sessions/"+sid+"/events?after=0&limit=10", nil)
-	if !strings.Contains(rec.Body.String(), `"next_seq":1`) || !strings.Contains(rec.Body.String(), "USER_MESSAGE") {
+	rec = do(t, srv, "GET", "/api/v1/sessions/"+sid+"/events?limit=10", nil)
+	if !strings.Contains(rec.Body.String(), `"next_seq":0`) || !strings.Contains(rec.Body.String(), "USER_MESSAGE") {
 		t.Fatalf("events: %s", rec.Body)
 	}
-	rec = do(t, srv, "GET", "/api/v1/sessions/"+sid+"/events?after=1", nil)
+	rec = do(t, srv, "GET", "/api/v1/sessions/"+sid+"/events?after=0", nil)
 	if !strings.Contains(rec.Body.String(), `"events":null`) && !strings.Contains(rec.Body.String(), `"events":[]`) {
 		t.Fatalf("events after 1: %s, want none", rec.Body)
 	}
@@ -185,15 +185,15 @@ func TestCancelArcWritesCancelAndEnqueues(t *testing.T) {
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("cancel: %d %s", rec.Code, rec.Body)
 	}
-	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	if len(evs) != 2 || evs[1].Typ != events.CancelEventType || evs[1].CorrelationID == nil || *evs[1].CorrelationID != resp.ArcID {
 		t.Fatalf("log tail = %+v, want CANCEL on the arc", evs[1:])
 	}
 	if pl, ok := evs[1].Payload.(events.CancelPayload); !ok || pl.Reason == nil || *pl.Reason != "changed my mind" {
 		t.Fatalf("cancel payload = %+v", evs[1].Payload)
 	}
-	if len(enq.items) != 2 || enq.items[1].triggerSeq != 2 {
-		t.Fatalf("enqueued = %+v, want the cancel enqueued at seq 2", enq.items)
+	if len(enq.items) != 2 || enq.items[1].triggerSeq != 1 {
+		t.Fatalf("enqueued = %+v, want the cancel enqueued at seq 1", enq.items)
 	}
 }
 
@@ -209,7 +209,7 @@ func TestStreamServesLogAndTokenFrames(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+"/api/v1/sessions/"+sid+"/stream?after=0&tokens=true", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+"/api/v1/sessions/"+sid+"/stream?tokens=true", nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("stream: %v", err)
@@ -248,8 +248,8 @@ func TestStreamServesLogAndTokenFrames(t *testing.T) {
 	}
 
 	head, data := readFrame()
-	if head != "log|1" || !strings.Contains(data, "USER_MESSAGE") {
-		t.Fatalf("first frame = %q %s, want log id 1 carrying the user message", head, data)
+	if head != "log|0" || !strings.Contains(data, "USER_MESSAGE") {
+		t.Fatalf("first frame = %q %s, want log id 0 carrying the user message", head, data)
 	}
 
 	_ = broker.Publish(context.Background(), common.StreamToken{SessionID: sid, ArcID: "a", MessageID: "m1", Content: "hel", Seq: 1})
@@ -284,7 +284,7 @@ func TestProvideTaskInputChecksRequestID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	taskID := evs[1].ID // the task ID is the invoke event's ID
 	_, err = store.Persist(context.Background(),
 		&events.Event{SessionID: sid, AgentID: "helper", Typ: events.AsyncTaskInputRequestedEventType, CorrelationID: &taskID, Actor: actor,
@@ -293,7 +293,7 @@ func TestProvideTaskInputChecksRequestID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, evs, _ = store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ = store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	requestID := evs[2].ID
 
 	rec := do(t, srv, "POST", "/api/v1/sessions/"+sid+"/tasks/"+taskID+"/input", apiproto.ProvideTaskInputRequest{RequestID: "wrong", Input: "prod"})
@@ -304,7 +304,7 @@ func TestProvideTaskInputChecksRequestID(t *testing.T) {
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("right request id: %d %s", rec.Code, rec.Body)
 	}
-	_, evs, _ = store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ = store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	if evs[len(evs)-1].Typ != events.AsyncTaskInputProvidedEventType {
 		t.Fatalf("log tail = %s, want INPUT_PROVIDED", evs[len(evs)-1].Typ)
 	}
@@ -355,7 +355,7 @@ func TestStreamReadsOnlyOnConnectAndOnHints(t *testing.T) {
 	defer ts.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+"/api/v1/sessions/"+sid+"/stream?after=0&tokens=true", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+"/api/v1/sessions/"+sid+"/stream?tokens=true", nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("stream: %v", err)
@@ -459,7 +459,7 @@ func TestAnswerInterruptScopedBySession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	taskID := evs[1].ID // the task ID is the invoke event's ID
 	_, err = store.Persist(context.Background(),
 		&events.Event{SessionID: sid, AgentID: "helper", Typ: events.InterruptEventType, CorrelationID: &arc, Actor: actor,
@@ -468,7 +468,7 @@ func TestAnswerInterruptScopedBySession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, evs, _ = store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ = store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	iid := evs[2].ID
 
 	rec := do(t, srv, "GET", "/api/v1/sessions/"+sid+"/interrupts", nil)
@@ -479,7 +479,7 @@ func TestAnswerInterruptScopedBySession(t *testing.T) {
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("answer: %d %s", rec.Code, rec.Body)
 	}
-	_, evs, _ = store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ = store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	if evs[len(evs)-1].Typ != events.InterruptResponseEventType {
 		t.Fatalf("log tail = %s, want INTERRUPT_RESPONSE", evs[len(evs)-1].Typ)
 	}
@@ -568,7 +568,7 @@ func TestPostMessageWithAttachmentStoresMediaAndLogsARef(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	if len(evs) != 1 {
 		t.Fatalf("log holds %d events, want 1", len(evs))
 	}
@@ -617,7 +617,7 @@ func postAttachment(t *testing.T, srv *Server, store *inmeminfra.MemStore, sid, 
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("post: %d %s", rec.Code, rec.Body)
 	}
-	_, evs, err := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, err := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	if err != nil || len(evs) != 1 {
 		t.Fatalf("log holds %d events (%v), want 1", len(evs), err)
 	}
@@ -726,7 +726,7 @@ func TestPostMessageRejectsBadAttachments(t *testing.T) {
 		t.Fatalf("oversized attachment: %d, want 400", rec.Code)
 	}
 
-	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	if len(evs) != 0 {
 		t.Errorf("log holds %d events, want none — a refused attachment wrote nothing", len(evs))
 	}
@@ -753,7 +753,7 @@ func TestPostMessageHonorsTheServersAttachmentCap(t *testing.T) {
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("4 bytes against a 4 byte cap: %d %s, want 202", rec.Code, rec.Body)
 	}
-	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{})
+	_, evs, _ := store.GetEventsForSession(context.Background(), sid, common.ReadOptions{After: -1})
 	if len(evs) != 1 {
 		t.Errorf("log holds %d events, want exactly the accepted one", len(evs))
 	}

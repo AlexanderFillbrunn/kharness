@@ -900,10 +900,10 @@ func fixedModels(llm LLM) ModelResolver {
 	return FixedLLMResolver(llm)
 }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *cancellingLLM) DefaultCapabilities() Capabilities { return Capabilities{} }
+func (fake *cancellingLLM) Capabilities() Capabilities { return Capabilities{} }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *scriptedLLM) DefaultCapabilities() Capabilities { return Capabilities{} }
+func (fake *scriptedLLM) Capabilities() Capabilities { return Capabilities{} }

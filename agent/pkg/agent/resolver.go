@@ -53,8 +53,13 @@ type fixedLLMResolver struct{ llm LLM }
 // model given, ignoring credential and media store.
 func FixedLLMResolver(llm LLM) ModelResolver { return fixedLLMResolver{llm: llm} }
 
-// ResolveModel returns the model, whatever the ref, credential and media store.
-func (r fixedLLMResolver) ResolveModel(context.Context, string, string, common.MediaStore) (LLM, error) {
+// ResolveModel returns the model, whatever the ref, credential and media
+// store; the declared capabilities are stamped onto the client here, so every
+// resolver hands out an LLM whose own defaults are the effective set.
+func (r fixedLLMResolver) ResolveModel(_ context.Context, _ string, _ string, _ common.MediaStore, caps Capabilities) (LLM, error) {
+	if c, ok := r.llm.(LLMClientConfig); ok {
+		c.SetCapabilities(caps)
+	}
 	return r.llm, nil
 }
 

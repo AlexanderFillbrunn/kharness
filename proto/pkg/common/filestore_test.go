@@ -166,7 +166,7 @@ func FileGetEventsForArcAppliesTheCutoff(t *testing.T) {
 		t.Fatalf("Persist: %v", err)
 	}
 
-	_, selected, err := store.GetEventsForArc(ctx, fsRef("arc-1"), ReadOptions{})
+	_, selected, err := store.GetEventsForArc(ctx, fsRef("arc-1"), ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -189,7 +189,7 @@ func FileGetEventsForArcAppliesTheCutoff(t *testing.T) {
 
 	// A later arc sees the earlier one whole, because it is conversation
 	// history by then.
-	_, selected, err = store.GetEventsForArc(ctx, fsRef("arc-2"), ReadOptions{})
+	_, selected, err = store.GetEventsForArc(ctx, fsRef("arc-2"), ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -200,7 +200,7 @@ func FileGetEventsForArcAppliesTheCutoff(t *testing.T) {
 
 func FileGetEventsForArcRejectsAnUnknownArc(t *testing.T) {
 	store := fsOpenTemp(t)
-	if _, _, err := store.GetEventsForArc(context.Background(), fsRef("absent"), ReadOptions{}); err == nil {
+	if _, _, err := store.GetEventsForArc(context.Background(), fsRef("absent"), ReadOptions{After: -1}); err == nil {
 		t.Error("an unknown arc was accepted")
 	}
 }
@@ -215,7 +215,7 @@ func FileGetEventsForArcIsScopedToItsSession(t *testing.T) {
 	}
 
 	elsewhere := ArcRef{SessionID: "another-session", ArcID: "arc-1"}
-	if _, _, err := store.GetEventsForArc(ctx, elsewhere, ReadOptions{}); err == nil {
+	if _, _, err := store.GetEventsForArc(ctx, elsewhere, ReadOptions{After: -1}); err == nil {
 		t.Error("an arc was served to a ref naming a different session")
 	}
 }
@@ -303,7 +303,7 @@ func FileGetEventsForArcFindsATaskOpenedArc(t *testing.T) {
 		stored = append(stored, persisted[0])
 	}
 
-	_, selected, err := store.GetEventsForArc(ctx, fsRef(taskArc), ReadOptions{})
+	_, selected, err := store.GetEventsForArc(ctx, fsRef(taskArc), ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -325,7 +325,7 @@ func FileGetEventsForArcFindsATaskOpenedArc(t *testing.T) {
 
 	// The origin arc's read includes the task-correlated event, so a run sees
 	// the task table the session holds.
-	_, selected, err = store.GetEventsForArc(ctx, fsRef(arc1), ReadOptions{})
+	_, selected, err = store.GetEventsForArc(ctx, fsRef(arc1), ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -439,7 +439,7 @@ func FileStoreReadsTheSessionThroughASnapshot(t *testing.T) {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
 
-	snap, tail, err := store.GetEventsForSession(ctx, "session", ReadOptions{UseSnapshots: true})
+	snap, tail, err := store.GetEventsForSession(ctx, "session", ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession: %v", err)
 	}
@@ -454,7 +454,7 @@ func FileStoreReadsTheSessionThroughASnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FoldEvents: %v", err)
 	}
-	_, whole, err := store.GetEventsForSession(ctx, "session", ReadOptions{})
+	_, whole, err := store.GetEventsForSession(ctx, "session", ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession whole: %v", err)
 	}
@@ -466,7 +466,7 @@ func FileStoreReadsTheSessionThroughASnapshot(t *testing.T) {
 		t.Fatal("the snapshot read folded a different history than the whole log")
 	}
 
-	snap2, all, err := store.GetEventsForSession(ctx, "session", ReadOptions{})
+	snap2, all, err := store.GetEventsForSession(ctx, "session", ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession: %v", err)
 	}
@@ -500,7 +500,7 @@ func FileStoreSnapshotSurvivesReopenAndKeepsTheNewest(t *testing.T) {
 		t.Fatalf("reopen: %v", err)
 	}
 	t.Cleanup(func() { reopened.Close() })
-	snap, tail, err := reopened.GetEventsForSession(ctx, "session", ReadOptions{UseSnapshots: true})
+	snap, tail, err := reopened.GetEventsForSession(ctx, "session", ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession: %v", err)
 	}
@@ -514,7 +514,7 @@ func FileStoreSnapshotSurvivesReopenAndKeepsTheNewest(t *testing.T) {
 	if err := reopened.SaveSnapshot(ctx, "session", fsFoldThrough(t, log, 1)); err != nil {
 		t.Fatalf("older SaveSnapshot: %v", err)
 	}
-	snap, _, err = reopened.GetEventsForSession(ctx, "session", ReadOptions{UseSnapshots: true})
+	snap, _, err = reopened.GetEventsForSession(ctx, "session", ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession: %v", err)
 	}
@@ -542,7 +542,7 @@ func FileStoreReadsAnArcThroughASnapshot(t *testing.T) {
 	}
 
 	ref1 := fsRef("arc-1")
-	snap, tail, err := store.GetEventsForArc(ctx, ref1, ReadOptions{UseSnapshots: true})
+	snap, tail, err := store.GetEventsForArc(ctx, ref1, ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -557,7 +557,7 @@ func FileStoreReadsAnArcThroughASnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FoldEvents: %v", err)
 	}
-	_, whole, err := store.GetEventsForArc(ctx, ref1, ReadOptions{})
+	_, whole, err := store.GetEventsForArc(ctx, ref1, ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc whole: %v", err)
 	}
@@ -571,7 +571,7 @@ func FileStoreReadsAnArcThroughASnapshot(t *testing.T) {
 
 	// An arc opened after the snapshot is found in the tail, and its read
 	// still takes everything up to its opening — here the task event at 3.
-	_, tail2, err := store.GetEventsForArc(ctx, fsRef("arc-2"), ReadOptions{UseSnapshots: true})
+	_, tail2, err := store.GetEventsForArc(ctx, fsRef("arc-2"), ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc arc-2: %v", err)
 	}
@@ -607,7 +607,7 @@ func FileRotateMovesTheSnapshotAside(t *testing.T) {
 	if _, err := store.Persist(ctx, fsUserMessage("arc-3", "a fresh question")); err != nil {
 		t.Fatalf("Persist after rotate: %v", err)
 	}
-	snap, tail, err := store.GetEventsForArc(ctx, fsRef("arc-3"), ReadOptions{UseSnapshots: true})
+	snap, tail, err := store.GetEventsForArc(ctx, fsRef("arc-3"), ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc after rotate: %v", err)
 	}

@@ -30,7 +30,9 @@ func NewMemStore() *MemStore {
 	return &MemStore{logs: map[string][]*events.Event{}, snapshots: map[string]*common.Snapshot{}}
 }
 
-// Persist appends the events in order, assigning each the session's next seq.
+// Persist appends the events in order, assigning each the session's next seq:
+// one above the highest seq already in the log, so a log seeded with events
+// whose seqs do not start at 1 still gets a fresh one.
 func (m *MemStore) Persist(_ context.Context, evs ...*events.Event) ([]*events.Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -38,7 +40,7 @@ func (m *MemStore) Persist(_ context.Context, evs ...*events.Event) ([]*events.E
 	for _, ev := range evs {
 		cp := *ev
 		log := m.logs[ev.SessionID]
-		cp.Seq = len(log) + 1
+		cp.Seq = maxSeq(log) + 1
 		if cp.ID == "" {
 			cp.ID = common.NewEventID()
 		}
@@ -49,6 +51,17 @@ func (m *MemStore) Persist(_ context.Context, evs ...*events.Event) ([]*events.E
 		out = append(out, &cp)
 	}
 	return out, nil
+}
+
+// maxSeq returns the highest seq in a log, or -1 for an empty one.
+func maxSeq(log []*events.Event) int {
+	max := -1
+	for _, ev := range log {
+		if ev.Seq > max {
+			max = ev.Seq
+		}
+	}
+	return max
 }
 
 // SaveSnapshot keeps the fold with the highest LastSeq, never one beyond the
@@ -150,7 +163,7 @@ func eventsAbove(all []*events.Event, seq int) []*events.Event {
 func page(all []*events.Event, after, limit int) []*events.Event {
 	var out []*events.Event
 	for _, ev := range all {
-		if after > 0 && ev.Seq <= after {
+		if ev.Seq <= after {
 			continue
 		}
 		if limit > 0 && len(out) >= limit {

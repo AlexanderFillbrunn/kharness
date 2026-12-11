@@ -56,7 +56,7 @@ func enqueueArc(t *testing.T, p *QueueWorkerPool, sessionID, message string, act
 // historyOf folds the session's log the way the pool's producers read it back.
 func historyOf(p *QueueWorkerPool) func(context.Context, string) (*history.History, error) {
 	return func(ctx context.Context, sessionID string) (*history.History, error) {
-		snap, evs, err := p.core.store.GetEventsForSession(ctx, sessionID, common.ReadOptions{})
+		snap, evs, err := p.core.store.GetEventsForSession(ctx, sessionID, common.ReadOptions{After: -1})
 		if err != nil {
 			return nil, err
 		}

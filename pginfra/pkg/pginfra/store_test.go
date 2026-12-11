@@ -49,7 +49,7 @@ func TestPersistAssignsSeqAtomically(t *testing.T) {
 		t.Fatalf("stored = %+v, want seq 1 and a minted ID", stored[0])
 	}
 
-	_, all, err := s.GetEventsForSession(ctx, "s1", common.ReadOptions{})
+	_, all, err := s.GetEventsForSession(ctx, "s1", common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestGetEventsForSessionPagesWithAfterAndLimit(t *testing.T) {
 		t.Fatalf("tail = %v, want seq 5 only", seqsOf(tail))
 	}
 	// After=0 is "from the start", not "above seq 0".
-	_, all, err := s.GetEventsForSession(ctx, "s1", common.ReadOptions{})
+	_, all, err := s.GetEventsForSession(ctx, "s1", common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatal(err)
 	}

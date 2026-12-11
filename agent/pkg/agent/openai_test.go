@@ -34,7 +34,40 @@ const testAgentID = "test-agent"
 
 // newTestServer serves one canned response and captures the request that asked
 // for it.
-func newTestServer(t *testing.T, body string, captured *openAIRequest) *httptest.Server {
+// capturedRequest mirrors the request fields the encoder tests assert on.
+type capturedRequest struct {
+	Stream        bool `json:"stream"`
+	StreamOptions *struct {
+		IncludeUsage bool `json:"include_usage"`
+	} `json:"stream_options"`
+	Messages []capturedMessage `json:"messages"`
+	Tools    []capturedTool    `json:"tools"`
+}
+
+// capturedMessage and capturedTool decode the wire JSON of one request, so the
+// tests assert on what the provider actually receives.
+type capturedMessage struct {
+	Role       string             `json:"role"`
+	Content    any                `json:"content,omitempty"`
+	ToolCalls  []capturedToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string             `json:"tool_call_id,omitempty"`
+}
+
+type capturedToolCall struct {
+	ID       string `json:"id"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+type capturedTool struct {
+	Function struct {
+		Name string `json:"name"`
+	} `json:"function"`
+}
+
+func newTestServer(t *testing.T, body string, captured *capturedRequest) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
@@ -46,16 +79,20 @@ func newTestServer(t *testing.T, body string, captured *openAIRequest) *httptest
 				t.Errorf("unmarshal request: %v", err)
 			}
 		}
-		w.Header().Set("Content-Type", "text/event-stream")
+		if strings.Contains(string(raw), `"stream":true`) {
+			w.Header().Set("Content-Type", "text/event-stream")
+		} else {
+			w.Header().Set("Content-Type", "application/json")
+		}
 		io.WriteString(w, body)
 	}))
 	t.Cleanup(server.Close)
 	return server
 }
 
-func newTestLLM(t *testing.T, server *httptest.Server) *OpenAI {
+func newTestLLM(t *testing.T, server *httptest.Server) *OpenAIChat {
 	t.Helper()
-	return NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
+	return NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 }
 
 // userArcHistory returns a history holding one arc and nothing else.
@@ -147,7 +184,7 @@ func TestStreamResponseYieldsTokensAndReply(t *testing.T) {
 
 // A stream reports nothing about its cost unless the request asks for it.
 func TestStreamAsksForUsage(t *testing.T) {
-	var captured openAIRequest
+	var captured capturedRequest
 	stream := "data: [DONE]\n\n"
 	llm := newTestLLM(t, newTestServer(t, stream, &captured))
 	_, tokSink := collectTokens()
@@ -185,7 +222,7 @@ func TestResponseEncodesPromptAndTools(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 
-	var captured openAIRequest
+	var captured capturedRequest
 	body := `{"id":"chatcmpl-1","model":"gpt-5","choices":[{"message":{"content":"two"},"finish_reason":"stop"}],` +
 		`"usage":{"prompt_tokens":80,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":0}}}`
 	llm := newTestLLM(t, newTestServer(t, body, &captured))
@@ -254,7 +291,7 @@ func TestEncodePairsCallsUnderVendorIDs(t *testing.T) {
 		t.Fatalf("replay: %v", err)
 	}
 
-	var captured openAIRequest
+	var captured capturedRequest
 	body := `{"id":"chatcmpl-2","model":"gpt-5","choices":[{"message":{"content":"two"},"finish_reason":"stop"}]}`
 	llm := newTestLLM(t, newTestServer(t, body, &captured))
 
@@ -310,7 +347,7 @@ func taskAskHistory(t *testing.T) *history.History {
 }
 
 // taskOpening returns the message that carries the ask arc's opening content.
-func taskOpening(captured *openAIRequest) *openAIMessage {
+func taskOpening(captured *capturedRequest) *capturedMessage {
 	for i := range captured.Messages {
 		m := &captured.Messages[i]
 		if m.Content != nil && strings.Contains(m.Content.(string), "asks a question") {
@@ -327,9 +364,9 @@ func TestEncodeCarriesATaskArcUnderTheConfiguredRole(t *testing.T) {
 	body := `{"id":"chatcmpl-3","model":"gpt-5","choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`
 	h := taskAskHistory(t)
 
-	var captured openAIRequest
+	var captured capturedRequest
 	captureServer := newTestServer(t, body, &captured)
-	def := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(captureServer.URL))
+	def := NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(captureServer.URL))
 	if _, err := def.Response(context.Background(), projectLast(t, h), &LLMOptions{}); err != nil {
 		t.Fatalf("default Response: %v", err)
 	}
@@ -344,9 +381,9 @@ func TestEncodeCarriesATaskArcUnderTheConfiguredRole(t *testing.T) {
 		t.Errorf("task arc content = %q, want the background-task header", opening.Content.(string))
 	}
 
-	captured = openAIRequest{}
+	captured = capturedRequest{}
 	captureServer = newTestServer(t, body, &captured)
-	dev := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(captureServer.URL), WithTaskRole(openAIRoleDeveloper))
+	dev := NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(captureServer.URL), WithTaskRole(openAIRoleDeveloper))
 	if _, err := dev.Response(context.Background(), projectLast(t, h), &LLMOptions{}); err != nil {
 		t.Fatalf("developer Response: %v", err)
 	}
@@ -400,14 +437,14 @@ func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
 	body := `{"id":"chatcmpl-4","model":"gpt-5","choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`
 	h := taskReportHistory(t)
 
-	var captured openAIRequest
+	var captured capturedRequest
 	captureServer := newTestServer(t, body, &captured)
-	def := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(captureServer.URL))
+	def := NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(captureServer.URL))
 	if _, err := def.Response(context.Background(), projectLast(t, h), &LLMOptions{}); err != nil {
 		t.Fatalf("Response: %v", err)
 	}
 
-	var call *openAIToolCall
+	var call *capturedToolCall
 	for i := range captured.Messages {
 		m := &captured.Messages[i]
 		if m.Role != openAIRoleAssistant {
@@ -425,7 +462,7 @@ func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
 	if call.ID == "" {
 		t.Error("the synthetic call carries no ID")
 	}
-	var result *openAIMessage
+	var result *capturedMessage
 	for i := range captured.Messages {
 		m := &captured.Messages[i]
 		if m.Role == openAIRoleTool && m.ToolCallID == call.ID {
@@ -441,30 +478,30 @@ func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
 }
 
 // The model's capabilities choose where activated deferred tools go: a model
-// with a native additional-tools channel gets them in the second list, any
-// other model gets them appended to the single tools array.
-func TestEncodeToolsSplitsOnTheAdditionalToolsCapability(t *testing.T) {
+// with a native additional-tools channel keeps them in a separate list, any
+// other model gets them appended to the single list.
+func TestSplitRequestToolsSplitsOnTheAdditionalToolsCapability(t *testing.T) {
 	set := toolList{
 		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
 		MarkDeferredTool(&mcp.Tool{Name: "extra", Description: "held back", InputSchema: map[string]any{"type": "object"}}, DeferredMetaActivated),
 	}
-	tools, additional := encodeTools(set, Capabilities{AdditionalTools: new(true)})
-	if len(tools) != 1 || tools[0].Function.Name != "top" {
-		t.Errorf("tools = %v, want only the top-level tool", encodedNames(tools))
+	top, deferred := splitRequestTools(set, Capabilities{AdditionalTools: new(true)})
+	if len(top) != 1 || top[0].Name != "top" {
+		t.Errorf("top = %v, want only the top-level tool", mcpToolNames(top))
 	}
-	if len(additional) != 1 || additional[0].Function.Name != "extra" {
-		t.Errorf("additional = %v, want the activated deferred tool", encodedNames(additional))
+	if len(deferred) != 1 || deferred[0].Name != "extra" {
+		t.Errorf("deferred = %v, want the activated deferred tool", mcpToolNames(deferred))
 	}
-	tools, additional = encodeTools(set, Capabilities{})
-	if len(additional) != 0 || len(tools) != 2 {
-		t.Errorf("without the capability: tools = %d, additional = %d, want 2 appended and none separate", len(tools), len(additional))
+	top, deferred = splitRequestTools(set, Capabilities{})
+	if len(deferred) != 0 || len(top) != 2 {
+		t.Errorf("without the capability: top = %v, deferred = %v, want both appended and none separate", mcpToolNames(top), mcpToolNames(deferred))
 	}
 }
 
-func encodedNames(tools []openAITool) []string {
+func mcpToolNames(tools []*mcp.Tool) []string {
 	names := make([]string, 0, len(tools))
 	for _, tool := range tools {
-		names = append(names, tool.Function.Name)
+		names = append(names, tool.Name)
 	}
 	return names
 }
@@ -477,7 +514,7 @@ func TestWithTaskRoleRefusesAnUnknownRole(t *testing.T) {
 			t.Error("WithTaskRole accepted a role OpenAI does not define")
 		}
 	}()
-	NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithTaskRole("bogus"))
+	NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithTaskRole("bogus"))
 }
 
 // A final length stop is a context-budget signal: the partial reply comes
@@ -519,7 +556,7 @@ func TestErrorResponseIsTyped(t *testing.T) {
 		io.WriteString(w, `{"error":{"message":"This model's maximum context length is 32000 tokens","type":"invalid_request_error","code":"context_length_exceeded"}}`)
 	}))
 	t.Cleanup(server.Close)
-	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
+	llm := NewOpenAIChat("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 
 	_, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{})
 	var overflow *ContextOverflowError
@@ -543,7 +580,7 @@ func TestNonOverflowErrorStaysPlain(t *testing.T) {
 		io.WriteString(w, `{"error":{"message":"some other complaint","type":"invalid_request_error","code":"bad_request"}}`)
 	}))
 	t.Cleanup(server.Close)
-	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
+	llm := NewOpenAIChat("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 
 	_, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{})
 	var lerr *LLMError
@@ -607,7 +644,7 @@ func TestAsOverflow(t *testing.T) {
 // compaction prompt: the request carries the transcript's messages and no
 // tools.
 func TestSummaryCallSendsNoTools(t *testing.T) {
-	var captured openAIRequest
+	var captured capturedRequest
 	body := `{"id":"c1","model":"gpt-5","choices":[{"message":{"content":"SUMMARY"},"finish_reason":"stop"}]}`
 	llm := newTestLLM(t, newTestServer(t, body, &captured))
 	transcript := history.ModelTranscript{Messages: []history.ModelMessage{
@@ -633,7 +670,7 @@ func TestSummaryCallSendsNoTools(t *testing.T) {
 // endpoint's text answer comes back as the reply.
 func TestCompactTranscriptPostsToTheCompactionEndpoint(t *testing.T) {
 	var gotPath string
-	var captured openAIRequest
+	var captured capturedRequest
 	body := `{"id":"c1","model":"gpt-5","choices":[{"message":{"content":"COMPACTED"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
@@ -653,7 +690,7 @@ func TestCompactTranscriptPostsToTheCompactionEndpoint(t *testing.T) {
 	transcript := history.ModelTranscript{Messages: []history.ModelMessage{
 		history.ModelTextMessage{MessageRole: history.ModelRoleUser, Parts: events.TextContent("what happened?")},
 	}}
-	response, err := llm.CompactTranscript(context.Background(), transcript, Capabilities{})
+	response, err := llm.CompactTranscript(context.Background(), transcript)
 	if err != nil {
 		t.Fatalf("CompactTranscript: %v", err)
 	}

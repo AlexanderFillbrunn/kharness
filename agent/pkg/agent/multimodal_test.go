@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
-	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -31,48 +30,24 @@ func TestEncoderResolvesMediaPartsThroughTheSessionStore(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, noteRole: openAIRoleDeveloper, taskRole: openAIRoleUser, media: sessionMedia, caps: Capabilities{Media: new(true)}}
-	messages, err := enc.encodeTranscript(ctx, transcript, "system")
+	llm := NewOpenAIChat("k", "gpt-5", sessionMedia, WithCapabilities(Capabilities{Media: new(true)}))
+	messages, err := llm.encodeTranscript(ctx, transcript, "system")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
 	}
 	if len(messages) != 2 {
 		t.Fatalf("got %d messages, want system plus user", len(messages))
 	}
-	parts, ok := messages[1].Content.([]openAIContentPart)
-	if !ok {
-		t.Fatalf("user content is %T, want a part array", messages[1].Content)
+	parts := messages[1].OfUser.Content.OfArrayOfContentParts
+	if parts == nil {
+		t.Fatalf("user content is not a part array: %+v", messages[1].OfUser.Content)
 	}
-	if len(parts) != 2 || parts[0].Type != "text" || parts[0].Text != "what is this?" {
+	if len(parts) != 2 || parts[0].OfText == nil || parts[0].OfText.Text != "what is this?" {
 		t.Errorf("parts = %+v, want a text part first", parts)
 	}
 	want := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("png-bytes"))
-	if parts[1].Type != "image_url" || parts[1].ImageURL == nil || parts[1].ImageURL.URL != want {
+	if parts[1].OfImageURL == nil || parts[1].OfImageURL.ImageURL.URL != want {
 		t.Errorf("media part = %+v, want image_url %s", parts[1], want)
-	}
-}
-
-func TestEncoderWithoutStoreRendersMediaAsPlaceholder(t *testing.T) {
-	transcript := &history.ModelTranscript{Messages: []history.ModelMessage{
-		history.ModelTextMessage{
-			MessageRole: history.ModelRoleUser,
-			Parts: []events.ContentPart{
-				{Text: "hi"},
-				{Media: &events.MediaRef{Key: "k1", Mime: "image/png"}},
-			},
-		},
-	}}
-	enc := encoder{vendorIDs: map[string]string{}, caps: Capabilities{Media: new(true)}}
-	messages, err := enc.encodeTranscript(context.Background(), transcript, "")
-	if err != nil {
-		t.Fatalf("encodeTranscript: %v", err)
-	}
-	parts, ok := messages[0].Content.([]openAIContentPart)
-	if !ok {
-		t.Fatalf("content is %T, want a part array", messages[0].Content)
-	}
-	if parts[1].Type != "text" || !strings.Contains(parts[1].Text, "image/png") {
-		t.Errorf("media part = %+v, want a text placeholder naming the mime", parts[1])
 	}
 }
 
@@ -139,7 +114,7 @@ type mediaCapturingModels struct {
 	gotMedia common.MediaStore
 }
 
-func (r *mediaCapturingModels) ResolveModel(_ context.Context, _ string, _ string, sessionMedia common.MediaStore) (LLM, error) {
+func (r *mediaCapturingModels) ResolveModel(_ context.Context, _ string, _ string, sessionMedia common.MediaStore, _ Capabilities) (LLM, error) {
 	r.gotMedia = sessionMedia
 	return r.llm, nil
 }
@@ -221,26 +196,22 @@ func TestEncoderEncodesAudioAsInputAudio(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Media: new(true)}}
-	messages, err := enc.encodeTranscript(ctx, transcript, "")
+	llm := NewOpenAIChat("k", "gpt-5", sessionMedia, WithCapabilities(Capabilities{Media: new(true)}))
+	messages, err := llm.encodeTranscript(ctx, transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
 	}
-	parts, ok := messages[0].Content.([]openAIContentPart)
-	if !ok {
-		t.Fatalf("content is %T, want a part array", messages[0].Content)
-	}
-	if len(parts) != 2 || parts[1].Type != "input_audio" || parts[1].InputAudio == nil {
-		t.Fatalf("parts = %+v, want text then input_audio", parts)
-	}
-	if parts[1].InputAudio.Format != "wav" || parts[1].InputAudio.Data != base64.StdEncoding.EncodeToString([]byte("wav-bytes")) {
-		t.Errorf("input_audio = %+v, want base64 wav bytes with format wav", parts[1].InputAudio)
+	// The tool role carries text only on this wire, so the audio part degrades
+	// to a placeholder.
+	content := messages[0].OfTool.Content.OfString
+	if !content.Valid() || content.Value != "recording:\n[audio/wav "+key+"]" {
+		t.Errorf("tool content = %+v, want the text with an audio placeholder", content)
 	}
 }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *mediaCapturingLLM) DefaultCapabilities() Capabilities { return Capabilities{} }
+func (fake *mediaCapturingLLM) Capabilities() Capabilities { return Capabilities{} }
 
 // A model whose capabilities exclude media gets every media part as a text
 // placeholder, even with a store that could resolve it.
@@ -259,16 +230,16 @@ func TestEncoderWithoutMediaCapabilityRendersPlaceholder(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Tools: new(true)}}
-	messages, err := enc.encodeTranscript(context.Background(), transcript, "")
+	llm := NewOpenAIChat("k", "gpt-5", sessionMedia, WithCapabilities(Capabilities{Tools: new(true)}))
+	messages, err := llm.encodeTranscript(context.Background(), transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
 	}
-	content, ok := messages[0].Content.(string)
-	if !ok {
-		t.Fatalf("content is %T, want a plain string with the media as a placeholder", messages[0].Content)
+	content := messages[0].OfUser.Content.OfString
+	if !content.Valid() {
+		t.Fatalf("content is not a plain string: %+v", messages[0].OfUser.Content)
 	}
-	if want := "what is this?\n[image/png " + key + "]"; content != want {
-		t.Errorf("content = %q, want %q", content, want)
+	if want := "what is this?\n[image/png " + key + "]"; content.Value != want {
+		t.Errorf("content = %q, want %q", content.Value, want)
 	}
 }

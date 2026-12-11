@@ -57,8 +57,8 @@ func (s *Snapshot) Info() *SnapshotInfo {
 }
 
 // ReadOptions is what a caller tells an EventSource about how to read the
-// log. The zero value reads exactly as the store always has: every event,
-// no snapshot.
+// log. A negative After reads from the start; the zero value (After: 0) reads
+// above the first event, since seqs are 0-based.
 type ReadOptions struct {
 	// UseSnapshots asks the source to return the latest stored snapshot of
 	// the session, if any, together with only the events above the snapshot's
@@ -66,8 +66,9 @@ type ReadOptions struct {
 	// snapshot, which is the same as not asking.
 	UseSnapshots bool
 
-	// After restricts the returned events to seq > After; zero reads from the
-	// start. It applies to the events returned, never to the snapshot: a
+	// After restricts the returned events to seq > After; -1 reads from the
+	// start (seqs are 0-based, so zero excludes the first event). It applies
+	// to the events returned, never to the snapshot: a
 	// snapshot is returned whole whenever it exists and UseSnapshots is set.
 	After int
 

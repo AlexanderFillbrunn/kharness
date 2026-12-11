@@ -68,7 +68,7 @@ func TestRequestToolsSplitsTopLevelFromActivatedDeferred(t *testing.T) {
 	}
 
 	activated := &agentState{
-		history: &history.History{ActivatedDeferredTools: map[string]bool{"restart_deployment": true, "scale": true}},
+		history: historyWithActivatedTools("restart_deployment", "scale"),
 		arc:     &history.Arc{ID: "arc-1"},
 	}
 	got = toolNamesOf(loop.requestTools(activated))
@@ -175,7 +175,7 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 		`"usage":{"prompt_tokens":10,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":0}}}`
 
 	send := func(t *testing.T, state *agentState) []string {
-		var captured openAIRequest
+		var captured capturedRequest
 		llm := newTestLLM(t, newTestServer(t, body, &captured))
 		tools := loop.requestTools(state)
 		if _, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{Tools: toolList(tools)}); err != nil {
@@ -196,7 +196,7 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 	}
 
 	activated := &agentState{
-		history: &history.History{ActivatedDeferredTools: map[string]bool{"scale": true, "restart_deployment": true}},
+		history: historyWithActivatedTools("scale", "restart_deployment"),
 		arc:     &history.Arc{ID: "arc-1"},
 	}
 	got = send(t, activated)
@@ -208,7 +208,7 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 	// After a deactivation the tool drops off the tail; the top-level prefix
 	// is unchanged.
 	afterRemoval := &agentState{
-		history: &history.History{ActivatedDeferredTools: map[string]bool{"scale": true}},
+		history: historyWithActivatedTools("scale"),
 		arc:     &history.Arc{ID: "arc-1"},
 	}
 	got = send(t, afterRemoval)
@@ -237,4 +237,11 @@ func TestMatchDeferredTools(t *testing.T) {
 	if got := loop.matchDeferredTools("nothing-matches", nil); len(got) != 0 {
 		t.Errorf("matches for a nonsense query = %v, want none", toolNamesOf(got))
 	}
+}
+
+// historyWithActivatedTools builds a history whose one arc carries one delta
+// record activating the names, so the derived active set contains them.
+func historyWithActivatedTools(names ...string) *history.History {
+	arc := &history.Arc{ID: "arc-1", DeferredToolChanges: []history.DeferredToolChange{{Seq: 1, Activated: names}}}
+	return &history.History{Arcs: []*history.Arc{arc}}
 }

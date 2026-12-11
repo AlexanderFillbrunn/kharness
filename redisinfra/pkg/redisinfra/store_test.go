@@ -169,7 +169,7 @@ func TestStoreGetEventsForArcAppliesTheCutoff(t *testing.T) {
 		t.Fatalf("Persist: %v", err)
 	}
 
-	_, selected, err := store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: "arc-1"}, common.ReadOptions{})
+	_, selected, err := store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: "arc-1"}, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestStoreGetEventsForArcAppliesTheCutoff(t *testing.T) {
 
 	// A later arc sees the earlier one whole, because it is conversation
 	// history by then.
-	_, selected, err = store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: "arc-2"}, common.ReadOptions{})
+	_, selected, err = store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: "arc-2"}, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestStoreGetEventsForArcAppliesTheCutoff(t *testing.T) {
 func TestStoreGetEventsForArcRejectsAnUnknownArc(t *testing.T) {
 	store := openStore(t)
 	ref := common.ArcRef{SessionID: "session", ArcID: "absent"}
-	if _, _, err := store.GetEventsForArc(context.Background(), ref, common.ReadOptions{}); err == nil {
+	if _, _, err := store.GetEventsForArc(context.Background(), ref, common.ReadOptions{After: -1}); err == nil {
 		t.Error("an unknown arc was accepted")
 	}
 }
@@ -218,7 +218,7 @@ func TestStoreGetEventsForArcIsScopedToItsSession(t *testing.T) {
 	}
 
 	elsewhere := common.ArcRef{SessionID: "another-session", ArcID: "arc-1"}
-	if _, _, err := store.GetEventsForArc(ctx, elsewhere, common.ReadOptions{}); err == nil {
+	if _, _, err := store.GetEventsForArc(ctx, elsewhere, common.ReadOptions{After: -1}); err == nil {
 		t.Error("an arc was served to a ref naming a different session")
 	}
 }
@@ -331,7 +331,7 @@ func TestStoreGetEventsForArcFindsATaskOpenedArc(t *testing.T) {
 		stored = append(stored, persisted[0])
 	}
 
-	_, selected, err := store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: taskArc}, common.ReadOptions{})
+	_, selected, err := store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: taskArc}, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -353,7 +353,7 @@ func TestStoreGetEventsForArcFindsATaskOpenedArc(t *testing.T) {
 
 	// The origin arc's read includes the task-correlated event, so a run sees
 	// the task table the session holds.
-	_, selected, err = store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: arc1}, common.ReadOptions{})
+	_, selected, err = store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: arc1}, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -409,7 +409,7 @@ func TestStoreGetEventsForSessionReadsOnlyItsOwnLog(t *testing.T) {
 		t.Fatalf("Persist: %v", err)
 	}
 
-	_, got, err := store.GetEventsForSession(ctx, "session-a", common.ReadOptions{})
+	_, got, err := store.GetEventsForSession(ctx, "session-a", common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession: %v", err)
 	}

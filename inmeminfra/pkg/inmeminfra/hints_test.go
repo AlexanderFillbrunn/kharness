@@ -77,12 +77,12 @@ func TestMemStorePagesWithAfterAndLimit(t *testing.T) {
 	if len(evs) != 2 || evs[0].Seq != 3 || evs[1].Seq != 4 {
 		t.Fatalf("page = %v seqs, want seq 3..4", seqOf(evs))
 	}
-	_, evs, err = store.GetEventsForSession(ctx, "s1", common.ReadOptions{After: 4})
+	_, evs, err = store.GetEventsForSession(ctx, "s1", common.ReadOptions{After: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(evs) != 1 || evs[0].Seq != 5 {
-		t.Fatalf("tail = %v seqs, want seq 5", seqOf(evs))
+	if len(evs) != 1 || evs[0].Seq != 4 {
+		t.Fatalf("tail = %v seqs, want seq 4", seqOf(evs))
 	}
 }
 
