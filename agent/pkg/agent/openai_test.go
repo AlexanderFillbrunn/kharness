@@ -40,8 +40,31 @@ type capturedRequest struct {
 	StreamOptions *struct {
 		IncludeUsage bool `json:"include_usage"`
 	} `json:"stream_options"`
-	Messages []openAIMessage `json:"messages"`
-	Tools    []openAITool    `json:"tools"`
+	Messages []capturedMessage `json:"messages"`
+	Tools    []capturedTool    `json:"tools"`
+}
+
+// capturedMessage and capturedTool decode the wire JSON of one request, so the
+// tests assert on what the provider actually receives.
+type capturedMessage struct {
+	Role       string             `json:"role"`
+	Content    any                `json:"content,omitempty"`
+	ToolCalls  []capturedToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string             `json:"tool_call_id,omitempty"`
+}
+
+type capturedToolCall struct {
+	ID       string `json:"id"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+type capturedTool struct {
+	Function struct {
+		Name string `json:"name"`
+	} `json:"function"`
 }
 
 func newTestServer(t *testing.T, body string, captured *capturedRequest) *httptest.Server {
@@ -324,7 +347,7 @@ func taskAskHistory(t *testing.T) *history.History {
 }
 
 // taskOpening returns the message that carries the ask arc's opening content.
-func taskOpening(captured *capturedRequest) *openAIMessage {
+func taskOpening(captured *capturedRequest) *capturedMessage {
 	for i := range captured.Messages {
 		m := &captured.Messages[i]
 		if m.Content != nil && strings.Contains(m.Content.(string), "asks a question") {
@@ -421,7 +444,7 @@ func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
 		t.Fatalf("Response: %v", err)
 	}
 
-	var call *openAIToolCall
+	var call *capturedToolCall
 	for i := range captured.Messages {
 		m := &captured.Messages[i]
 		if m.Role != openAIRoleAssistant {
@@ -439,7 +462,7 @@ func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
 	if call.ID == "" {
 		t.Error("the synthetic call carries no ID")
 	}
-	var result *openAIMessage
+	var result *capturedMessage
 	for i := range captured.Messages {
 		m := &captured.Messages[i]
 		if m.Role == openAIRoleTool && m.ToolCallID == call.ID {
@@ -455,33 +478,34 @@ func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
 }
 
 // The model's capabilities choose where activated deferred tools go: a model
-// with a native additional-tools channel gets them in the second list, any
-// other model gets them appended to the single tools array.
-func TestEncodeToolsSplitsOnTheAdditionalToolsCapability(t *testing.T) {
+// with a native additional-tools channel keeps them in a separate list, any
+// other model gets them appended to the single list.
+func TestSplitRequestToolsSplitsOnTheAdditionalToolsCapability(t *testing.T) {
 	set := toolList{
 		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
 		MarkDeferredTool(&mcp.Tool{Name: "extra", Description: "held back", InputSchema: map[string]any{"type": "object"}}, DeferredMetaActivated),
 	}
-	tools, additional := encodeTools(set, Capabilities{AdditionalTools: new(true)})
-	if len(tools) != 1 || tools[0].Function.Name != "top" {
-		t.Errorf("tools = %v, want only the top-level tool", encodedNames(tools))
+	top, deferred := splitRequestTools(set, Capabilities{AdditionalTools: new(true)})
+	if len(top) != 1 || top[0].Name != "top" {
+		t.Errorf("top = %v, want only the top-level tool", mcpToolNames(top))
 	}
-	if len(additional) != 1 || additional[0].Function.Name != "extra" {
-		t.Errorf("additional = %v, want the activated deferred tool", encodedNames(additional))
+	if len(deferred) != 1 || deferred[0].Name != "extra" {
+		t.Errorf("deferred = %v, want the activated deferred tool", mcpToolNames(deferred))
 	}
-	tools, additional = encodeTools(set, Capabilities{})
-	if len(additional) != 0 || len(tools) != 2 {
-		t.Errorf("without the capability: tools = %d, additional = %d, want 2 appended and none separate", len(tools), len(additional))
+	top, deferred = splitRequestTools(set, Capabilities{})
+	if len(deferred) != 0 || len(top) != 2 {
+		t.Errorf("without the capability: top = %v, deferred = %v, want both appended and none separate", mcpToolNames(top), mcpToolNames(deferred))
 	}
 }
 
-func encodedNames(tools []openAITool) []string {
+func mcpToolNames(tools []*mcp.Tool) []string {
 	names := make([]string, 0, len(tools))
 	for _, tool := range tools {
-		names = append(names, tool.Function.Name)
+		names = append(names, tool.Name)
 	}
 	return names
 }
+
 
 // A role the API does not define is refused at configuration time, not as a
 // 400 on the first request.

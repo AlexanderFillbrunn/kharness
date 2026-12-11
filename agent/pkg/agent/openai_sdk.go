@@ -12,9 +12,6 @@ import (
 
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
-
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
-	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
 // This file holds what the two OpenAI implementations share without sharing a
@@ -95,33 +92,6 @@ func (c *openAIConn) postRaw(ctx context.Context, path string, body any) ([]byte
 		return nil, overflowOr(&LLMError{Status: resp.StatusCode, Message: resp.Status})
 	}
 	return payload, nil
-}
-
-// encodeOpenAI renders the transcript and tools with the shared encoder. The
-// capabilities are the client's own effective set, stamped at construction.
-func encodeOpenAI(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, media common.MediaStore, taskRole string, caps Capabilities) ([]openAIMessage, []openAITool, error) {
-	if opts == nil {
-		opts = &LLMOptions{}
-	}
-	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: openAIRoleDeveloper, taskRole: taskRole, media: media, caps: caps}
-	messages, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
-	if err != nil {
-		return nil, nil, err
-	}
-	tools, additional := encodeTools(opts.Tools, caps)
-	tools = append(tools, additional...)
-	return messages, tools, nil
-}
-
-// encodeOpenAICompaction renders the transcript for a compaction call: no
-// system prompt and no tools, just the conversation.
-func encodeOpenAICompaction(ctx context.Context, t *history.ModelTranscript, caps Capabilities, media common.MediaStore, taskRole string) ([]openAIMessage, error) {
-	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: openAIRoleDeveloper, taskRole: taskRole, media: media, caps: caps}
-	messages, err := enc.encodeTranscript(ctx, t, "")
-	if err != nil {
-		return nil, fmt.Errorf("encode transcript: %w", err)
-	}
-	return messages, nil
 }
 
 // jsonConvert round-trips a wire value through JSON into an SDK type, so the

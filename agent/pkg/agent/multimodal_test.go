@@ -31,7 +31,7 @@ func TestEncoderResolvesMediaPartsThroughTheSessionStore(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, noteRole: openAIRoleDeveloper, taskRole: openAIRoleUser, media: sessionMedia, caps: Capabilities{Media: new(true)}}
+	enc := chatEncoder{vendorIDs: map[string]string{}, noteRole: openAIRoleDeveloper, taskRole: openAIRoleUser, media: sessionMedia, caps: Capabilities{Media: new(true)}}
 	messages, err := enc.encodeTranscript(ctx, transcript, "system")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
@@ -39,15 +39,15 @@ func TestEncoderResolvesMediaPartsThroughTheSessionStore(t *testing.T) {
 	if len(messages) != 2 {
 		t.Fatalf("got %d messages, want system plus user", len(messages))
 	}
-	parts, ok := messages[1].Content.([]openAIContentPart)
-	if !ok {
-		t.Fatalf("user content is %T, want a part array", messages[1].Content)
+	parts := messages[1].OfUser.Content.OfArrayOfContentParts
+	if parts == nil {
+		t.Fatalf("user content is not a part array: %+v", messages[1].OfUser.Content)
 	}
-	if len(parts) != 2 || parts[0].Type != "text" || parts[0].Text != "what is this?" {
+	if len(parts) != 2 || parts[0].OfText == nil || parts[0].OfText.Text != "what is this?" {
 		t.Errorf("parts = %+v, want a text part first", parts)
 	}
 	want := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("png-bytes"))
-	if parts[1].Type != "image_url" || parts[1].ImageURL == nil || parts[1].ImageURL.URL != want {
+	if parts[1].OfImageURL == nil || parts[1].OfImageURL.ImageURL.URL != want {
 		t.Errorf("media part = %+v, want image_url %s", parts[1], want)
 	}
 }
@@ -62,16 +62,16 @@ func TestEncoderWithoutStoreRendersMediaAsPlaceholder(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, caps: Capabilities{Media: new(true)}}
+	enc := chatEncoder{vendorIDs: map[string]string{}, caps: Capabilities{Media: new(true)}}
 	messages, err := enc.encodeTranscript(context.Background(), transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
 	}
-	parts, ok := messages[0].Content.([]openAIContentPart)
-	if !ok {
-		t.Fatalf("content is %T, want a part array", messages[0].Content)
+	parts := messages[0].OfUser.Content.OfArrayOfContentParts
+	if parts == nil {
+		t.Fatalf("content is not a part array: %+v", messages[0].OfUser.Content)
 	}
-	if parts[1].Type != "text" || !strings.Contains(parts[1].Text, "image/png") {
+	if parts[1].OfText == nil || !strings.Contains(parts[1].OfText.Text, "image/png") {
 		t.Errorf("media part = %+v, want a text placeholder naming the mime", parts[1])
 	}
 }
@@ -221,20 +221,16 @@ func TestEncoderEncodesAudioAsInputAudio(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Media: new(true)}}
+	enc := chatEncoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Media: new(true)}}
 	messages, err := enc.encodeTranscript(ctx, transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
 	}
-	parts, ok := messages[0].Content.([]openAIContentPart)
-	if !ok {
-		t.Fatalf("content is %T, want a part array", messages[0].Content)
-	}
-	if len(parts) != 2 || parts[1].Type != "input_audio" || parts[1].InputAudio == nil {
-		t.Fatalf("parts = %+v, want text then input_audio", parts)
-	}
-	if parts[1].InputAudio.Format != "wav" || parts[1].InputAudio.Data != base64.StdEncoding.EncodeToString([]byte("wav-bytes")) {
-		t.Errorf("input_audio = %+v, want base64 wav bytes with format wav", parts[1].InputAudio)
+	// The tool role carries text only on this wire, so the audio part degrades
+	// to a placeholder.
+	content := messages[0].OfTool.Content.OfString
+	if !content.Valid() || content.Value != "recording:\n[audio/wav "+key+"]" {
+		t.Errorf("tool content = %+v, want the text with an audio placeholder", content)
 	}
 }
 
@@ -259,16 +255,16 @@ func TestEncoderWithoutMediaCapabilityRendersPlaceholder(t *testing.T) {
 			},
 		},
 	}}
-	enc := encoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Tools: new(true)}}
+	enc := chatEncoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Tools: new(true)}}
 	messages, err := enc.encodeTranscript(context.Background(), transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
 	}
-	content, ok := messages[0].Content.(string)
-	if !ok {
-		t.Fatalf("content is %T, want a plain string with the media as a placeholder", messages[0].Content)
+	content := messages[0].OfUser.Content.OfString
+	if !content.Valid() {
+		t.Fatalf("content is not a plain string: %+v", messages[0].OfUser.Content)
 	}
-	if want := "what is this?\n[image/png " + key + "]"; content != want {
-		t.Errorf("content = %q, want %q", content, want)
+	if want := "what is this?\n[image/png " + key + "]"; content.Value != want {
+		t.Errorf("content = %q, want %q", content.Value, want)
 	}
 }
