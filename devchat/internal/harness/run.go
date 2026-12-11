@@ -97,14 +97,14 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// Skills live next to the settings file, in the AgentLoop Skills layout:
 	// <settings dir>/skills/<name>/SKILL.md. Like the tools, a settings file
 	// may name no skill source but "local".
-	skillSources := map[string]agent.SkillSource{
-		"local": skillsfile.NewFileSkillSource(filepath.Join(filepath.Dir(settingsPath), "skills")),
+	skillSets := agent.MapSkillSets{
+		"local": skillsfile.NewFileSkillSet(filepath.Join(filepath.Dir(settingsPath), "skills")),
 	}
 
 	// "local" is the one task source this harness holds: the canned tasks
 	// compiled into it. Like the tools, a settings file may name no other.
 	taskSources := map[string]agent.TaskSource{"local": runner}
-	resolver := catalog.NewFileResolver(settingsPath, sources, skillSources, taskSources, models, nil, secrets, agent.WithLogging(logger))
+	resolver := catalog.NewFileResolver(settingsPath, sources, skillSets, taskSources, models, nil, secrets, agent.WithLogging(logger))
 
 	// The sinks report into the interface, and the interface cannot exist
 	// until the model is built, so they go through a sender that is pointed at

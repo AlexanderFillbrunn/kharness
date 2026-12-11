@@ -25,14 +25,14 @@ import (
 // between one arc and the next takes effect on the next arc without anything
 // watching the file.
 type FileResolver struct {
-	path         string
-	toolSources  map[string]agent.ToolProvider
-	skillSources map[string]agent.SkillSource
-	taskSources  map[string]agent.TaskSource
-	models       agent.ModelResolver
-	catalog      ModelLookup
-	secrets      common.SecretStore
-	options      []agent.AgentOption
+	path        string
+	toolSources map[string]agent.ToolProvider
+	skills      agent.SkillResolver
+	taskSources map[string]agent.TaskSource
+	models      agent.ModelResolver
+	catalog     ModelLookup
+	secrets     common.SecretStore
+	options     []agent.AgentOption
 
 	mu      sync.Mutex
 	modTime time.Time
@@ -40,11 +40,11 @@ type FileResolver struct {
 }
 
 // NewFileResolver reads an agent definition from the file at path, building
-// its agent from the tool sources, the skill sources, the task sources, the
+// its agent from the tool sources, the skill resolver, the task sources, the
 // model resolver, the model catalog, the secret store and the options given,
 // which are the parts a file cannot supply.
-func NewFileResolver(path string, toolSources map[string]agent.ToolProvider, skillSources map[string]agent.SkillSource, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *FileResolver {
-	return &FileResolver{path: path, toolSources: toolSources, skillSources: skillSources, taskSources: taskSources, models: models, catalog: modelCatalog, secrets: secrets, options: options}
+func NewFileResolver(path string, toolSources map[string]agent.ToolProvider, skills agent.SkillResolver, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *FileResolver {
+	return &FileResolver{path: path, toolSources: toolSources, skills: skills, taskSources: taskSources, models: models, catalog: modelCatalog, secrets: secrets, options: options}
 }
 
 // ResolveAgent returns the agent the settings file describes, reading it
@@ -66,7 +66,7 @@ func (f *FileResolver) ResolveAgent(ctx context.Context, _ string) (*agent.Agent
 		return nil, err
 	}
 
-	agentLoop, err := buildAgent(ctx, def, f.toolSources, f.skillSources, f.taskSources, f.models, f.catalog, f.secrets, f.options...)
+	agentLoop, err := buildAgent(ctx, def, f.toolSources, f.skills, f.taskSources, f.models, f.catalog, f.secrets, f.options...)
 	if err != nil {
 		return nil, fmt.Errorf("the agent in %s does not build: %w", f.path, err)
 	}
@@ -111,7 +111,7 @@ func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, sessionM
 
 // buildAgent turns a definition into the agent that runs it, using the
 // sources the process holds. Shared by FileResolver and CatalogResolver.
-func buildAgent(ctx context.Context, def AgentDefinition, toolSources map[string]agent.ToolProvider, skillSources map[string]agent.SkillSource, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (*agent.AgentLoop, error) {
+func buildAgent(ctx context.Context, def AgentDefinition, toolSources map[string]agent.ToolProvider, skills agent.SkillResolver, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (*agent.AgentLoop, error) {
 	if def.Model == "" {
 		return nil, errors.New("the definition names no model to ask")
 	}
@@ -121,11 +121,15 @@ func buildAgent(ctx context.Context, def AgentDefinition, toolSources map[string
 	}
 	opts := options
 	if len(def.Skills) > 0 {
-		skills, err := SelectSkills(def.Skills, skillSources)
+		refs := make([]agent.SkillRef, 0, len(def.Skills))
+		for _, b := range def.Skills {
+			refs = append(refs, agent.SkillRef{Source: b.Source, Name: b.Name})
+		}
+		skillSet, err := skills.ResolveSkills(ctx, refs)
 		if err != nil {
 			return nil, err
 		}
-		opts = append(slices.Clone(opts), agent.WithSkills(skills))
+		opts = append(slices.Clone(opts), agent.WithSkills(skillSet))
 	}
 	if len(def.Tasks) > 0 {
 		tasks, err := SelectTasks(def.Tasks, taskSources)
@@ -241,56 +245,6 @@ func (s selectedTools) Invoke(ctx context.Context, name string, args any) (agent
 		return agent.ToolOutcome{}, fmt.Errorf("tool not selected: %s", name)
 	}
 	return source.Invoke(ctx, name, args)
-}
-
-// SelectSkills turns the skills a definition names into the set that offers
-// exactly those, in the order they are named, each held by the source that
-// names it. It refuses what it cannot resolve, for the same reasons
-// SelectTools does: a definition that silently offered fewer skills than it
-// asked for would have the model plan around skills that do not exist, and one
-// name must mean one skill.
-func SelectSkills(bindings []SkillBinding, sources map[string]agent.SkillSource) (agent.SkillSet, error) {
-	selected := selectedSkills{order: []string{}, byName: map[string]agent.SkillSource{}}
-	for _, ref := range bindings {
-		source, ok := sources[ref.Source]
-		if !ok {
-			return nil, fmt.Errorf("no skill source %s is held by this process", ref.Source)
-		}
-		if _, ok := source.Get(ref.Name); !ok {
-			return nil, fmt.Errorf("skill source %s holds no skill %s", ref.Source, ref.Name)
-		}
-		if _, taken := selected.byName[ref.Name]; taken {
-			return nil, fmt.Errorf("skill %s is named twice", ref.Name)
-		}
-		selected.byName[ref.Name] = source
-		selected.order = append(selected.order, ref.Name)
-	}
-	return selected, nil
-}
-
-// selectedSkills offers the skills a definition named, each held by the source
-// that names it.
-type selectedSkills struct {
-	order  []string
-	byName map[string]agent.SkillSource
-}
-
-func (s selectedSkills) All() []agent.Skill {
-	skills := make([]agent.Skill, 0, len(s.order))
-	for _, name := range s.order {
-		if skill, ok := s.byName[name].Get(name); ok {
-			skills = append(skills, skill)
-		}
-	}
-	return skills
-}
-
-func (s selectedSkills) Get(name string) (agent.Skill, bool) {
-	source, ok := s.byName[name]
-	if !ok {
-		return agent.Skill{}, false
-	}
-	return source.Get(name)
 }
 
 // SelectTasks turns the tasks a definition names into the source that offers

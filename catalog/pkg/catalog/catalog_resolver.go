@@ -16,7 +16,7 @@ import (
 type CatalogResolver struct {
 	agents       AgentStore
 	toolSources  map[string]agent.ToolProvider
-	skillSources map[string]agent.SkillSource
+	skills       agent.SkillResolver
 	taskSources  map[string]agent.TaskSource
 	models       agent.ModelResolver
 	modelCatalog ModelLookup
@@ -30,13 +30,14 @@ type CatalogResolver struct {
 }
 
 // NewCatalogResolver reads agent definitions from the store, building agents
-// from the tool, skill, task and model sources the process holds.
-func NewCatalogResolver(agents AgentStore, toolSources map[string]agent.ToolProvider, skillSources map[string]agent.SkillSource, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *CatalogResolver {
+// from the tool sources, the skill resolver, the task sources and the model
+// sources the process holds.
+func NewCatalogResolver(agents AgentStore, toolSources map[string]agent.ToolProvider, skills agent.SkillResolver, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *CatalogResolver {
 	return &CatalogResolver{
 		cache:        true,
 		agents:       agents,
 		toolSources:  toolSources,
-		skillSources: skillSources,
+		skills:       skills,
 		taskSources:  taskSources,
 		models:       models,
 		modelCatalog: modelCatalog,
@@ -74,7 +75,7 @@ func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*ag
 	if def.Model == "" {
 		return nil, fmt.Errorf("the definition of agent %q names no model to ask", agentID)
 	}
-	ag, err := buildAgent(ctx, *def, c.toolSources, c.skillSources, c.taskSources, c.models, c.modelCatalog, c.secrets, c.options...)
+	ag, err := buildAgent(ctx, *def, c.toolSources, c.skills, c.taskSources, c.models, c.modelCatalog, c.secrets, c.options...)
 	if err != nil {
 		return nil, fmt.Errorf("the agent %q does not build: %w", agentID, err)
 	}

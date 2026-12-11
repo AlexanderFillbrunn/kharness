@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -290,32 +291,41 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 	}
 }
 
-// fakeSkillSource holds canned skills by name.
-type fakeSkillSource map[string]agent.Skill
+// fakeSkillSet holds canned skills by name.
+type fakeSkillSet map[string]agent.Skill
 
-func (s fakeSkillSource) Get(name string) (agent.Skill, bool) {
+func (s fakeSkillSet) Get(name string) (agent.Skill, bool) {
 	skill, ok := s[name]
 	return skill, ok
 }
 
-func testSkillSource() fakeSkillSource {
-	return fakeSkillSource{
+func (s fakeSkillSet) All() []agent.Skill {
+	skills := make([]agent.Skill, 0, len(s))
+	for _, skill := range s {
+		skills = append(skills, skill)
+	}
+	slices.SortFunc(skills, func(a, b agent.Skill) int { return strings.Compare(a.Name, b.Name) })
+	return skills
+}
+
+func testSkillSet() fakeSkillSet {
+	return fakeSkillSet{
 		"git-workflow": {Name: "git-workflow", Description: "Commit and push this repo's way"},
 		"deploy":       {Name: "deploy", Description: "Deploy the service"},
 	}
 }
 
 // The skills a definition names are the skills the agent offers, in the order
-// they are named, each held by the source that names it — the tool selection's
+// they are named, each held by the set that names it — the tool selection's
 // mirror.
-func TestSelectSkillsOffersTheNamedSkillsFromTheirSources(t *testing.T) {
-	sources := map[string]agent.SkillSource{"local": testSkillSource()}
-	selected, err := SelectSkills([]SkillBinding{
+func TestResolveSkillsOffersTheNamedSkillsFromTheirSets(t *testing.T) {
+	sets := agent.MapSkillSets{"local": testSkillSet()}
+	selected, err := sets.ResolveSkills(context.Background(), []agent.SkillRef{
 		{Source: "local", Name: "deploy"},
 		{Source: "local", Name: "git-workflow"},
-	}, sources)
+	})
 	if err != nil {
-		t.Fatalf("SelectSkills: %v", err)
+		t.Fatalf("ResolveSkills: %v", err)
 	}
 	names := make([]string, 0, 2)
 	for _, skill := range selected.All() {
@@ -329,16 +339,33 @@ func TestSelectSkillsOffersTheNamedSkillsFromTheirSources(t *testing.T) {
 	}
 }
 
-func TestSelectSkillsRefusesWhatItCannotResolve(t *testing.T) {
-	sources := map[string]agent.SkillSource{"local": testSkillSource()}
-	for name, refs := range map[string][]SkillBinding{
-		"an unknown source":   {{Source: "nowhere", Name: "deploy"}},
-		"an unknown skill":    {{Source: "local", Name: "other"}},
+func TestResolveSkillsRefusesWhatItCannotResolve(t *testing.T) {
+	sets := agent.MapSkillSets{"local": testSkillSet()}
+	for name, refs := range map[string][]agent.SkillRef{
+		"an unknown source":    {{Source: "nowhere", Name: "deploy"}},
+		"an unknown skill":     {{Source: "local", Name: "other"}},
 		"a skill named twice": {{Source: "local", Name: "deploy"}, {Source: "local", Name: "deploy"}},
 	} {
-		if _, err := SelectSkills(refs, sources); err == nil {
+		if _, err := sets.ResolveSkills(context.Background(), refs); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
+	}
+}
+
+// An empty skill name binds every skill the set holds.
+func TestResolveSkillsWildcardBindsTheWholeSet(t *testing.T) {
+	sets := agent.MapSkillSets{"local": testSkillSet()}
+	selected, err := sets.ResolveSkills(context.Background(), []agent.SkillRef{{Source: "local"}})
+	if err != nil {
+		t.Fatalf("ResolveSkills: %v", err)
+	}
+	names := make([]string, 0, 2)
+	for _, skill := range selected.All() {
+		names = append(names, skill.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"deploy", "git-workflow"}) {
+		t.Errorf("offered %v, want every skill of the set", names)
 	}
 }
 
@@ -353,14 +380,14 @@ func TestFileResolverResolvesTheSkillsBlock(t *testing.T) {
 		}
 		return path
 	}
-	skillSources := map[string]agent.SkillSource{"local": testSkillSource()}
+	skillSets := agent.MapSkillSets{"local": testSkillSet()}
 
 	// A skills block the sources hold resolves.
 	resolver := NewFileResolver(write(t, `{
 		"system_prompt": "a prompt",
 		"model": "test/gpt-5",
 		"skills": [{"source": "local", "name": "git-workflow"}]
-	}`), nil, skillSources, nil, scriptedModels, nil, nil)
+	}`), nil, skillSets, nil, scriptedModels, nil, nil)
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
@@ -370,13 +397,13 @@ func TestFileResolverResolvesTheSkillsBlock(t *testing.T) {
 		"system_prompt": "a prompt",
 		"model": "test/gpt-5",
 		"skills": [{"source": "local", "name": "other"}]
-	}`), nil, skillSources, nil, scriptedModels, nil, nil)
+	}`), nil, skillSets, nil, scriptedModels, nil, nil)
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
 		t.Error("settings naming a skill nothing holds resolved")
 	}
 
 	// No skills block: the agent builds with no skills.
-	resolver = NewFileResolver(write(t, settingsJSON("p", "gpt-5")), nil, skillSources, nil, scriptedModels, nil, nil)
+	resolver = NewFileResolver(write(t, settingsJSON("p", "gpt-5")), nil, skillSets, nil, scriptedModels, nil, nil)
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent without a skills block: %v", err)
 	}
