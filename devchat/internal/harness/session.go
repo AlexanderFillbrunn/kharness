@@ -291,7 +291,7 @@ func findInterrupt(h *history.History, id string) (string, *history.Interrupt) {
 // arcHistory loads and folds the events one arc is run from, reading through
 // the store's latest fold snapshot when there is one and resuming from it.
 func (s *session) arcHistory(ctx context.Context, arcID string) (*history.History, error) {
-	snap, stored, err := s.store.GetEventsForArc(ctx, s.ref(arcID), common.ReadOptions{UseSnapshots: true})
+	snap, stored, err := s.store.GetEventsForArc(ctx, s.ref(arcID), common.ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		return nil, err
 	}

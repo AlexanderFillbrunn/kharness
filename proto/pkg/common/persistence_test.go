@@ -117,7 +117,7 @@ func TestEphemeralPersistorStampsFixedIdentities(t *testing.T) {
 	if stored[0].AgentID != EphemeralAgentID {
 		t.Errorf("agent = %q, want %q", stored[0].AgentID, EphemeralAgentID)
 	}
-	_, log, err := store.GetEventsForSession(context.Background(), EphemeralSessionID, ReadOptions{})
+	_, log, err := store.GetEventsForSession(context.Background(), EphemeralSessionID, ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession: %v", err)
 	}

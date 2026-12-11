@@ -21,3 +21,6 @@
 
 # Debugger binaries
 __debug_bin*
+
+# Node (LLMock sandbox installs live outside the repo, but never commit them)
+node_modules/

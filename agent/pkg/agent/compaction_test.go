@@ -85,7 +85,7 @@ func arcHistoryWith(t *testing.T, store *logStore, evs ...events.Event) *history
 	if _, err := store.Persist(context.Background(), ptrs(evs...)...); err != nil {
 		t.Fatalf("persist: %v", err)
 	}
-	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestTailCapIsLastTurnBoundaryAtOrBelowTheTokenPoint(t *testing.T) {
 			t.Fatalf("persist close: %v", err)
 		}
 	}
-	_, log, _ := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, log, _ := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	h2, err := history.Replay(log)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
@@ -672,7 +672,7 @@ func TestInFlightRunKeepsItsTranscript(t *testing.T) {
 	}
 
 	// The next run, fetched fresh, reads it.
-	_, fresh, err := store.GetEventsForArc(context.Background(), common.ArcRef{SessionID: testSessionID, ArcID: testArcID}, common.ReadOptions{})
+	_, fresh, err := store.GetEventsForArc(context.Background(), common.ArcRef{SessionID: testSessionID, ArcID: testArcID}, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -695,7 +695,7 @@ func TestCutoffIncludesSessionLevelRecords(t *testing.T) {
 		compactedEvent(1, "c1", 0, "summary"),
 		requestEvent(2, "a1", "req-1", 0),
 	)
-	_, got, err := store.GetEventsForArc(context.Background(), common.ArcRef{SessionID: testSessionID, ArcID: "a1"}, common.ReadOptions{})
+	_, got, err := store.GetEventsForArc(context.Background(), common.ArcRef{SessionID: testSessionID, ArcID: "a1"}, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -859,7 +859,7 @@ func TestArcWorkerStartsCompactionOutsideTheRun(t *testing.T) {
 	}
 
 	var requestID string
-	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -907,7 +907,7 @@ func TestLLMCompactorSummarisesThroughTheModel(t *testing.T) {
 	)
 	media := inmeminfra.NewMemMediaStore()
 	limits := testLimits()
-	result, err := NewLLMCompactor(llm, media, limits, Capabilities{}).Compact(context.Background(), h, history.DefaultModes())
+	result, err := NewLLMCompactor(llm, media, limits).Compact(context.Background(), h, history.DefaultModes())
 	if err != nil {
 		t.Fatalf("Compact: %v", err)
 	}
@@ -928,7 +928,7 @@ func TestLLMCompactorSummarisesThroughTheModel(t *testing.T) {
 	}
 
 	llm.err = errors.New("provider down")
-	if _, err := NewLLMCompactor(llm, media, limits, Capabilities{}).Compact(context.Background(), h, history.DefaultModes()); err == nil {
+	if _, err := NewLLMCompactor(llm, media, limits).Compact(context.Background(), h, history.DefaultModes()); err == nil {
 		t.Error("a failed summary call returned no error")
 	}
 }
@@ -945,7 +945,7 @@ func (f *fakeEndpointLLM) StreamResponse(context.Context, *history.ModelTranscri
 func (f *fakeEndpointLLM) Response(context.Context, *history.ModelTranscript, *LLMOptions) (*LLMResponse, error) {
 	return f.reply, f.err
 }
-func (f *fakeEndpointLLM) CompactTranscript(context.Context, history.ModelTranscript, Capabilities) (*LLMResponse, error) {
+func (f *fakeEndpointLLM) CompactTranscript(context.Context, history.ModelTranscript) (*LLMResponse, error) {
 	return f.reply, f.err
 }
 
@@ -953,7 +953,7 @@ func TestProviderCompactorUsesTheEndpoint(t *testing.T) {
 	llm := &fakeEndpointLLM{reply: &LLMResponse{ModelID: "gpt-5", Content: "compacted by the provider"}}
 	store := &logStore{}
 	h := arcHistoryWith(t, store, userEvent(0, "a1", "q"))
-	result, err := NewProviderCompactor(llm, testLimits(), Capabilities{}).Compact(context.Background(), h, history.DefaultModes())
+	result, err := NewProviderCompactor(llm, testLimits()).Compact(context.Background(), h, history.DefaultModes())
 	if err != nil {
 		t.Fatalf("Compact: %v", err)
 	}
@@ -962,7 +962,7 @@ func TestProviderCompactorUsesTheEndpoint(t *testing.T) {
 	}
 
 	// A client without the endpoint is refused, not silently skipped.
-	if _, err := NewProviderCompactor(&scriptedLLM{}, testLimits(), Capabilities{}).Compact(context.Background(), h, history.DefaultModes()); err == nil {
+	if _, err := NewProviderCompactor(&scriptedLLM{}, testLimits()).Compact(context.Background(), h, history.DefaultModes()); err == nil {
 		t.Error("a model client with no compaction endpoint was accepted")
 	}
 }
@@ -1103,7 +1103,7 @@ func TestArcWorkerWithoutStarterLeavesTheRequestStanding(t *testing.T) {
 	if err != nil || !worked {
 		t.Fatalf("Work = %v, %v", worked, err)
 	}
-	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -1120,10 +1120,10 @@ func TestArcWorkerWithoutStarterLeavesTheRequestStanding(t *testing.T) {
 
 var _ = errors.New
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *fakeEndpointLLM) DefaultCapabilities() Capabilities { return Capabilities{} }
+func (fake *fakeEndpointLLM) Capabilities() Capabilities { return Capabilities{} }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *fakeSummaryLLM) DefaultCapabilities() Capabilities { return Capabilities{} }
+func (fake *fakeSummaryLLM) Capabilities() Capabilities { return Capabilities{} }

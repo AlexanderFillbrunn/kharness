@@ -102,7 +102,7 @@ func TestStoreReadsTheSessionThroughASnapshot(t *testing.T) {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
 
-	snap, tail, err := store.GetEventsForSession(ctx, "session", common.ReadOptions{UseSnapshots: true})
+	snap, tail, err := store.GetEventsForSession(ctx, "session", common.ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestStoreReadsTheSessionThroughASnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FoldEvents: %v", err)
 	}
-	_, whole, err := store.GetEventsForSession(ctx, "session", common.ReadOptions{})
+	_, whole, err := store.GetEventsForSession(ctx, "session", common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession whole: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestStoreReadsTheSessionThroughASnapshot(t *testing.T) {
 
 	// The caller that does not ask for snapshots gets the old read, even with
 	// one stored.
-	snap2, all, err := store.GetEventsForSession(ctx, "session", common.ReadOptions{})
+	snap2, all, err := store.GetEventsForSession(ctx, "session", common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestStoreSaveSnapshotKeepsTheNewestAndRefusesBeyondTheLog(t *testing.T) {
 	if err := store.SaveSnapshot(ctx, "session", foldThrough(t, log, 3)); err != nil {
 		t.Fatalf("SaveSnapshot at 3: %v", err)
 	}
-	snap, _, err := store.GetEventsForSession(ctx, "session", common.ReadOptions{UseSnapshots: true})
+	snap, _, err := store.GetEventsForSession(ctx, "session", common.ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestStoreSaveSnapshotKeepsTheNewestAndRefusesBeyondTheLog(t *testing.T) {
 	if err := store.SaveSnapshot(ctx, "session", foldThrough(t, log, 1)); err != nil {
 		t.Fatalf("SaveSnapshot at 1 again: %v", err)
 	}
-	snap, _, err = store.GetEventsForSession(ctx, "session", common.ReadOptions{UseSnapshots: true})
+	snap, _, err = store.GetEventsForSession(ctx, "session", common.ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForSession: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestStoreReadsAnArcThroughASnapshot(t *testing.T) {
 	}
 
 	ref := common.ArcRef{SessionID: "session", ArcID: "arc-1"}
-	snap, tail, err := store.GetEventsForArc(ctx, ref, common.ReadOptions{UseSnapshots: true})
+	snap, tail, err := store.GetEventsForArc(ctx, ref, common.ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestStoreReadsAnArcThroughASnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FoldEvents: %v", err)
 	}
-	_, whole, err := store.GetEventsForArc(ctx, ref, common.ReadOptions{})
+	_, whole, err := store.GetEventsForArc(ctx, ref, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc whole: %v", err)
 	}
@@ -228,7 +228,7 @@ func TestStoreReadsAnArcThroughASnapshot(t *testing.T) {
 	}
 
 	// An arc opened after the snapshot is found in the tail.
-	_, tail2, err := store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: "arc-2"}, common.ReadOptions{UseSnapshots: true})
+	_, tail2, err := store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: "arc-2"}, common.ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("GetEventsForArc arc-2: %v", err)
 	}
@@ -237,7 +237,7 @@ func TestStoreReadsAnArcThroughASnapshot(t *testing.T) {
 	}
 
 	// An arc nowhere in the log or the snapshot is still refused.
-	if _, _, err := store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: "absent"}, common.ReadOptions{UseSnapshots: true}); err == nil {
+	if _, _, err := store.GetEventsForArc(ctx, common.ArcRef{SessionID: "session", ArcID: "absent"}, common.ReadOptions{UseSnapshots: true, After: -1}); err == nil {
 		t.Fatal("an unknown arc was accepted through a snapshot")
 	}
 }

@@ -3,9 +3,10 @@ package agent
 import (
 	"context"
 	"errors"
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"log/slog"
+
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -237,7 +238,7 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 	// already covered it. A trigger a snapshot swallowed without its fold
 	// carrying it gets one full read.
 	if triggerSeq > 0 && !fireTriggerHook(ctx, agent.hooks, h, folded, triggerSeq) {
-		h, snapInfo, folded, err = w.arcHistoryWith(ctx, ref, common.ReadOptions{})
+		h, snapInfo, folded, err = w.arcHistoryWith(ctx, ref, common.ReadOptions{After: -1})
 		if err != nil {
 			return false, err
 		}
@@ -263,7 +264,7 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 			return false, fmt.Errorf("resolve the credential for %s as %s: %w", modelRef, users.ActorFrom(ctx).String(), err)
 		}
 	}
-	runLLM, err := w.models.ResolveModel(ctx, modelRef, credential, sessionMedia)
+	runLLM, err := w.models.ResolveModel(ctx, modelRef, credential, sessionMedia, agent.config.Model.Capabilities)
 	if err != nil {
 		return false, fmt.Errorf("resolve the model for arc %s: %w", ref, err)
 	}

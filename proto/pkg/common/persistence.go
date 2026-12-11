@@ -151,7 +151,7 @@ func correlatesTo(ev *events.Event, arcID string) bool {
 func page(all []*events.Event, after, limit int) []*events.Event {
 	var out []*events.Event
 	for _, ev := range all {
-		if after > 0 && ev.Seq <= after {
+		if ev.Seq <= after {
 			continue
 		}
 		if limit > 0 && len(out) >= limit {

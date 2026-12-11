@@ -43,7 +43,7 @@ func normalized(t *testing.T, v any) any {
 
 func lastSeq(t *testing.T, store *logStore) int {
 	t.Helper()
-	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, log, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestArcWorkerSavesASnapshotAtTheEndOfAWorkItem(t *testing.T) {
 		t.Fatalf("snapshot seq %d, want the log's head %d", store.snap.Seq(), want)
 	}
 
-	snap, tail, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{UseSnapshots: true})
+	snap, tail, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{UseSnapshots: true, After: -1})
 	if err != nil {
 		t.Fatalf("snapshot read: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestArcWorkerSavesASnapshotAtTheEndOfAWorkItem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FoldEvents: %v", err)
 	}
-	_, whole, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{})
+	_, whole, err := store.GetEventsForSession(context.Background(), testSessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		t.Fatalf("full read: %v", err)
 	}

@@ -120,7 +120,7 @@ func (s *SynchronousAgent) AnswerInterrupt(ctx context.Context, sessionID, arcID
 
 // History folds the session's whole log as it stands.
 func (s *SynchronousAgent) History(ctx context.Context, sessionID string) (*history.History, error) {
-	snap, evs, err := s.core.store.GetEventsForSession(ctx, sessionID, common.ReadOptions{})
+	snap, evs, err := s.core.store.GetEventsForSession(ctx, sessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		return nil, err
 	}

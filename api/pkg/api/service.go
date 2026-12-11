@@ -42,7 +42,7 @@ var ErrBadAttachment = errors.New("invalid attachment")
 
 // fold loads a session's log into a History.
 func fold(ctx context.Context, src common.EventSource, sessionID string) (*history.History, error) {
-	snap, evs, err := src.GetEventsForSession(ctx, sessionID, common.ReadOptions{})
+	snap, evs, err := src.GetEventsForSession(ctx, sessionID, common.ReadOptions{After: -1})
 	if err != nil {
 		return nil, err
 	}

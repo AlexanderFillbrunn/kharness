@@ -142,13 +142,13 @@ type core struct {
 	snapshot agent.SnapshotPolicy
 }
 
-func (c *core) setLogger(l *slog.Logger)               { c.logger = l }
-func (c *core) setModes(m history.Modes)               { c.modes = m }
-func (c *core) setTokenSink(s common.TokenSink)        { c.tokens = s }
-func (c *core) setEventSink(s common.EventSink)        { c.events = s }
-func (c *core) setHooks(h agent.Hooks)                 { c.hooks = h }
+func (c *core) setLogger(l *slog.Logger)                 { c.logger = l }
+func (c *core) setModes(m history.Modes)                 { c.modes = m }
+func (c *core) setTokenSink(s common.TokenSink)          { c.tokens = s }
+func (c *core) setEventSink(s common.EventSink)          { c.events = s }
+func (c *core) setHooks(h agent.Hooks)                   { c.hooks = h }
 func (c *core) setSnapshotPolicy(p agent.SnapshotPolicy) { c.snapshot = p }
-func (c *core) setSecrets(s common.SecretStore)        { c.secrets = s }
+func (c *core) setSecrets(s common.SecretStore)          { c.secrets = s }
 
 // newCore resolves a spec into the parts both agents share. The model is a
 // ModelResolver, not a pre-built LLM: every run gets its client built per

@@ -39,17 +39,17 @@ func NewCompactor(ctx context.Context, c CompactionDefinition, modelRef string, 
 	case agent.CompactionMethodPrune:
 		return &agent.Compaction{Compactor: agent.NewPruneCompactor(limits), Method: method}, nil
 	case agent.CompactionMethodLLM:
-		llm, caps, err := resolveModelRef(ctx, modelRef, src, media)
+		llm, err := resolveModelRef(ctx, modelRef, src, media)
 		if err != nil {
 			return nil, err
 		}
-		return &agent.Compaction{Compactor: agent.NewLLMCompactor(llm, media, limits, caps), Method: method, ModelRef: modelRef}, nil
+		return &agent.Compaction{Compactor: agent.NewLLMCompactor(llm, media, limits), Method: method, ModelRef: modelRef}, nil
 	case agent.CompactionMethodProvider:
-		llm, caps, err := resolveModelRef(ctx, modelRef, src, media)
+		llm, err := resolveModelRef(ctx, modelRef, src, media)
 		if err != nil {
 			return nil, err
 		}
-		return &agent.Compaction{Compactor: agent.NewProviderCompactor(llm, limits, caps), Method: method, ModelRef: modelRef}, nil
+		return &agent.Compaction{Compactor: agent.NewProviderCompactor(llm, limits), Method: method, ModelRef: modelRef}, nil
 	default:
 		return nil, fmt.Errorf("unknown compaction method %q", method)
 	}
@@ -69,24 +69,23 @@ func transcriptLimits(c CompactionDefinition) agent.TranscriptLimits {
 
 // resolveModelRef resolves one model ref for one compaction: the credential
 // is read for the actor on the context, under the ref as the opaque secret
-// key, and the session media store is built into the client. It also returns
-// the model's effective capabilities — the client's own defaults layered
-// under the catalog's per-ref declaration, the same merge a run performs.
-func resolveModelRef(ctx context.Context, ref string, src ModelSource, sessionMedia common.MediaStore) (agent.LLM, agent.Capabilities, error) {
+// key, and the session media store is built into the client. The model's
+// declared capabilities go into the resolve, so the client's own defaults are
+// the effective set.
+func resolveModelRef(ctx context.Context, ref string, src ModelSource, sessionMedia common.MediaStore) (agent.LLM, error) {
 	var credential string
 	if src.Secrets != nil {
 		var err error
 		credential, err = src.Secrets.Get(ctx, ref)
 		if err != nil {
-			return nil, agent.Capabilities{}, fmt.Errorf("resolve the credential for %s as %s: %w", ref, users.ActorFrom(ctx).String(), err)
+			return nil, fmt.Errorf("resolve the credential for %s as %s: %w", ref, users.ActorFrom(ctx).String(), err)
 		}
 	}
-	llm, err := src.Models.ResolveModel(ctx, ref, credential, sessionMedia)
+	llm, err := src.Models.ResolveModel(ctx, ref, credential, sessionMedia, LookupModel(src.Catalog, ref).Capabilities)
 	if err != nil {
-		return nil, agent.Capabilities{}, err
+		return nil, err
 	}
-	caps := llm.DefaultCapabilities().Or(LookupModel(src.Catalog, ref).Capabilities)
-	return llm, caps, nil
+	return llm, nil
 }
 
 // orDefault returns value where the definition set one, and fallback where it

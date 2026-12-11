@@ -65,9 +65,10 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// the environment, under the model ref as the key: "openai/gpt-5" reads
 	// <USER>_OPENAI_GPT_5, falling back to the shared OPENAI_GPT_5.
 	secrets := common.EnvSecretStore{}
-	provider := func(opts ...agent.OpenAIOption) agent.ModelFactory {
-		return func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
-			return agent.NewOpenAI(credential, name, media, opts...), nil
+	provider := func(opts ...agent.LLMClientOption) agent.ModelFactory {
+		return func(ctx context.Context, name, credential string, media common.MediaStore, caps agent.Capabilities) (agent.LLM, error) {
+			// The stub and local endpoints speak Chat Completions.
+			return agent.NewOpenAIChat(credential, name, media, append(opts, agent.WithCapabilities(caps))...), nil
 		}
 	}
 	models := agent.MapModelResolvers{"openai": provider()}

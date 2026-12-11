@@ -32,7 +32,7 @@ type AgentDefinition struct {
 // ToolBinding names one tool a definition wants: the source holds the tool,
 // the name is what the model calls. A deferred binding is not declared to the
 // model up front; it is offered through the search_tools tool and declared
-// only once an ACTIVATE_DEFERRED_TOOLS record activates it.
+// only once an DEFERRED_TOOLS_DELTA record activates it.
 type ToolBinding struct {
 	Source   string `json:"source" yaml:"source"`
 	Name     string `json:"name" yaml:"name"`
