@@ -17,6 +17,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
+	"fillbrunn.ai/kube-agent/agent/pkg/agent/skillsfile"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
@@ -97,7 +98,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// <settings dir>/skills/<name>/SKILL.md. Like the tools, a settings file
 	// may name no skill source but "local".
 	skillSources := map[string]agent.SkillSource{
-		"local": newFileSkillSource(filepath.Join(filepath.Dir(settingsPath), "skills")),
+		"local": skillsfile.NewFileSkillSource(filepath.Join(filepath.Dir(settingsPath), "skills")),
 	}
 
 	// "local" is the one task source this harness holds: the canned tasks

@@ -1,4 +1,4 @@
-package harness
+package skillsfile
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// writeTestSkill lays down one skill in the AgentLoop Skills layout under a
+// writeTestSkill lays down one skill in the SKILL.md-folder layout under a
 // temporary root.
 func writeTestSkill(t *testing.T, root string) {
 	t.Helper()
@@ -41,7 +41,7 @@ See references/branching.md for how branches are named.
 func TestFileSkillSourceResolvesFrontmatter(t *testing.T) {
 	root := t.TempDir()
 	writeTestSkill(t, root)
-	source := newFileSkillSource(root)
+	source := NewFileSkillSource(root)
 
 	skill, ok := source.Get("git-workflow")
 	if !ok {
@@ -67,7 +67,7 @@ func TestFileSkillSourceResolvesFrontmatter(t *testing.T) {
 func TestFileSkillSourceLoadsBodyAndReferences(t *testing.T) {
 	root := t.TempDir()
 	writeTestSkill(t, root)
-	source := newFileSkillSource(root)
+	source := NewFileSkillSource(root)
 	skill, _ := source.Get("git-workflow")
 
 	body, err := skill.Load(context.Background(), "")
@@ -108,7 +108,7 @@ func TestFileSkillSourceConfinesThePath(t *testing.T) {
 	if err := os.Symlink(secret, filepath.Join(root, "git-workflow", "references", "leak.md")); err != nil {
 		t.Fatalf("symlink: %v", err)
 	}
-	source := newFileSkillSource(root)
+	source := NewFileSkillSource(root)
 	skill, _ := source.Get("git-workflow")
 
 	for _, path := range []string{
