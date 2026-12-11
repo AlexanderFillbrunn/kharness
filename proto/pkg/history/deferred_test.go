@@ -25,7 +25,7 @@ func TestFoldCollectsActivatedDeferredToolsSessionWide(t *testing.T) {
 	}
 
 	h := foldEvents(t, log)
-	got := h.ActivatedDeferredTools
+	got := h.ActiveDeferredTools()
 	want := map[string]bool{"restart_deployment": true, "list_pods": true, "scale": true}
 	if len(got) != len(want) {
 		t.Fatalf("activated = %v, want %v", got, want)
@@ -51,7 +51,7 @@ func TestFoldDeactivatesDeferredTools(t *testing.T) {
 	}
 
 	h := foldEvents(t, log)
-	got := h.ActivatedDeferredTools
+	got := h.ActiveDeferredTools()
 	if got["list_pods"] {
 		t.Errorf("list_pods still active after deactivation")
 	}

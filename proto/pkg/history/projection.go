@@ -42,6 +42,11 @@ const (
 	// Providers with a native channel transcribe it as an item at this
 	// position; the rest fold the named tools into their single tool array.
 	ModelRoleAdditionalTools ModelMessageRole = "ADDITIONAL_TOOLS"
+	// ModelRoleRemovedTools marks a deferred-tool withdrawal at this position.
+	// The wire has no removal item — tools once offered stay in the
+	// conversation — but the fold of the transcript derives the active set
+	// from activations minus withdrawals.
+	ModelRoleRemovedTools ModelMessageRole = "REMOVED_TOOLS"
 )
 
 // ModelMessage is one entry in a model transcript. The unexported method keeps
@@ -126,6 +131,18 @@ type ModelAdditionalToolsMessage struct {
 func (ModelAdditionalToolsMessage) Role() ModelMessageRole { return ModelRoleAdditionalTools }
 
 func (ModelAdditionalToolsMessage) modelMessage() {}
+
+// ModelRemovedToolsMessage is a deferred-tool withdrawal transcribed at the
+// position its DEACTIVATE_DEFERRED_TOOLS event happened. The named tools are no
+// longer active for requests after this point.
+type ModelRemovedToolsMessage struct {
+	ToolNames []string
+}
+
+// Role reports that the message is a deferred-tool withdrawal.
+func (ModelRemovedToolsMessage) Role() ModelMessageRole { return ModelRoleRemovedTools }
+
+func (ModelRemovedToolsMessage) modelMessage() {}
 
 // ModelToolMessage returns the outcome of one tool call to the model.
 type ModelToolMessage struct {
@@ -721,6 +738,12 @@ func (p *projector) keepArc(arc *Arc) {
 			continue
 		}
 		p.emit(activation.Seq, 0, ModelAdditionalToolsMessage{ToolNames: activation.ToolNames})
+	}
+	for _, withdrawal := range arc.Deactivations {
+		if p.aboveCeiling(withdrawal.Seq) {
+			continue
+		}
+		p.emit(withdrawal.Seq, 0, ModelRemovedToolsMessage{ToolNames: withdrawal.ToolNames})
 	}
 	for _, message := range arc.Responses {
 		if p.aboveCeiling(message.Seq) {

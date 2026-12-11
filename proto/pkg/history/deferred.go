@@ -25,19 +25,13 @@ func (h *History) applyActivateDeferredTools(ev *events.Event, state *FoldState)
 	if !ok {
 		return fmt.Errorf("no arc with ID=%s found for deferred tool activation", *ev.CorrelationID)
 	}
-	if h.ActivatedDeferredTools == nil {
-		h.ActivatedDeferredTools = map[string]bool{}
-	}
-	for _, name := range pl.ToolNames {
-		h.ActivatedDeferredTools[name] = true
-	}
 	arc.Activations = append(arc.Activations, DeferredActivation{Seq: ev.Seq, ToolNames: pl.ToolNames})
 	return nil
 }
 
-// applyDeactivateDeferredTools withdraws deferred tools from the session's
-// declared set, the inverse of applyActivateDeferredTools. Removing a name that
-// is not active changes nothing.
+// applyDeactivateDeferredTools records a deferred-tool withdrawal on the arc,
+// the inverse of applyActivateDeferredTools. The session's active set is derived
+// from these records, never stored.
 func (h *History) applyDeactivateDeferredTools(ev *events.Event, state *FoldState) error {
 	pl, ok := ev.Payload.(events.DeactivateDeferredToolsPayload)
 	if !ok {
@@ -46,11 +40,10 @@ func (h *History) applyDeactivateDeferredTools(ev *events.Event, state *FoldStat
 	if ev.CorrelationID == nil {
 		return fmt.Errorf("event %q of type %q has no correlation ID", ev.ID, ev.Typ)
 	}
-	if _, ok := state.arcs[*ev.CorrelationID]; !ok {
+	arc, ok := state.arcs[*ev.CorrelationID]
+	if !ok {
 		return fmt.Errorf("no arc with ID=%s found for deferred tool deactivation", *ev.CorrelationID)
 	}
-	for _, name := range pl.ToolNames {
-		delete(h.ActivatedDeferredTools, name)
-	}
+	arc.Deactivations = append(arc.Deactivations, DeferredActivation{Seq: ev.Seq, ToolNames: pl.ToolNames})
 	return nil
 }

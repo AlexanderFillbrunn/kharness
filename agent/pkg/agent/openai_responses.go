@@ -371,6 +371,12 @@ func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *hist
 			}
 			return nil, nil
 
+		case history.ModelRemovedToolsMessage:
+			// The wire has no removal item; tools once offered stay in the
+			// conversation. The active set for single-array providers is
+			// derived from the transcript's activations minus withdrawals.
+			return nil, nil
+
 		case history.ModelToolMessage:
 			// A tool result carries text only: the wire has no media part for a
 			// function_call_output, so media degrades to a placeholder via

@@ -155,7 +155,7 @@ func (a AgentLoop) requestTools(state *agentState) []*mcp.Tool {
 		return top
 	}
 	top = append(top, searchToolsTool(), removeToolsTool())
-	activated := state.history.ActivatedDeferredTools
+	activated := state.history.ActiveDeferredTools()
 	var active []*mcp.Tool
 	for _, tool := range deferred {
 		if activated[tool.Name] {
@@ -194,7 +194,7 @@ func SplitRequestTools(tools []*mcp.Tool) (topLevel, deferredActivated []*mcp.To
 // neither.
 func (a AgentLoop) searchDeferredTools(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
 	query, _ := stringArg(args, "query")
-	matches := a.matchDeferredTools(query, state.history.ActivatedDeferredTools)
+	matches := a.matchDeferredTools(query, state.history.ActiveDeferredTools())
 
 	var evs []*events.Event
 	if len(matches) > 0 {
@@ -250,7 +250,7 @@ func searchResult(query string, matches []*mcp.Tool) string {
 // The event and the call's result go in one write, like searchDeferredTools.
 func (a AgentLoop) removeDeferredTools(ctx context.Context, call *history.ToolCall, args any, state *agentState) error {
 	names := stringSliceArg(args, "names")
-	activated := state.history.ActivatedDeferredTools
+	activated := state.history.ActiveDeferredTools()
 	var removed []string
 	for _, name := range names {
 		if activated[name] {
