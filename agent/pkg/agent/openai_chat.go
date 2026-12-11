@@ -93,9 +93,7 @@ func (o *OpenAIChat) callChat(ctx context.Context, t *history.ModelTranscript, o
 		return nil, err
 	}
 	tools := encodeChatTools(opts.Tools, o.capabilities)
-	if err != nil {
-		return nil, err
-	}
+
 	params := openai.ChatCompletionNewParams{
 		Model:    shared.ChatModel(o.Model),
 		Messages: messages,
@@ -119,9 +117,7 @@ func (o *OpenAIChat) streamChat(ctx context.Context, t *history.ModelTranscript,
 		return nil, err
 	}
 	tools := encodeChatTools(opts.Tools, o.capabilities)
-	if err != nil {
-		return nil, err
-	}
+
 	params := openai.ChatCompletionNewParams{
 		Model:         shared.ChatModel(o.Model),
 		Messages:      messages,
