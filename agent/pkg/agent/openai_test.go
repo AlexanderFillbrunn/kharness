@@ -506,7 +506,6 @@ func mcpToolNames(tools []*mcp.Tool) []string {
 	return names
 }
 
-
 // A role the API does not define is refused at configuration time, not as a
 // 400 on the first request.
 func TestWithTaskRoleRefusesAnUnknownRole(t *testing.T) {
