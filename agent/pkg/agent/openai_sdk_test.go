@@ -204,7 +204,7 @@ func TestOpenAIResponsesCompact(t *testing.T) {
 	defer server.Close()
 
 	llm := NewOpenAIResponses("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
-	resp, err := llm.CompactTranscript(context.Background(), *testTranscript(), Capabilities{})
+	resp, err := llm.CompactTranscript(context.Background(), *testTranscript())
 	if err != nil {
 		t.Fatalf("CompactTranscript: %v", err)
 	}

@@ -82,7 +82,7 @@ func (o *OpenAIChat) Response(ctx context.Context, t *history.ModelTranscript, o
 }
 
 func (o *OpenAIChat) callChat(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
-	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole)
+	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole, o.defaultCapabilities)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func (o *OpenAIChat) callChat(ctx context.Context, t *history.ModelTranscript, o
 }
 
 func (o *OpenAIChat) streamChat(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
-	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole)
+	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole, o.defaultCapabilities)
 	if err != nil {
 		return nil, err
 	}
@@ -240,8 +240,8 @@ func chatResponse(completion *openai.ChatCompletion, fallbackModel string) *LLMR
 // CompactTranscript asks the Chat Completions compaction endpoint to compact
 // the transcript itself: the transcript is sent as messages and the
 // endpoint's text answer is the summary.
-func (o *OpenAIChat) CompactTranscript(ctx context.Context, t history.ModelTranscript, caps Capabilities) (*LLMResponse, error) {
-	messages, err := encodeOpenAICompaction(ctx, &t, caps, o.defaultCapabilities, o.media, o.taskRole)
+func (o *OpenAIChat) CompactTranscript(ctx context.Context, t history.ModelTranscript) (*LLMResponse, error) {
+	messages, err := encodeOpenAICompaction(ctx, &t, o.defaultCapabilities, o.media, o.taskRole)
 	if err != nil {
 		return nil, err
 	}

@@ -88,7 +88,7 @@ func (o *OpenAIResponses) Response(ctx context.Context, t *history.ModelTranscri
 }
 
 func (o *OpenAIResponses) responsesParams(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (responses.ResponseNewParams, error) {
-	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole)
+	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole, o.defaultCapabilities)
 	if err != nil {
 		return responses.ResponseNewParams{}, err
 	}
@@ -239,8 +239,8 @@ func toResponseToolParams(tools []openAITool) []responses.ToolUnionParam {
 // CompactTranscript asks the Responses compaction endpoint to compact the
 // transcript: the transcript goes as the flat input list the Responses API
 // uses, and the reply is read like any other Responses reply.
-func (o *OpenAIResponses) CompactTranscript(ctx context.Context, t history.ModelTranscript, caps Capabilities) (*LLMResponse, error) {
-	messages, err := encodeOpenAICompaction(ctx, &t, caps, o.defaultCapabilities, o.media, o.taskRole)
+func (o *OpenAIResponses) CompactTranscript(ctx context.Context, t history.ModelTranscript) (*LLMResponse, error) {
+	messages, err := encodeOpenAICompaction(ctx, &t, o.defaultCapabilities, o.media, o.taskRole)
 	if err != nil {
 		return nil, err
 	}

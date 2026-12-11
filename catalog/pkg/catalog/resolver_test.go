@@ -66,7 +66,7 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 	if fresh == first {
 		t.Error("a changed file resolved to the same agent, want a fresh one")
 	}
-	freshLLM, _, err := resolveModelRef(context.Background(), "test/gpt-5-mini", ModelSource{Models: scriptedModels}, inmeminfra.NewMemMediaStore())
+	freshLLM, err := resolveModelRef(context.Background(), "test/gpt-5-mini", ModelSource{Models: scriptedModels}, inmeminfra.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestFileResolverRefusesAnUnknownModelSource(t *testing.T) {
 	if err := os.WriteFile(path, []byte(settings), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	if _, _, err := resolveModelRef(context.Background(), "nowhere/gpt-5", ModelSource{Models: scriptedModels, Catalog: nil, Secrets: nil}, inmeminfra.NewMemMediaStore()); err == nil {
+	if _, err := resolveModelRef(context.Background(), "nowhere/gpt-5", ModelSource{Models: scriptedModels, Catalog: nil, Secrets: nil}, inmeminfra.NewMemMediaStore()); err == nil {
 		t.Error("settings naming a model source nothing holds resolved")
 	}
 }
@@ -189,7 +189,7 @@ func TestFileResolverRefusesAnUnknownModelSource(t *testing.T) {
 // A compaction's model resolves through the process's factory with the name
 // the ref carries.
 func TestResolveModelRefBuildsTheNamedModel(t *testing.T) {
-	llm, _, err := resolveModelRef(context.Background(), "test/gpt-5", ModelSource{Models: scriptedModels, Secrets: nil}, inmeminfra.NewMemMediaStore())
+	llm, err := resolveModelRef(context.Background(), "test/gpt-5", ModelSource{Models: scriptedModels, Secrets: nil}, inmeminfra.NewMemMediaStore())
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}

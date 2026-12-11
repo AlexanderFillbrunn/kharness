@@ -667,7 +667,7 @@ func TestCompactTranscriptPostsToTheCompactionEndpoint(t *testing.T) {
 	transcript := history.ModelTranscript{Messages: []history.ModelMessage{
 		history.ModelTextMessage{MessageRole: history.ModelRoleUser, Parts: events.TextContent("what happened?")},
 	}}
-	response, err := llm.CompactTranscript(context.Background(), transcript, Capabilities{})
+	response, err := llm.CompactTranscript(context.Background(), transcript)
 	if err != nil {
 		t.Fatalf("CompactTranscript: %v", err)
 	}

@@ -97,25 +97,26 @@ func (c *openAIConn) postRaw(ctx context.Context, path string, body any) ([]byte
 	return payload, nil
 }
 
-// encodeOpenAI renders the transcript and tools with the shared encoder.
-func encodeOpenAI(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, media common.MediaStore, taskRole string) ([]openAIMessage, []openAITool, error) {
+// encodeOpenAI renders the transcript and tools with the shared encoder. The
+// capabilities are the client's own effective set, stamped at construction.
+func encodeOpenAI(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, media common.MediaStore, taskRole string, caps Capabilities) ([]openAIMessage, []openAITool, error) {
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
-	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: openAIRoleDeveloper, taskRole: taskRole, media: media, caps: opts.Capabilities}
+	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: openAIRoleDeveloper, taskRole: taskRole, media: media, caps: caps}
 	messages, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return nil, nil, err
 	}
-	tools, additional := encodeTools(opts.Tools, opts.Capabilities)
+	tools, additional := encodeTools(opts.Tools, caps)
 	tools = append(tools, additional...)
 	return messages, tools, nil
 }
 
 // encodeOpenAICompaction renders the transcript for a compaction call: no
 // system prompt and no tools, just the conversation.
-func encodeOpenAICompaction(ctx context.Context, t *history.ModelTranscript, caps, defaults Capabilities, media common.MediaStore, taskRole string) ([]openAIMessage, error) {
-	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: openAIRoleDeveloper, taskRole: taskRole, media: media, caps: defaults.Or(caps)}
+func encodeOpenAICompaction(ctx context.Context, t *history.ModelTranscript, caps Capabilities, media common.MediaStore, taskRole string) ([]openAIMessage, error) {
+	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: openAIRoleDeveloper, taskRole: taskRole, media: media, caps: caps}
 	messages, err := enc.encodeTranscript(ctx, t, "")
 	if err != nil {
 		return nil, fmt.Errorf("encode transcript: %w", err)

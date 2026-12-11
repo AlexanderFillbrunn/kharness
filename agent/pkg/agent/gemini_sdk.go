@@ -134,7 +134,7 @@ func (g *GeminiSDK) request(ctx context.Context, t *history.ModelTranscript, opt
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
-	enc := geminiEncoder{callNames: geminiCallNames(t), media: g.media, caps: opts.Capabilities}
+	enc := geminiEncoder{callNames: geminiCallNames(t), media: g.media, caps: g.defaultCapabilities}
 	system, contents, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return nil, nil, nil, err

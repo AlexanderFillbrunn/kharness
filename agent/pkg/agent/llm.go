@@ -16,11 +16,6 @@ type LLMOptions struct {
 	SystemPrompt string
 	Tools        ToolSet
 
-	// Capabilities is the resolved model's capabilities, stamped by the run
-	// from the agent's model facts: the encoder branches on them when it
-	// builds a request.
-	Capabilities Capabilities
-
 	// Media resolves the media references a transcript carries, for an encoder
 	// that sends content parts. It is the run's session-scoped store, minted
 	// by the worker from the MediaStoreProvider; a call with media parts and
@@ -151,10 +146,10 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	if err != nil {
 		return fmt.Errorf("project arc %s: %w", state.arc.ID, err)
 	}
-	// The effective capabilities of this run's model: the implementation's
-	// wire-level defaults layered under the model's declared ones, so a field
-	// the model left unset falls back to what the API supports.
-	caps := state.llm.DefaultCapabilities().Or(a.config.Model.Capabilities)
+	// The effective capabilities of this run's model: the resolver stamped
+	// the model's declared facts onto the client at construction, so the
+	// client's own defaults are the effective set.
+	caps := state.llm.DefaultCapabilities()
 	tools := a.requestTools(state)
 	if !caps.SupportsTools() {
 		// A model that accepts no tools array is offered none, rather than
@@ -185,7 +180,6 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	response, err := state.llm.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
 		Tools:        toolList(tools),
-		Capabilities: caps,
 	}, sink)
 	// The stream has ended however the call ended — success, partial reply,
 	// or error — so the end mark goes out now. It says the stream ended and

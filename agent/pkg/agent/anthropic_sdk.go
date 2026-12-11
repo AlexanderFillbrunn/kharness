@@ -178,7 +178,7 @@ func (a *AnthropicSDK) params(ctx context.Context, t *history.ModelTranscript, o
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
-	enc := anthropicEncoder{vendorIDs: vendorToolCallIDs(t), media: a.media, caps: opts.Capabilities}
+	enc := anthropicEncoder{vendorIDs: vendorToolCallIDs(t), media: a.media, caps: a.defaultCapabilities}
 	system, messages, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return anthropic.MessageNewParams{}, err
