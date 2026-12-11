@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
-	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -31,8 +30,8 @@ func TestEncoderResolvesMediaPartsThroughTheSessionStore(t *testing.T) {
 			},
 		},
 	}}
-	enc := chatEncoder{vendorIDs: map[string]string{}, noteRole: openAIRoleDeveloper, taskRole: openAIRoleUser, media: sessionMedia, caps: Capabilities{Media: new(true)}}
-	messages, err := enc.encodeTranscript(ctx, transcript, "system")
+	llm := NewOpenAIChat("k", "gpt-5", sessionMedia, WithCapabilities(Capabilities{Media: new(true)}))
+	messages, err := llm.encodeTranscript(ctx, transcript, "system")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
 	}
@@ -49,30 +48,6 @@ func TestEncoderResolvesMediaPartsThroughTheSessionStore(t *testing.T) {
 	want := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("png-bytes"))
 	if parts[1].OfImageURL == nil || parts[1].OfImageURL.ImageURL.URL != want {
 		t.Errorf("media part = %+v, want image_url %s", parts[1], want)
-	}
-}
-
-func TestEncoderWithoutStoreRendersMediaAsPlaceholder(t *testing.T) {
-	transcript := &history.ModelTranscript{Messages: []history.ModelMessage{
-		history.ModelTextMessage{
-			MessageRole: history.ModelRoleUser,
-			Parts: []events.ContentPart{
-				{Text: "hi"},
-				{Media: &events.MediaRef{Key: "k1", Mime: "image/png"}},
-			},
-		},
-	}}
-	enc := chatEncoder{vendorIDs: map[string]string{}, caps: Capabilities{Media: new(true)}}
-	messages, err := enc.encodeTranscript(context.Background(), transcript, "")
-	if err != nil {
-		t.Fatalf("encodeTranscript: %v", err)
-	}
-	parts := messages[0].OfUser.Content.OfArrayOfContentParts
-	if parts == nil {
-		t.Fatalf("content is not a part array: %+v", messages[0].OfUser.Content)
-	}
-	if parts[1].OfText == nil || !strings.Contains(parts[1].OfText.Text, "image/png") {
-		t.Errorf("media part = %+v, want a text placeholder naming the mime", parts[1])
 	}
 }
 
@@ -221,8 +196,8 @@ func TestEncoderEncodesAudioAsInputAudio(t *testing.T) {
 			},
 		},
 	}}
-	enc := chatEncoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Media: new(true)}}
-	messages, err := enc.encodeTranscript(ctx, transcript, "")
+	llm := NewOpenAIChat("k", "gpt-5", sessionMedia, WithCapabilities(Capabilities{Media: new(true)}))
+	messages, err := llm.encodeTranscript(ctx, transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
 	}
@@ -255,8 +230,8 @@ func TestEncoderWithoutMediaCapabilityRendersPlaceholder(t *testing.T) {
 			},
 		},
 	}}
-	enc := chatEncoder{vendorIDs: map[string]string{}, media: sessionMedia, caps: Capabilities{Tools: new(true)}}
-	messages, err := enc.encodeTranscript(context.Background(), transcript, "")
+	llm := NewOpenAIChat("k", "gpt-5", sessionMedia, WithCapabilities(Capabilities{Tools: new(true)}))
+	messages, err := llm.encodeTranscript(context.Background(), transcript, "")
 	if err != nil {
 		t.Fatalf("encodeTranscript: %v", err)
 	}

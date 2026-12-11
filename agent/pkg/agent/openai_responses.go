@@ -95,7 +95,7 @@ func (o *OpenAIResponses) responsesParams(ctx context.Context, t *history.ModelT
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
-	input, err := o.encoder().encodeTranscript(ctx, t, opts.SystemPrompt)
+	input, err := o.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return responses.ResponseNewParams{}, err
 	}
@@ -228,7 +228,7 @@ func responsesReplyResponse(reply *responses.Response, fallbackModel string) *LL
 // transcript: the transcript goes as the flat input list the Responses API
 // uses, and the reply is read like any other Responses reply.
 func (o *OpenAIResponses) CompactTranscript(ctx context.Context, t history.ModelTranscript) (*LLMResponse, error) {
-	input, err := responsesEncoder{vendorIDs: vendorToolCallIDs(&t), media: o.media, caps: o.capabilities, noteRole: openAIRoleDeveloper, taskRole: o.taskRole}.encodeTranscript(ctx, &t, "")
+	input, err := o.encodeTranscript(ctx, &t, "")
 	if err != nil {
 		return nil, err
 	}
@@ -246,150 +246,121 @@ func (o *OpenAIResponses) CompactTranscript(ctx context.Context, t history.Model
 	return lengthStop(responsesReplyResponse(&reply, o.Model), responsesFinish(reply.Status))
 }
 
-// encoder returns the per-request encoder for this client.
-func (o *OpenAIResponses) encoder() responsesEncoder {
-	return responsesEncoder{media: o.media, caps: o.capabilities, noteRole: openAIRoleDeveloper, taskRole: o.taskRole}
-}
+// encodeTranscript renders a transcript as the Responses API's flat input
+// item list of one request, in the SDK's parameter types. The system prompt is
+// prepended as a system message. Notes are not, since a note belongs at the
+// position it was raised. It decides how the transcript is carried, never what
+// the model is told.
+func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string) (responses.ResponseInputParam, error) {
+	vendorIDs := vendorToolCallIDs(transcript)
 
-// responsesEncoder renders a ModelTranscript directly as the Responses API's
-// flat input item list, in the SDK's own parameter types. It decides how the
-// transcript is carried, never what the model is told.
-type responsesEncoder struct {
-	// vendorIDs maps a tool call's log ID to the identifier the provider
-	// issued for it.
-	vendorIDs map[string]string
+	// messageItem renders a plain text message as one input item.
+	messageItem := func(role responses.EasyInputMessageRole, text string) responses.ResponseInputItemUnionParam {
+		return responses.ResponseInputItemUnionParam{OfMessage: &responses.EasyInputMessageParam{
+			Role:    role,
+			Content: responses.EasyInputMessageContentUnionParam{OfString: openai.String(text)},
+		}}
+	}
 
-	// media resolves media references in content parts to bytes, as data
-	// URLs. Nil means media parts are rendered as text placeholders, which is
-	// what a summarizer wants; the run path always supplies a store.
-	media common.MediaStore
+	// encodeTextItem renders a message whose parts may carry media: a plain
+	// string where no part carries media the model supports, a content list
+	// where it does. Images go as input_image data URLs; the input wire has no
+	// audio part, so audio degrades to a text placeholder.
+	encodeTextItem := func(ctx context.Context, role responses.EasyInputMessageRole, parts []events.ContentPart) (responses.ResponseInputItemUnionParam, error) {
+		if !openAIHasSupportedMedia(parts, o.capabilities) {
+			return messageItem(role, events.PartsText(parts)), nil
+		}
+		content := make(responses.ResponseInputMessageContentListParam, 0, len(parts))
+		for _, part := range parts {
+			if part.Media == nil {
+				content = append(content, responses.ResponseInputContentUnionParam{OfInputText: &responses.ResponseInputTextParam{Text: part.Text}})
+				continue
+			}
+			data, mime, err := openAIResolveMedia(ctx, o.media, part)
+			if err != nil {
+				return responses.ResponseInputItemUnionParam{}, err
+			}
+			if strings.HasPrefix(mime, "image/") {
+				content = append(content, responses.ResponseInputContentUnionParam{OfInputImage: &responses.ResponseInputImageParam{
+					ImageURL: openai.String("data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)),
+				}})
+				continue
+			}
+			content = append(content, responses.ResponseInputContentUnionParam{OfInputText: &responses.ResponseInputTextParam{Text: openAIMediaPlaceholder(mime, part.Media.Key)}})
+		}
+		return responses.ResponseInputItemUnionParam{OfMessage: &responses.EasyInputMessageParam{
+			Role:    role,
+			Content: responses.EasyInputMessageContentUnionParam{OfInputItemContentList: content},
+		}}, nil
+	}
 
-	// caps is the effective capabilities of the model being encoded. A model
-	// without media support gets every media part as a text placeholder.
-	caps Capabilities
+	// encodeMessage renders one transcript message: a text message becomes one
+	// message item, an assistant message becomes a message item plus one
+	// function_call item per call, and a tool result becomes a
+	// function_call_output item addressed by call_id.
+	encodeMessage := func(ctx context.Context, message history.ModelMessage) ([]responses.ResponseInputItemUnionParam, error) {
+		switch m := message.(type) {
+		case history.ModelTextMessage:
+			role := responses.EasyInputMessageRoleUser
+			switch m.Role() {
+			case history.ModelRoleInstruction:
+				role = responses.EasyInputMessageRoleSystem
+			case history.ModelRoleTask:
+				if o.taskRole != "" {
+					role = responses.EasyInputMessageRole(o.taskRole)
+				}
+			}
+			item, err := encodeTextItem(ctx, role, m.Parts)
+			if err != nil {
+				return nil, err
+			}
+			return []responses.ResponseInputItemUnionParam{item}, nil
 
-	// noteRole is where a note is carried; taskRole is where the opening
-	// message of a task-opened arc is carried. Empty taskRole means user.
-	noteRole string
-	taskRole string
-}
+		case history.ModelNoteMessage:
+			return []responses.ResponseInputItemUnionParam{messageItem(responses.EasyInputMessageRole(openAIRoleDeveloper), m.Content)}, nil
 
-// encodeTranscript renders a transcript as the input items of one request.
-// The system prompt is prepended as a system message. Notes are not, since a
-// note belongs at the position it was raised.
-func (e responsesEncoder) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string) (responses.ResponseInputParam, error) {
-	e.vendorIDs = vendorToolCallIDs(transcript)
+		case history.ModelAssistantMessage:
+			var items []responses.ResponseInputItemUnionParam
+			if m.Content != "" {
+				items = append(items, messageItem(responses.EasyInputMessageRoleAssistant, m.Content))
+			}
+			for _, call := range m.ToolCalls {
+				args, err := json.Marshal(call.Args)
+				if err != nil {
+					return nil, fmt.Errorf("encode arguments of tool call %s: %w", call.ID, err)
+				}
+				items = append(items, responses.ResponseInputItemUnionParam{OfFunctionCall: &responses.ResponseFunctionToolCallParam{
+					CallID:    openAIToolCallID(vendorIDs, call.ID),
+					Name:      call.Name,
+					Arguments: string(args),
+				}})
+			}
+			return items, nil
+
+		case history.ModelToolMessage:
+			// A tool result carries text only: the wire has no media part for a
+			// function_call_output, so media degrades to a placeholder via
+			// PartsText.
+			return []responses.ResponseInputItemUnionParam{{OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
+				CallID: openai.String(openAIToolCallID(vendorIDs, m.ToolCallID)),
+				Output: responses.ResponseInputItemFunctionCallOutputOutputUnionParam{OfString: openai.String(events.PartsText(m.Parts))},
+			}}}, nil
+		}
+		return nil, fmt.Errorf("cannot encode model message of type %T", message)
+	}
+
 	input := make(responses.ResponseInputParam, 0, len(transcript.Messages)+1)
 	if systemPrompt != "" {
-		input = append(input, e.messageItem(responses.EasyInputMessageRoleSystem, systemPrompt))
+		input = append(input, messageItem(responses.EasyInputMessageRoleSystem, systemPrompt))
 	}
 	for _, message := range transcript.Messages {
-		items, err := e.encodeMessage(ctx, message)
+		items, err := encodeMessage(ctx, message)
 		if err != nil {
 			return nil, err
 		}
 		input = append(input, items...)
 	}
 	return input, nil
-}
-
-// encodeMessage renders one transcript message: a text message becomes one
-// message item, an assistant message becomes a message item plus one
-// function_call item per call, and a tool result becomes a
-// function_call_output item addressed by call_id.
-func (e responsesEncoder) encodeMessage(ctx context.Context, message history.ModelMessage) ([]responses.ResponseInputItemUnionParam, error) {
-	switch m := message.(type) {
-	case history.ModelTextMessage:
-		role := responses.EasyInputMessageRoleUser
-		switch m.Role() {
-		case history.ModelRoleInstruction:
-			role = responses.EasyInputMessageRoleSystem
-		case history.ModelRoleTask:
-			if e.taskRole != "" {
-				role = responses.EasyInputMessageRole(e.taskRole)
-			}
-		}
-		item, err := e.encodeTextItem(ctx, role, m.Parts)
-		if err != nil {
-			return nil, err
-		}
-		return []responses.ResponseInputItemUnionParam{item}, nil
-
-	case history.ModelNoteMessage:
-		return []responses.ResponseInputItemUnionParam{e.messageItem(responses.EasyInputMessageRole(e.noteRole), m.Content)}, nil
-
-	case history.ModelAssistantMessage:
-		var items []responses.ResponseInputItemUnionParam
-		if m.Content != "" {
-			items = append(items, e.messageItem(responses.EasyInputMessageRoleAssistant, m.Content))
-		}
-		for _, call := range m.ToolCalls {
-			args, err := json.Marshal(call.Args)
-			if err != nil {
-				return nil, fmt.Errorf("encode arguments of tool call %s: %w", call.ID, err)
-			}
-			items = append(items, responses.ResponseInputItemUnionParam{OfFunctionCall: &responses.ResponseFunctionToolCallParam{
-				CallID:    openAIToolCallID(e.vendorIDs, call.ID),
-				Name:      call.Name,
-				Arguments: string(args),
-			}})
-		}
-		return items, nil
-
-	case history.ModelToolMessage:
-		// A tool result carries text only: the wire has no media part for a
-		// function_call_output, so media degrades to a placeholder via PartsText.
-		output := events.PartsText(m.Parts)
-		return []responses.ResponseInputItemUnionParam{{OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
-			CallID: openai.String(openAIToolCallID(e.vendorIDs, m.ToolCallID)),
-			Output: responses.ResponseInputItemFunctionCallOutputOutputUnionParam{OfString: openai.String(output)},
-		}}}, nil
-	}
-	return nil, fmt.Errorf("cannot encode model message of type %T", message)
-}
-
-// messageItem renders a plain text message as one input item.
-func (e responsesEncoder) messageItem(role responses.EasyInputMessageRole, text string) responses.ResponseInputItemUnionParam {
-	return responses.ResponseInputItemUnionParam{OfMessage: &responses.EasyInputMessageParam{
-		Role:    role,
-		Content: responses.EasyInputMessageContentUnionParam{OfString: openai.String(text)},
-	}}
-}
-
-// encodeTextItem renders a message whose parts may carry media: a plain
-// string where no part carries media the model supports, a content list where
-// it does. Images go as input_image data URLs; the input wire has no audio
-// part, so audio degrades to a text placeholder.
-func (e responsesEncoder) encodeTextItem(ctx context.Context, role responses.EasyInputMessageRole, parts []events.ContentPart) (responses.ResponseInputItemUnionParam, error) {
-	if !openAIHasSupportedMedia(parts, e.caps) {
-		return e.messageItem(role, events.PartsText(parts)), nil
-	}
-	content := make(responses.ResponseInputMessageContentListParam, 0, len(parts))
-	for _, part := range parts {
-		if part.Media == nil {
-			content = append(content, responses.ResponseInputContentUnionParam{OfInputText: &responses.ResponseInputTextParam{Text: part.Text}})
-			continue
-		}
-		if e.media == nil {
-			content = append(content, responses.ResponseInputContentUnionParam{OfInputText: &responses.ResponseInputTextParam{Text: openAIMediaPlaceholder(part.Media.Mime, part.Media.Key)}})
-			continue
-		}
-		data, mime, err := openAIResolveMedia(ctx, e.media, part)
-		if err != nil {
-			return responses.ResponseInputItemUnionParam{}, err
-		}
-		if strings.HasPrefix(mime, "image/") {
-			content = append(content, responses.ResponseInputContentUnionParam{OfInputImage: &responses.ResponseInputImageParam{
-				ImageURL: openai.String("data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)),
-			}})
-			continue
-		}
-		content = append(content, responses.ResponseInputContentUnionParam{OfInputText: &responses.ResponseInputTextParam{Text: openAIMediaPlaceholder(mime, part.Media.Key)}})
-	}
-	return responses.ResponseInputItemUnionParam{OfMessage: &responses.EasyInputMessageParam{
-		Role:    role,
-		Content: responses.EasyInputMessageContentUnionParam{OfInputItemContentList: content},
-	}}, nil
 }
 
 // encodeResponseTools renders the registry as the request's tools array, in the

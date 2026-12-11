@@ -88,7 +88,7 @@ func (o *OpenAIChat) callChat(ctx context.Context, t *history.ModelTranscript, o
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
-	messages, err := o.encoder().encodeTranscript(ctx, t, opts.SystemPrompt)
+	messages, err := o.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func (o *OpenAIChat) streamChat(ctx context.Context, t *history.ModelTranscript,
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
-	messages, err := o.encoder().encodeTranscript(ctx, t, opts.SystemPrompt)
+	messages, err := o.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +231,7 @@ func chatResponse(completion *openai.ChatCompletion, fallbackModel string) *LLMR
 // the transcript itself: the transcript is sent as messages and the
 // endpoint's text answer is the summary.
 func (o *OpenAIChat) CompactTranscript(ctx context.Context, t history.ModelTranscript) (*LLMResponse, error) {
-	messages, err := chatEncoder{vendorIDs: vendorToolCallIDs(&t), media: o.media, caps: o.capabilities, noteRole: openAIRoleDeveloper, taskRole: o.taskRole}.encodeTranscript(ctx, &t, "")
+	messages, err := o.encodeTranscript(ctx, &t, "")
 	if err != nil {
 		return nil, err
 	}
@@ -253,42 +253,134 @@ func (o *OpenAIChat) CompactTranscript(ctx context.Context, t history.ModelTrans
 	return lengthStop(chatResponse(&completion, o.Model), finishReason)
 }
 
-// encoder returns the per-request encoder for this client.
-func (o *OpenAIChat) encoder() chatEncoder {
-	return chatEncoder{vendorIDs: nil, media: o.media, caps: o.capabilities, noteRole: openAIRoleDeveloper, taskRole: o.taskRole}
-}
+// encodeTranscript renders a transcript as the Chat Completions messages of
+// one request, in the SDK's parameter types. The system prompt is prepended.
+// Notes are not, since a note belongs at the position it was raised. It
+// decides how the transcript is carried, never what the model is told.
+func (o *OpenAIChat) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string) ([]openai.ChatCompletionMessageParamUnion, error) {
+	vendorIDs := vendorToolCallIDs(transcript)
 
-// chatEncoder renders a ModelTranscript directly as Chat Completions message
-// params. It decides how the transcript is carried, never what the model is
-// told.
-type chatEncoder struct {
-	// vendorIDs maps a tool call's log ID to the identifier the provider
-	// issued for it.
-	vendorIDs map[string]string
+	encodeContentPart := func(ctx context.Context, part events.ContentPart) (openai.ChatCompletionContentPartUnionParam, error) {
+		if part.Media == nil {
+			return openai.ChatCompletionContentPartUnionParam{OfText: &openai.ChatCompletionContentPartTextParam{Type: "text", Text: part.Text}}, nil
+		}
+		data, mime, err := openAIResolveMedia(ctx, o.media, part)
+		if err != nil {
+			return openai.ChatCompletionContentPartUnionParam{}, err
+		}
+		switch {
+		case strings.HasPrefix(mime, "image/"):
+			return openai.ChatCompletionContentPartUnionParam{OfImageURL: &openai.ChatCompletionContentPartImageParam{
+				Type:     "image_url",
+				ImageURL: openai.ChatCompletionContentPartImageImageURLParam{URL: "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)},
+			}}, nil
+		case strings.HasPrefix(mime, "audio/"):
+			return openai.ChatCompletionContentPartUnionParam{OfInputAudio: &openai.ChatCompletionContentPartInputAudioParam{
+				Type:       "input_audio",
+				InputAudio: openai.ChatCompletionContentPartInputAudioInputAudioParam{Data: base64.StdEncoding.EncodeToString(data), Format: strings.TrimPrefix(mime, "audio/")},
+			}}, nil
+		default:
+			return openai.ChatCompletionContentPartUnionParam{OfText: &openai.ChatCompletionContentPartTextParam{Type: "text", Text: openAIMediaPlaceholder(mime, part.Media.Key)}}, nil
+		}
+	}
 
-	// media resolves media references in content parts to bytes, as data
-	// URLs. Nil means media parts are rendered as text placeholders, which is
-	// what a summarizer wants; the run path always supplies a store.
-	media common.MediaStore
+	// encodeTextMessage renders a text message under the given role: a plain
+	// string where no part carries media the model supports, a content array
+	// where the message does. System and developer messages carry text only.
+	encodeTextMessage := func(ctx context.Context, role string, parts []events.ContentPart) (openai.ChatCompletionMessageParamUnion, error) {
+		switch role {
+		case openAIRoleSystem:
+			return openai.ChatCompletionMessageParamUnion{OfSystem: &openai.ChatCompletionSystemMessageParam{
+				Content: openai.ChatCompletionSystemMessageParamContentUnion{OfString: openai.String(events.PartsText(parts))},
+			}}, nil
+		case openAIRoleDeveloper:
+			return openai.ChatCompletionMessageParamUnion{OfDeveloper: &openai.ChatCompletionDeveloperMessageParam{
+				Content: openai.ChatCompletionDeveloperMessageParamContentUnion{OfString: openai.String(events.PartsText(parts))},
+			}}, nil
+		}
+		if !openAIHasSupportedMedia(parts, o.capabilities) {
+			return openai.ChatCompletionMessageParamUnion{OfUser: &openai.ChatCompletionUserMessageParam{
+				Content: openai.ChatCompletionUserMessageParamContentUnion{OfString: openai.String(events.PartsText(parts))},
+			}}, nil
+		}
+		encoded := make([]openai.ChatCompletionContentPartUnionParam, 0, len(parts))
+		for _, part := range parts {
+			cpart, err := encodeContentPart(ctx, part)
+			if err != nil {
+				return openai.ChatCompletionMessageParamUnion{}, err
+			}
+			encoded = append(encoded, cpart)
+		}
+		return openai.ChatCompletionMessageParamUnion{OfUser: &openai.ChatCompletionUserMessageParam{
+			Content: openai.ChatCompletionUserMessageParamContentUnion{OfArrayOfContentParts: encoded},
+		}}, nil
+	}
 
-	// caps is the effective capabilities of the model being encoded. A model
-	// without media support gets every media part as a text placeholder.
-	caps Capabilities
+	encodeAssistant := func(message history.ModelAssistantMessage) ([]openai.ChatCompletionMessageParamUnion, error) {
+		assistant := &openai.ChatCompletionAssistantMessageParam{}
+		if message.Content != "" {
+			assistant.Content = openai.ChatCompletionAssistantMessageParamContentUnion{OfString: openai.String(message.Content)}
+		}
+		for _, call := range message.ToolCalls {
+			args, err := json.Marshal(call.Args)
+			if err != nil {
+				return nil, fmt.Errorf("encode arguments of tool call %s: %w", call.ID, err)
+			}
+			assistant.ToolCalls = append(assistant.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{
+				OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
+					ID: openAIToolCallID(vendorIDs, call.ID),
+					Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{
+						Name:      call.Name,
+						Arguments: string(args),
+					},
+				},
+			})
+		}
+		return []openai.ChatCompletionMessageParamUnion{{OfAssistant: assistant}}, nil
+	}
 
-	// noteRole is where a note is carried. Every note in one request uses the
-	// same role, so the role is a stable signal of provenance.
-	noteRole string
+	// encodeMessage renders one transcript message.
+	encodeMessage := func(ctx context.Context, message history.ModelMessage) ([]openai.ChatCompletionMessageParamUnion, error) {
+		switch m := message.(type) {
+		case history.ModelTextMessage:
+			role := openAIRoleUser
+			switch m.Role() {
+			case history.ModelRoleInstruction:
+				role = openAIRoleSystem
+			case history.ModelRoleTask:
+				if o.taskRole != "" {
+					role = o.taskRole
+				}
+			}
+			encoded, err := encodeTextMessage(ctx, role, m.Parts)
+			if err != nil {
+				return nil, err
+			}
+			return []openai.ChatCompletionMessageParamUnion{encoded}, nil
 
-	// taskRole is where the opening message of a task-opened arc is carried.
-	// Empty means user, which every provider accepts.
-	taskRole string
-}
+		case history.ModelNoteMessage:
+			encoded, err := encodeTextMessage(ctx, openAIRoleDeveloper, events.TextContent(m.Content))
+			if err != nil {
+				return nil, err
+			}
+			return []openai.ChatCompletionMessageParamUnion{encoded}, nil
 
-// encodeTranscript renders a transcript as the messages of one request. The
-// system prompt is prepended. Notes are not, since a note belongs at the
-// position it was raised.
-func (e chatEncoder) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string) ([]openai.ChatCompletionMessageParamUnion, error) {
-	e.vendorIDs = vendorToolCallIDs(transcript)
+		case history.ModelAssistantMessage:
+			return encodeAssistant(m)
+
+		case history.ModelToolMessage:
+			// A tool result carries text only: the wire has no media part for
+			// the tool role, so media degrades to a placeholder via PartsText.
+			return []openai.ChatCompletionMessageParamUnion{{
+				OfTool: &openai.ChatCompletionToolMessageParam{
+					Content:    openai.ChatCompletionToolMessageParamContentUnion{OfString: openai.String(events.PartsText(m.Parts))},
+					ToolCallID: openAIToolCallID(vendorIDs, m.ToolCallID),
+				},
+			}}, nil
+		}
+		return nil, fmt.Errorf("cannot encode model message of type %T", message)
+	}
+
 	messages := make([]openai.ChatCompletionMessageParamUnion, 0, len(transcript.Messages)+1)
 	if systemPrompt != "" {
 		messages = append(messages, openai.ChatCompletionMessageParamUnion{
@@ -298,140 +390,13 @@ func (e chatEncoder) encodeTranscript(ctx context.Context, transcript *history.M
 		})
 	}
 	for _, message := range transcript.Messages {
-		encoded, err := e.encodeMessage(ctx, message)
+		encoded, err := encodeMessage(ctx, message)
 		if err != nil {
 			return nil, err
 		}
 		messages = append(messages, encoded...)
 	}
 	return messages, nil
-}
-
-// encodeMessage renders one transcript message.
-func (e chatEncoder) encodeMessage(ctx context.Context, message history.ModelMessage) ([]openai.ChatCompletionMessageParamUnion, error) {
-	switch m := message.(type) {
-	case history.ModelTextMessage:
-		role := openAIRoleUser
-		switch m.Role() {
-		case history.ModelRoleInstruction:
-			role = openAIRoleSystem
-		case history.ModelRoleTask:
-			if e.taskRole != "" {
-				role = e.taskRole
-			}
-		}
-		encoded, err := e.encodeTextMessage(ctx, role, m.Parts)
-		if err != nil {
-			return nil, err
-		}
-		return []openai.ChatCompletionMessageParamUnion{encoded}, nil
-
-	case history.ModelNoteMessage:
-		encoded, err := e.encodeTextMessage(ctx, e.noteRole, events.TextContent(m.Content))
-		if err != nil {
-			return nil, err
-		}
-		return []openai.ChatCompletionMessageParamUnion{encoded}, nil
-
-	case history.ModelAssistantMessage:
-		return e.encodeAssistant(m)
-
-	case history.ModelToolMessage:
-		// A tool result carries text only: the wire has no media part for the
-		// tool role, so media degrades to a placeholder via PartsText.
-		text := events.PartsText(m.Parts)
-		return []openai.ChatCompletionMessageParamUnion{{
-			OfTool: &openai.ChatCompletionToolMessageParam{
-				Content:    openai.ChatCompletionToolMessageParamContentUnion{OfString: openai.String(text)},
-				ToolCallID: openAIToolCallID(e.vendorIDs, m.ToolCallID),
-			},
-		}}, nil
-	}
-	return nil, fmt.Errorf("cannot encode model message of type %T", message)
-}
-
-// encodeTextMessage renders a text message under the given role: a plain string
-// where no part carries media the model supports, a content array where the
-// message does. System and developer messages carry text only.
-func (e chatEncoder) encodeTextMessage(ctx context.Context, role string, parts []events.ContentPart) (openai.ChatCompletionMessageParamUnion, error) {
-	stringContent := openai.ChatCompletionSystemMessageParamContentUnion{OfString: openai.String(events.PartsText(parts))}
-	switch role {
-	case openAIRoleSystem:
-		return openai.ChatCompletionMessageParamUnion{OfSystem: &openai.ChatCompletionSystemMessageParam{Content: stringContent}}, nil
-	case openAIRoleDeveloper:
-		return openai.ChatCompletionMessageParamUnion{OfDeveloper: &openai.ChatCompletionDeveloperMessageParam{
-			Content: openai.ChatCompletionDeveloperMessageParamContentUnion{OfString: openai.String(events.PartsText(parts))},
-		}}, nil
-	}
-	if !openAIHasSupportedMedia(parts, e.caps) {
-		return openai.ChatCompletionMessageParamUnion{OfUser: &openai.ChatCompletionUserMessageParam{
-			Content: openai.ChatCompletionUserMessageParamContentUnion{OfString: openai.String(events.PartsText(parts))},
-		}}, nil
-	}
-	encoded := make([]openai.ChatCompletionContentPartUnionParam, 0, len(parts))
-	for _, part := range parts {
-		cpart, err := e.encodeContentPart(ctx, part)
-		if err != nil {
-			return openai.ChatCompletionMessageParamUnion{}, err
-		}
-		encoded = append(encoded, cpart)
-	}
-	return openai.ChatCompletionMessageParamUnion{OfUser: &openai.ChatCompletionUserMessageParam{
-		Content: openai.ChatCompletionUserMessageParamContentUnion{OfArrayOfContentParts: encoded},
-	}}, nil
-}
-
-// encodeContentPart renders one content part: text, an image as an image_url
-// data URL, audio as input_audio; with no store, or where the mime has no
-// part, a text placeholder.
-func (e chatEncoder) encodeContentPart(ctx context.Context, part events.ContentPart) (openai.ChatCompletionContentPartUnionParam, error) {
-	if part.Media == nil {
-		return openai.ChatCompletionContentPartUnionParam{OfText: &openai.ChatCompletionContentPartTextParam{Type: "text", Text: part.Text}}, nil
-	}
-	if e.media == nil {
-		return openai.ChatCompletionContentPartUnionParam{OfText: &openai.ChatCompletionContentPartTextParam{Type: "text", Text: openAIMediaPlaceholder(part.Media.Mime, part.Media.Key)}}, nil
-	}
-	data, mime, err := openAIResolveMedia(ctx, e.media, part)
-	if err != nil {
-		return openai.ChatCompletionContentPartUnionParam{}, err
-	}
-	switch {
-	case strings.HasPrefix(mime, "image/"):
-		return openai.ChatCompletionContentPartUnionParam{OfImageURL: &openai.ChatCompletionContentPartImageParam{
-			Type:     "image_url",
-			ImageURL: openai.ChatCompletionContentPartImageImageURLParam{URL: "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)},
-		}}, nil
-	case strings.HasPrefix(mime, "audio/"):
-		return openai.ChatCompletionContentPartUnionParam{OfInputAudio: &openai.ChatCompletionContentPartInputAudioParam{
-			Type:       "input_audio",
-			InputAudio: openai.ChatCompletionContentPartInputAudioInputAudioParam{Data: base64.StdEncoding.EncodeToString(data), Format: strings.TrimPrefix(mime, "audio/")},
-		}}, nil
-	default:
-		return openai.ChatCompletionContentPartUnionParam{OfText: &openai.ChatCompletionContentPartTextParam{Type: "text", Text: openAIMediaPlaceholder(mime, part.Media.Key)}}, nil
-	}
-}
-
-func (e chatEncoder) encodeAssistant(message history.ModelAssistantMessage) ([]openai.ChatCompletionMessageParamUnion, error) {
-	assistant := &openai.ChatCompletionAssistantMessageParam{}
-	if message.Content != "" {
-		assistant.Content = openai.ChatCompletionAssistantMessageParamContentUnion{OfString: openai.String(message.Content)}
-	}
-	for _, call := range message.ToolCalls {
-		args, err := json.Marshal(call.Args)
-		if err != nil {
-			return nil, fmt.Errorf("encode arguments of tool call %s: %w", call.ID, err)
-		}
-		assistant.ToolCalls = append(assistant.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{
-			OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
-				ID: openAIToolCallID(e.vendorIDs, call.ID),
-				Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{
-					Name:      call.Name,
-					Arguments: string(args),
-				},
-			},
-		})
-	}
-	return []openai.ChatCompletionMessageParamUnion{{OfAssistant: assistant}}, nil
 }
 
 // encodeChatTools renders the registry as the request's tools array, in the
