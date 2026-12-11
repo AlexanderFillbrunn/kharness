@@ -18,6 +18,12 @@ import (
 type AgentConfig struct {
 	SystemPrompt string `yaml:"system_prompt"`
 
+	// ToolingPrompt controls whether the synthesized tooling sections
+	// (skills catalog, async tasks, interrupts, deferred tools) are
+	// appended to SystemPrompt. Nil means the default: append. Set false to
+	// send only the configured prompt.
+	ToolingPrompt *bool `yaml:"tooling_prompt,omitempty"`
+
 	// Model is the run's model with its resolved catalog facts: context
 	// window, API, reasoning, default task role.
 	Model Model `yaml:"model"`
@@ -106,17 +112,16 @@ func WithTasks(tasks common.TaskSet) AgentOption {
 	}
 }
 
-// WithSkills gives an agent the skills its definition names. Both model-facing
-// halves are derived here, once: the catalog appended to the system prompt,
-// and the load_skill tool, which NewAgentLoop folds into the tool set. A nil or
-// empty set means no skills and changes nothing.
+// WithSkills gives an agent the skills its definition names. The model-facing
+// halves are derived once at NewAgentLoop: the catalog in the assembled system
+// prompt, and the load_skill tool, which NewAgentLoop folds into the tool
+// set. A nil or empty set means no skills and changes nothing.
 func WithSkills(skills SkillSet) AgentOption {
 	return func(a *AgentLoop) error {
 		if skills == nil || len(skills.All()) == 0 {
 			return nil
 		}
 		a.skills = skills
-		a.systemPrompt = skillsCatalog(a.config.SystemPrompt, skills)
 		return nil
 	}
 }
@@ -139,6 +144,12 @@ func NewAgentLoop(config *AgentConfig, tools ToolProvider, options ...AgentOptio
 		if err := option(agent); err != nil {
 			return nil, err
 		}
+	}
+
+	// The tooling sections are assembled once, after the options have
+	// recorded the sets they describe — unless the config opts out.
+	if toolingPromptEnabled(config) {
+		agent.systemPrompt = assembleSystemPrompt(config.SystemPrompt, agent)
 	}
 
 	// The logger is tagged where it was set: an agent built with WithLogging
