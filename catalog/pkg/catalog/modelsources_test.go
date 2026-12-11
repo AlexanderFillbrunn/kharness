@@ -22,11 +22,11 @@ func TestCatalogModelResolverPicksImplementationByAPI(t *testing.T) {
 		ref  string
 		want any
 	}{
-		{"openai/gpt-5", &agent.OpenAISDK{}},
+		{"openai/gpt-5", &agent.OpenAIResponses{}},
 		{"anthropic/claude-opus-4-5", &agent.AnthropicSDK{}},
 		{"google/gemini-3-pro", &agent.GeminiSDK{}},
-		{"mistral/ministral-14b", &agent.OpenAISDK{}},
-		{"local/qwen3", &agent.OpenAISDK{}},
+		{"mistral/ministral-14b", &agent.OpenAIChat{}},
+		{"local/qwen3", &agent.OpenAIChat{}},
 	}
 	for _, tc := range cases {
 		llm, err := resolver.ResolveModel(context.Background(), tc.ref, "cred", media)
@@ -35,9 +35,13 @@ func TestCatalogModelResolverPicksImplementationByAPI(t *testing.T) {
 			continue
 		}
 		switch tc.want.(type) {
-		case *agent.OpenAISDK:
-			if _, ok := llm.(*agent.OpenAISDK); !ok {
-				t.Errorf("%s resolved to %T, want *agent.OpenAISDK", tc.ref, llm)
+		case *agent.OpenAIChat:
+			if _, ok := llm.(*agent.OpenAIChat); !ok {
+				t.Errorf("%s resolved to %T, want *agent.OpenAIChat", tc.ref, llm)
+			}
+		case *agent.OpenAIResponses:
+			if _, ok := llm.(*agent.OpenAIResponses); !ok {
+				t.Errorf("%s resolved to %T, want *agent.OpenAIResponses", tc.ref, llm)
 			}
 		case *agent.AnthropicSDK:
 			if _, ok := llm.(*agent.AnthropicSDK); !ok {
@@ -66,9 +70,9 @@ func TestCatalogModelResolverAppliesBaseURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}
-	o, ok := llm.(*agent.OpenAISDK)
+	o, ok := llm.(*agent.OpenAIChat)
 	if !ok {
-		t.Fatalf("local/qwen3 resolved to %T, want *agent.OpenAISDK", llm)
+		t.Fatalf("local/qwen3 resolved to %T, want *agent.OpenAIChat", llm)
 	}
 	if o.BaseURL() != "http://localhost:8080/v1" {
 		t.Errorf("base URL = %q, want the trimmed override", o.BaseURL())

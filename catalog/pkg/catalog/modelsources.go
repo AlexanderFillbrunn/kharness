@@ -45,12 +45,11 @@ func newLLMForAPI(spec APISpec, name, credential string, media common.MediaStore
 	if spec.BaseURL != "" {
 		opts = append(opts, agent.WithBaseURL(spec.BaseURL))
 	}
-	if spec.API == agent.APIOpenAIResponses {
-		opts = append(opts, agent.WithAPI(agent.APIOpenAIResponses))
-	}
 	switch spec.API {
-	case agent.APIOpenAIChat, agent.APIOpenAIResponses:
-		return agent.NewOpenAI(credential, name, media, opts...), nil
+	case agent.APIOpenAIChat:
+		return agent.NewOpenAIChat(credential, name, media, opts...), nil
+	case agent.APIOpenAIResponses:
+		return agent.NewOpenAIResponses(credential, name, media, opts...), nil
 	case agent.APIAnthropic:
 		return agent.NewAnthropic(credential, name, media, opts...), nil
 	case agent.APIGemini:

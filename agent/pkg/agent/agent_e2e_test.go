@@ -31,10 +31,10 @@ func TestEndToEndAgainstMockVendor(t *testing.T) {
 		handler func(t *testing.T, w http.ResponseWriter, r *http.Request, hasToolResult bool)
 	}{
 		{"openai-chat", func(base string) LLM {
-			return NewOpenAI("e2e-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(base), WithAPI(APIOpenAIChat))
+			return NewOpenAIChat("e2e-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(base))
 		}, mockOpenAIChat},
 		{"openai-responses", func(base string) LLM {
-			return NewOpenAI("e2e-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(base), WithAPI(APIOpenAIResponses))
+			return NewOpenAIResponses("e2e-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(base))
 		}, mockOpenAIResponses},
 		{"anthropic", func(base string) LLM {
 			return NewAnthropic("e2e-key", "claude-opus-4-5", inmeminfra.NewMemMediaStore(), WithBaseURL(base))

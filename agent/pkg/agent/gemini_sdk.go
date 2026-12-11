@@ -49,9 +49,6 @@ func (g *GeminiSDK) SetCapabilities(caps Capabilities) {
 // openings stay `user`, which every provider accepts.
 func (g *GeminiSDK) SetTaskRole(string) {}
 
-// SetAPI is a no-op: this provider speaks a single wire protocol.
-func (g *GeminiSDK) SetAPI(API) {}
-
 // NewGemini returns an SDK-based client for one model. The media store is
 // required: every client is built for one run, and that run's session store
 // is what the encoder resolves media references through.

@@ -20,14 +20,14 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-// OpenAISDK is an LLM backed by the official openai-go SDK, speaking the
-// Responses API by default and Chat Completions where WithAPI says so. Requests
-// are rendered by the shared transcript encoders and cross into SDK parameter
-// types by JSON round-trip; replies are read through the SDK's own types. The
-// zero value is not usable; build one with NewOpenAI.
-type OpenAISDK struct {
+// openAIBase is what the two OpenAI wire protocols share: one SDK client, the
+// endpoint and credential, the media store the encoder resolves references
+// through, and the option knobs. Requests are rendered by the shared
+// transcript encoders and cross into SDK parameter types by JSON round-trip;
+// replies are read through the SDK's own types. The zero value is not usable;
+// build one with newOpenAIBase.
+type openAIBase struct {
 	Model string
-	api   API
 
 	baseURL    string
 	baseURLSet bool
@@ -40,87 +40,109 @@ type OpenAISDK struct {
 	defaultCapabilities Capabilities
 }
 
+// OpenAIChat is an LLM speaking OpenAI Chat Completions. The zero value is not
+// usable; build one with NewOpenAIChat.
+type OpenAIChat struct{ *openAIBase }
+
+// OpenAIResponses is an LLM speaking the OpenAI Responses API. The zero value
+// is not usable; build one with NewOpenAIResponses.
+type OpenAIResponses struct{ *openAIBase }
+
 // DefaultCapabilities returns the client's wire-level capability defaults.
-func (o *OpenAISDK) DefaultCapabilities() Capabilities { return o.defaultCapabilities }
+func (o *openAIBase) DefaultCapabilities() Capabilities { return o.defaultCapabilities }
 
 // BaseURL returns the API root the client is pointed at, empty where the SDK
 // default applies.
-func (o *OpenAISDK) BaseURL() string { return o.baseURL }
+func (o *openAIBase) BaseURL() string { return o.baseURL }
 
 // SetBaseURL points the client at a different API root.
-func (o *OpenAISDK) SetBaseURL(url string) {
+func (o *openAIBase) SetBaseURL(url string) {
 	o.baseURL = strings.TrimSuffix(url, "/")
 	o.baseURLSet = true
 }
 
 // SetHTTPClient supplies the HTTP client the SDK uses for requests.
-func (o *OpenAISDK) SetHTTPClient(client *http.Client) { o.httpClient = client }
+func (o *openAIBase) SetHTTPClient(client *http.Client) { o.httpClient = client }
 
 // SetCapabilities sets capability defaults of the client.
-func (o *OpenAISDK) SetCapabilities(caps Capabilities) {
+func (o *openAIBase) SetCapabilities(caps Capabilities) {
 	o.defaultCapabilities = o.defaultCapabilities.Or(caps)
 }
 
 // SetTaskRole carries task-opened arc openings under the named role.
-func (o *OpenAISDK) SetTaskRole(role string) { o.taskRole = role }
+func (o *openAIBase) SetTaskRole(role string) { o.taskRole = role }
 
-// SetAPI selects the wire protocol the client speaks.
-func (o *OpenAISDK) SetAPI(api API) { o.api = api }
-
-// NewOpenAI returns an SDK-based client for one model. The media store is
-// required: every client is built for one run, and that run's session store
-// is what the encoder resolves media references through. The SDK's own
-// retries are off: a retried tool-calling request is not the same request, and
-// retry policy belongs to the agent, not the transport.
-func NewOpenAI(apiKey, model string, media common.MediaStore, opts ...LLMClientOption) *OpenAISDK {
+// newOpenAIBase returns the shared client state for one model. The media store
+// is required: every client is built for one run, and that run's session store
+// is what the encoder resolves media references through. The SDK's own retries
+// are off: a retried tool-calling request is not the same request, and retry
+// policy belongs to the agent, not the transport.
+func newOpenAIBase(apiKey, model string, media common.MediaStore, opts ...LLMClientOption) *openAIBase {
 	if media == nil {
 		panic("NewOpenAI: a model client needs a media store")
 	}
-	llm := &OpenAISDK{
+	base := &openAIBase{
 		Model:               model,
-		api:                 APIOpenAIResponses,
 		apiKey:              apiKey,
 		httpClient:          http.DefaultClient,
 		media:               media,
 		defaultCapabilities: Capabilities{Tools: new(true)},
 	}
 	for _, opt := range opts {
-		opt(llm)
+		opt(base)
 	}
 	clientOpts := []option.RequestOption{
-		option.WithAPIKey(llm.apiKey),
-		option.WithHTTPClient(llm.httpClient),
+		option.WithAPIKey(base.apiKey),
+		option.WithHTTPClient(base.httpClient),
 		option.WithMaxRetries(0),
 	}
-	if llm.baseURLSet {
+	if base.baseURLSet {
 		// No override: the SDK's own default endpoint applies.
-		clientOpts = append(clientOpts, option.WithBaseURL(llm.baseURL))
+		clientOpts = append(clientOpts, option.WithBaseURL(base.baseURL))
 	}
-	llm.client = openai.NewClient(clientOpts...)
-	return llm
+	base.client = openai.NewClient(clientOpts...)
+	return base
 }
 
-var _ LLM = (*OpenAISDK)(nil)
+// NewOpenAIChat returns a Chat Completions client for one model.
+func NewOpenAIChat(apiKey, model string, media common.MediaStore, opts ...LLMClientOption) *OpenAIChat {
+	return &OpenAIChat{newOpenAIBase(apiKey, model, media, opts...)}
+}
+
+// NewOpenAIResponses returns a Responses API client for one model.
+func NewOpenAIResponses(apiKey, model string, media common.MediaStore, opts ...LLMClientOption) *OpenAIResponses {
+	return &OpenAIResponses{newOpenAIBase(apiKey, model, media, opts...)}
+}
+
+var (
+	_ LLM = (*OpenAIChat)(nil)
+	_ LLM = (*OpenAIResponses)(nil)
+)
 
 // StreamResponse asks the model for one response and streams its text to the
 // tokSink as it arrives. The reply itself is returned whole.
-func (o *OpenAISDK) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
-	if o.api == APIOpenAIResponses {
-		return o.streamResponses(ctx, t, opts, tokSink)
-	}
+func (o *OpenAIChat) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
 	return o.streamChat(ctx, t, opts, tokSink)
 }
 
 // Response asks the model for one response without streaming it.
-func (o *OpenAISDK) Response(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
-	if o.api == APIOpenAIResponses {
-		return o.callResponses(ctx, t, opts)
-	}
+func (o *OpenAIChat) Response(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
 	return o.callChat(ctx, t, opts)
 }
 
+// StreamResponse asks the model for one response and streams its text to the
+// tokSink as it arrives. The reply itself is returned whole.
+func (o *OpenAIResponses) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
+	return o.streamResponses(ctx, t, opts, tokSink)
+}
+
+// Response asks the model for one response without streaming it.
+func (o *OpenAIResponses) Response(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
+	return o.callResponses(ctx, t, opts)
+}
+
 // sdkEncode renders the transcript and tools with the shared encoders.
-func (o *OpenAISDK) sdkEncode(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) ([]openAIMessage, []openAITool, error) {
+func (o *openAIBase) sdkEncode(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) ([]openAIMessage, []openAITool, error) {
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
@@ -171,7 +193,7 @@ func sdkLLMError(err error) error {
 	return &LLMError{Message: msg}
 }
 
-func (o *OpenAISDK) callChat(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
+func (o *OpenAIChat) callChat(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
 	messages, tools, err := o.sdkEncode(ctx, t, opts)
 	if err != nil {
 		return nil, err
@@ -198,7 +220,7 @@ func (o *OpenAISDK) callChat(ctx context.Context, t *history.ModelTranscript, op
 	return lengthStop(chatResponse(completion, o.Model), string(completion.Choices[0].FinishReason))
 }
 
-func (o *OpenAISDK) streamChat(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
+func (o *OpenAIChat) streamChat(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
 	messages, tools, err := o.sdkEncode(ctx, t, opts)
 	if err != nil {
 		return nil, err
@@ -327,7 +349,7 @@ func chatResponse(completion *openai.ChatCompletion, fallbackModel string) *LLMR
 	return response
 }
 
-func (o *OpenAISDK) responsesParams(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (responses.ResponseNewParams, error) {
+func (o *OpenAIResponses) responsesParams(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (responses.ResponseNewParams, error) {
 	messages, tools, err := o.sdkEncode(ctx, t, opts)
 	if err != nil {
 		return responses.ResponseNewParams{}, err
@@ -350,7 +372,7 @@ func (o *OpenAISDK) responsesParams(ctx context.Context, t *history.ModelTranscr
 	return params, nil
 }
 
-func (o *OpenAISDK) callResponses(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
+func (o *OpenAIResponses) callResponses(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
 	params, err := o.responsesParams(ctx, t, opts)
 	if err != nil {
 		return nil, err
@@ -362,7 +384,7 @@ func (o *OpenAISDK) callResponses(ctx context.Context, t *history.ModelTranscrip
 	return lengthStop(responsesReplyResponse(reply, o.Model), responsesFinish(reply.Status))
 }
 
-func (o *OpenAISDK) streamResponses(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
+func (o *OpenAIResponses) streamResponses(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
 	params, err := o.responsesParams(ctx, t, opts)
 	if err != nil {
 		return nil, err
@@ -371,6 +393,7 @@ func (o *OpenAISDK) streamResponses(ctx context.Context, t *history.ModelTranscr
 	defer stream.Close()
 
 	reply := &LLMResponse{}
+	status := responses.ResponseStatus("")
 	tokCounter := 0
 	for stream.Next() {
 		event := stream.Current()
@@ -389,6 +412,7 @@ func (o *OpenAISDK) streamResponses(ctx context.Context, t *history.ModelTranscr
 				})
 			}
 		case "response.completed":
+			status = event.Response.Status
 			final := responsesReplyResponse(&event.Response, o.Model)
 			if final.ModelID != "" {
 				reply.ModelID = final.ModelID
@@ -409,19 +433,7 @@ func (o *OpenAISDK) streamResponses(ctx context.Context, t *history.ModelTranscr
 	if reply.ModelID == "" {
 		reply.ModelID = o.Model
 	}
-	return lengthStop(reply, responsesFinish(responsesResponseStatus(reply)))
-}
-
-// responsesResponseStatus recovers the status from a streamed reply's stop
-// reason for the final length-stop classification.
-func responsesResponseStatus(reply *LLMResponse) responses.ResponseStatus {
-	if reply.StopReason == "length" {
-		return responses.ResponseStatusIncomplete
-	}
-	if reply.StopReason == "stop" {
-		return responses.ResponseStatusCompleted
-	}
-	return responses.ResponseStatus(reply.StopReason)
+	return lengthStop(reply, responsesFinish(status))
 }
 
 // responsesFinish maps the Responses API status to the stop reason the agent
@@ -492,7 +504,7 @@ func toResponseToolParams(tools []openAITool) []responses.ToolUnionParam {
 // summary. The compactions endpoint is not in the SDK's typed services, so
 // this one call goes over the SDK's HTTP client directly, in Chat Completions
 // shape.
-func (o *OpenAISDK) CompactTranscript(ctx context.Context, t history.ModelTranscript, caps Capabilities) (*LLMResponse, error) {
+func (o *openAIBase) CompactTranscript(ctx context.Context, t history.ModelTranscript, caps Capabilities) (*LLMResponse, error) {
 	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: openAIRoleDeveloper, taskRole: o.taskRole, media: o.media, caps: o.defaultCapabilities.Or(caps)}
 	messages, err := enc.encodeTranscript(ctx, &t, "")
 	if err != nil {

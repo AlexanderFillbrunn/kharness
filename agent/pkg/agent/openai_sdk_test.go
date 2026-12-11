@@ -13,7 +13,7 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
-func TestOpenAISDKChat(t *testing.T) {
+func TestOpenAIChat(t *testing.T) {
 	var gotBody struct {
 		Model    string `json:"model"`
 		Messages []struct {
@@ -46,7 +46,7 @@ func TestOpenAISDKChat(t *testing.T) {
 	}))
 	defer server.Close()
 
-	llm := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithAPI(APIOpenAIChat))
+	llm := NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 	resp, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{SystemPrompt: "You are helpful."})
 	if err != nil {
 		t.Fatalf("Response: %v", err)
@@ -89,7 +89,7 @@ func TestOpenAISDKChat(t *testing.T) {
 	}
 }
 
-func TestOpenAISDKChatStream(t *testing.T) {
+func TestOpenAIChatStream(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -106,7 +106,7 @@ func TestOpenAISDKChatStream(t *testing.T) {
 			tokens = append(tokens, tok.Content)
 		}
 	})
-	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithAPI(APIOpenAIChat))
+	llm := NewOpenAIChat("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 	resp, err := llm.StreamResponse(context.Background(), testTranscript(), &LLMOptions{}, sink)
 	if err != nil {
 		t.Fatalf("StreamResponse: %v", err)
@@ -119,7 +119,7 @@ func TestOpenAISDKChatStream(t *testing.T) {
 	}
 }
 
-func TestOpenAISDKResponses(t *testing.T) {
+func TestOpenAIResponses(t *testing.T) {
 	var gotBody struct {
 		Input []struct {
 			Type   string `json:"type"`
@@ -146,7 +146,7 @@ func TestOpenAISDKResponses(t *testing.T) {
 	}))
 	defer server.Close()
 
-	llm := NewOpenAI("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithAPI(APIOpenAIResponses))
+	llm := NewOpenAIResponses("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 	resp, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{SystemPrompt: "You are helpful."})
 	if err != nil {
 		t.Fatalf("Response: %v", err)
@@ -179,7 +179,7 @@ func TestOpenAISDKResponses(t *testing.T) {
 	}
 }
 
-func TestOpenAISDKContextOverflow(t *testing.T) {
+func TestOpenAIResponsesContextOverflow(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
@@ -187,7 +187,7 @@ func TestOpenAISDKContextOverflow(t *testing.T) {
 	}))
 	defer server.Close()
 
-	llm := NewOpenAI("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
+	llm := NewOpenAIResponses("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
 	_, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{})
 	var overflow *ContextOverflowError
 	if !errors.As(err, &overflow) {

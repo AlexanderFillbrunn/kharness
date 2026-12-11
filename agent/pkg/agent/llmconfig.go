@@ -9,8 +9,10 @@ import (
 // LLMClientConfig is the set of knobs every LLM implementation shares, so one
 // option list configures any of them: where the endpoint is, which HTTP client
 // runs the requests, and the capability defaults of the endpoint. Each client
-// (OpenAISDK, AnthropicSDK, GeminiSDK) implements it; an option applies itself
-// through the interface and never reaches into a concrete type.
+// (OpenAIChat, OpenAIResponses, AnthropicSDK, GeminiSDK) implements it; an
+// option applies itself through the interface and never reaches into a
+// concrete type. The wire protocol is not a knob: each implementation speaks
+// exactly one, and the catalog picks the implementation by API key.
 type LLMClientConfig interface {
 	SetBaseURL(url string)
 	SetHTTPClient(client *http.Client)
@@ -19,9 +21,6 @@ type LLMClientConfig interface {
 	// operator role. Providers without one keep `user`, which every provider
 	// accepts.
 	SetTaskRole(role string)
-	// SetAPI selects the wire protocol where a source offers more than one;
-	// providers with a single protocol ignore it.
-	SetAPI(api API)
 }
 
 // LLMClientOption configures any LLM client through LLMClientConfig.
@@ -45,13 +44,6 @@ func WithHTTPClient(client *http.Client) LLMClientOption {
 // these per field.
 func WithCapabilities(caps Capabilities) LLMClientOption {
 	return func(c LLMClientConfig) { c.SetCapabilities(caps) }
-}
-
-// WithAPI selects the wire protocol where the source offers more than one
-// (OpenAI: chat completions vs the Responses API). Providers with a single
-// protocol ignore it.
-func WithAPI(api API) LLMClientOption {
-	return func(c LLMClientConfig) { c.SetAPI(api) }
 }
 
 // WithTaskRole carries the opening message of a task-opened arc under the named
