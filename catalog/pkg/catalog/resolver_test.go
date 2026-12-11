@@ -93,7 +93,7 @@ func (l *namedLLM) Response(context.Context, *history.ModelTranscript, *agent.LL
 // The model a definition names is the model the agent asks, through the
 // factory the process supplied: the ref travels, the credentials do not.
 var scriptedModels = agent.MapModelResolvers{
-	"test": func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
+	"test": func(ctx context.Context, name, credential string, media common.MediaStore, _ agent.Capabilities) (agent.LLM, error) {
 		return &namedLLM{name: name}, nil
 	},
 }
@@ -580,7 +580,7 @@ func (stubLLM) Response(context.Context, *history.ModelTranscript, *agent.LLMOpt
 
 func testModelResolver() agent.MapModelResolvers {
 	return agent.MapModelResolvers{
-		"test": func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
+		"test": func(ctx context.Context, name, credential string, media common.MediaStore, _ agent.Capabilities) (agent.LLM, error) {
 			return stubLLM{}, nil
 		},
 	}

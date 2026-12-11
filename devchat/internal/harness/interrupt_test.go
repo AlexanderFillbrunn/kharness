@@ -648,13 +648,13 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 	resolver := catalog.NewFileResolver(settingsPath,
 		map[string]agent.ToolProvider{"local": registry},
 		nil, nil,
-		agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
+		agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore, _ agent.Capabilities) (agent.LLM, error) {
 			return agent.NewOpenAIChat(credential, name, media, agent.WithBaseURL(recorder.URL)), nil
 		}},
 		nil, nil,
 	)
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, resolver, inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore) (agent.LLM, error) {
+	worker, err := agent.NewArcWorker(persistor, store, resolver, inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore, _ agent.Capabilities) (agent.LLM, error) {
 		return agent.NewOpenAIChat(credential, name, media, agent.WithBaseURL(recorder.URL)), nil
 	}}, nil)
 	if err != nil {

@@ -24,8 +24,10 @@ func NewCatalogModelResolver(catalog *ModelCatalog) agent.ModelResolver {
 	return &catalogModelResolver{catalog: catalog}
 }
 
-// ResolveModel builds the LLM for "<api>/<model>" from the API's spec.
-func (r *catalogModelResolver) ResolveModel(ctx context.Context, ref, credential string, media common.MediaStore) (agent.LLM, error) {
+// ResolveModel builds the LLM for "<api>/<model>" from the API's spec. The
+// model's declared capabilities are layered on top of the API's, so a field
+// the model set wins and one it left unset falls back to the API's.
+func (r *catalogModelResolver) ResolveModel(ctx context.Context, ref, credential string, media common.MediaStore, caps agent.Capabilities) (agent.LLM, error) {
 	apiKey, name, err := common.SplitRef(ref)
 	if err != nil {
 		return nil, err
@@ -34,14 +36,15 @@ func (r *catalogModelResolver) ResolveModel(ctx context.Context, ref, credential
 	if !ok {
 		return nil, fmt.Errorf("no model source %q in the catalog", apiKey)
 	}
-	return newLLMForAPI(spec, name, credential, media)
+	return newLLMForAPI(spec, name, credential, media, caps)
 }
 
 // newLLMForAPI picks the LLM implementation by the spec's wire protocol and
-// applies the endpoint and the API's capability defaults through the shared
-// LLMClientOption interface, whatever the implementation.
-func newLLMForAPI(spec APISpec, name, credential string, media common.MediaStore) (agent.LLM, error) {
-	opts := []agent.LLMClientOption{agent.WithCapabilities(spec.Capabilities)}
+// applies the endpoint and the capability sets through the shared
+// LLMClientOption interface, whatever the implementation: the API's defaults
+// first, the model's declaration on top.
+func newLLMForAPI(spec APISpec, name, credential string, media common.MediaStore, caps agent.Capabilities) (agent.LLM, error) {
+	opts := []agent.LLMClientOption{agent.WithCapabilities(spec.Capabilities), agent.WithCapabilities(caps)}
 	if spec.BaseURL != "" {
 		opts = append(opts, agent.WithBaseURL(spec.BaseURL))
 	}

@@ -53,8 +53,9 @@ type fixedLLMResolver struct{ llm LLM }
 // model given, ignoring credential and media store.
 func FixedLLMResolver(llm LLM) ModelResolver { return fixedLLMResolver{llm: llm} }
 
-// ResolveModel returns the model, whatever the ref, credential and media store.
-func (r fixedLLMResolver) ResolveModel(context.Context, string, string, common.MediaStore) (LLM, error) {
+// ResolveModel returns the model, whatever the ref, credential, media store
+// and capabilities: the client was built already.
+func (r fixedLLMResolver) ResolveModel(context.Context, string, string, common.MediaStore, Capabilities) (LLM, error) {
 	return r.llm, nil
 }
 

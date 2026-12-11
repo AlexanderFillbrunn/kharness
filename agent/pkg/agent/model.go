@@ -85,15 +85,19 @@ type Model struct {
 
 // ModelFactory builds the model for one model of a source from an
 // already-resolved credential: the source's base URL & co. are captured in
-// the closure, and the credential and the session-scoped media store arrive
-// as plain values, applied at construction. Resolving the credential is the
-// caller's job — the worker, per run and per actor; a factory is a pure
-// constructor of (name, credential, media).
-type ModelFactory func(ctx context.Context, name, credential string, media common.MediaStore) (LLM, error)
+// the closure, and the credential, the session-scoped media store and the
+// model's declared capabilities arrive as plain values, applied at
+// construction. Resolving the credential is the caller's job — the worker,
+// per run and per actor; a factory is a pure constructor of (name,
+// credential, media, caps).
+type ModelFactory func(ctx context.Context, name, credential string, media common.MediaStore, caps Capabilities) (LLM, error)
 
-// ModelResolver resolves a model ref "<source>/<name>" to a ready model.
+// ModelResolver resolves a model ref "<source>/<name>" to a ready model. The
+// capabilities are the model's declared ones from the agent's model facts;
+// the resolver layers them into the client at construction so the client's
+// own defaults are the effective set from the first call on.
 type ModelResolver interface {
-	ResolveModel(ctx context.Context, ref, credential string, media common.MediaStore) (LLM, error)
+	ResolveModel(ctx context.Context, ref, credential string, media common.MediaStore, caps Capabilities) (LLM, error)
 }
 
 // MapModelResolvers is the default resolver: factories keyed by source; the
@@ -102,7 +106,7 @@ type ModelResolver interface {
 type MapModelResolvers map[string]ModelFactory
 
 // ResolveModel resolves the ref through the source's factory.
-func (m MapModelResolvers) ResolveModel(ctx context.Context, ref, credential string, media common.MediaStore) (LLM, error) {
+func (m MapModelResolvers) ResolveModel(ctx context.Context, ref, credential string, media common.MediaStore, caps Capabilities) (LLM, error) {
 	source, name, err := common.SplitRef(ref)
 	if err != nil {
 		return nil, err
@@ -111,5 +115,5 @@ func (m MapModelResolvers) ResolveModel(ctx context.Context, ref, credential str
 	if !ok {
 		return nil, fmt.Errorf("no model source %q", source)
 	}
-	return factory(ctx, name, credential, media)
+	return factory(ctx, name, credential, media, caps)
 }

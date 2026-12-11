@@ -81,11 +81,15 @@ func resolveModelRef(ctx context.Context, ref string, src ModelSource, sessionMe
 			return nil, agent.Capabilities{}, fmt.Errorf("resolve the credential for %s as %s: %w", ref, users.ActorFrom(ctx).String(), err)
 		}
 	}
-	llm, err := src.Models.ResolveModel(ctx, ref, credential, sessionMedia)
+	modelCaps := LookupModel(src.Catalog, ref).Capabilities
+	llm, err := src.Models.ResolveModel(ctx, ref, credential, sessionMedia, modelCaps)
 	if err != nil {
 		return nil, agent.Capabilities{}, err
 	}
-	caps := llm.DefaultCapabilities().Or(LookupModel(src.Catalog, ref).Capabilities)
+	// The resolver layered the model's declaration over the client's own
+	// defaults at construction; resolvers that ignore capabilities still get
+	// the merge here, so the effective set is right either way.
+	caps := llm.DefaultCapabilities().Or(modelCaps)
 	return llm, caps, nil
 }
 
