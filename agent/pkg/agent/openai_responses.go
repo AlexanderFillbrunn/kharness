@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared"
@@ -99,11 +100,15 @@ func (o *OpenAIResponses) responsesParams(ctx context.Context, t *history.ModelT
 	if err != nil {
 		return responses.ResponseNewParams{}, err
 	}
+	tools, additional := o.encodeTools(opts.Tools)
+	if additional != nil {
+		input = append(input, *additional)
+	}
 	params := responses.ResponseNewParams{
 		Model: shared.ResponsesModel(o.Model),
 		Input: responses.ResponseNewParamsInputUnion{OfInputItemList: input},
 	}
-	if tools := encodeResponseTools(opts.Tools, o.capabilities); len(tools) > 0 {
+	if len(tools) > 0 {
 		params.Tools = tools
 	}
 	return params, nil
@@ -363,11 +368,26 @@ func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *hist
 	return input, nil
 }
 
-// encodeResponseTools renders the registry as the request's tools array, in the
-// order splitRequestTools produces for prefix-cache stability.
-func encodeResponseTools(set ToolSet, caps Capabilities) []responses.ToolUnionParam {
-	topLevel, deferred := splitRequestTools(set, caps)
-	tools := append(topLevel, deferred...)
+// encodeTools renders the registry as the request's top-level tools array
+// plus, where the model's capabilities name the Responses API's native channel,
+// an additional_tools input item carrying the activated deferred tools — so
+// the top-level array's prefix stays byte-identical across activations, which
+// is what the provider's prefix cache keys on. Without the channel, the
+// activated tools are appended to the top-level array.
+func (o *OpenAIResponses) encodeTools(set ToolSet) (tools []responses.ToolUnionParam, additional *responses.ResponseInputItemUnionParam) {
+	topLevel, deferred := splitRequestTools(set, o.capabilities)
+	tools = encodeResponseToolList(topLevel)
+	if o.capabilities.SupportsAdditionalTools() && len(deferred) > 0 {
+		additional = &responses.ResponseInputItemUnionParam{OfAdditionalTools: &responses.ResponseInputItemAdditionalToolsParam{
+			Tools: encodeResponseToolList(deferred),
+		}}
+		return tools, additional
+	}
+	return append(tools, encodeResponseToolList(deferred)...), nil
+}
+
+// encodeResponseToolList renders one tool list in the Responses wire format.
+func encodeResponseToolList(tools []*mcp.Tool) []responses.ToolUnionParam {
 	out := make([]responses.ToolUnionParam, 0, len(tools))
 	for _, tool := range tools {
 		out = append(out, responses.ToolUnionParam{OfFunction: &responses.FunctionToolParam{

@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
@@ -231,6 +233,69 @@ func TestOpenAIResponsesCompact(t *testing.T) {
 	}
 	if resp.Usage == nil || resp.Usage.Input != 10 || resp.Usage.CachedInput != 4 || resp.Usage.Output != 5 {
 		t.Errorf("usage = %+v", resp.Usage)
+	}
+}
+
+func TestOpenAIResponsesSendsActivatedDeferredToolsAsAdditionalTools(t *testing.T) {
+	var gotBody struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+		Input []struct {
+			Type  string `json:"type"`
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"input"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"resp_1","model":"gpt-5","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1}}`)
+	}))
+	defer server.Close()
+
+	set := toolList{
+		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
+		MarkDeferredTool(&mcp.Tool{Name: "extra", Description: "activated", InputSchema: map[string]any{"type": "object"}}, DeferredMetaActivated),
+	}
+	llm := NewOpenAIResponses("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithCapabilities(Capabilities{AdditionalTools: new(true)}))
+	if _, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{Tools: set}); err != nil {
+		t.Fatalf("Response: %v", err)
+	}
+	if len(gotBody.Tools) != 1 || gotBody.Tools[0].Name != "top" {
+		t.Errorf("top-level tools = %+v, want only the always-offered tool", gotBody.Tools)
+	}
+	var additional []string
+	for _, item := range gotBody.Input {
+		if item.Type == "additional_tools" {
+			for _, tool := range item.Tools {
+				additional = append(additional, tool.Name)
+			}
+		}
+	}
+	if len(additional) != 1 || additional[0] != "extra" {
+		t.Errorf("additional_tools item = %v, want the activated deferred tool", additional)
+	}
+
+	// Without the capability the activated tool is appended to the single array.
+	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"resp_1","model":"gpt-5","status":"completed","output":[]}`)
+	}))
+	defer server2.Close()
+	llm = NewOpenAIResponses("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server2.URL))
+	if _, err := llm.Response(context.Background(), testTranscript(), &LLMOptions{Tools: set}); err != nil {
+		t.Fatalf("Response: %v", err)
+	}
+	if len(gotBody.Tools) != 2 {
+		t.Errorf("top-level tools = %d, want both tools appended without the channel", len(gotBody.Tools))
+	}
+	for _, item := range gotBody.Input {
+		if item.Type == "additional_tools" {
+			t.Error("an additional_tools item was sent without the capability")
+		}
 	}
 }
 
