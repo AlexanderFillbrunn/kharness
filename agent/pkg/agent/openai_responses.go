@@ -33,7 +33,6 @@ type OpenAIResponses struct {
 
 	conn         *openAIConn
 	media        common.MediaStore
-	taskRole     string
 	capabilities Capabilities
 }
 
@@ -77,9 +76,6 @@ func (o *OpenAIResponses) SetHTTPClient(client *http.Client) { o.conn.httpClient
 func (o *OpenAIResponses) SetCapabilities(caps Capabilities) {
 	o.capabilities = o.capabilities.Or(caps)
 }
-
-// SetTaskRole carries task-opened arc openings under the named role.
-func (o *OpenAIResponses) SetTaskRole(role string) { o.taskRole = role }
 
 // StreamResponse asks the model for one response and streams its text to the
 // tokSink as it arrives. The reply itself is returned whole.
@@ -280,10 +276,6 @@ func encodeResponsesMessage(ctx context.Context, o *OpenAIResponses, vendorIDs m
 		switch m.Role() {
 		case history.ModelRoleInstruction:
 			role = responses.EasyInputMessageRoleSystem
-		case history.ModelRoleTask:
-			if o.taskRole != "" {
-				role = responses.EasyInputMessageRole(o.taskRole)
-			}
 		}
 		item, err := o.encodeTextItem(ctx, role, m.Parts)
 		if err != nil {

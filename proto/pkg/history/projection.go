@@ -25,11 +25,6 @@ const (
 	// ModelRoleInstruction is a system or developer prompt rather than
 	// anything a participant said.
 	ModelRoleInstruction ModelMessageRole = "INSTRUCTION"
-	// ModelRoleTask marks the opening message of an arc a background task
-	// opened. It is not the user speaking. Which role carries it to a
-	// provider is the encoder's decision, so the projection leaves it in a
-	// role of its own, like a note. See ENCODING.md.
-	ModelRoleTask ModelMessageRole = "TASK"
 	// ModelRoleTool is the result of a tool call, fed back to the model as its
 	// own message.
 	ModelRoleTool ModelMessageRole = "TOOL"
@@ -761,25 +756,19 @@ func (p *projector) keepArc(arc *Arc) {
 }
 
 // emitArcOpening renders an arc's opening record. A user message is a text
-// message in the user role. An arc an ask opened keeps the TASK role: it is a
-// question the model is to answer, and the header in its text says how. Any
-// other arc a task opened is a pushed report or result — output of work the
-// model started, not anyone speaking — so it renders as the result of a
-// synthetic call to the poll tool, the channel a model reads as untrusted
-// data rather than as instruction.
+// message in the user role. Any arc a task opened — a pushed report, a result,
+// or a question the task asks — renders as the result of a synthetic call to
+// the poll tool, the channel a model reads as untrusted data rather than as
+// anyone speaking.
 func (p *projector) emitArcOpening(arc *Arc) {
 	if p.aboveCeiling(arc.Seq) {
 		return
 	}
-	if arc.OpenedByTask != "" && arc.TaskArcKind != TaskArcKindAsk {
+	if arc.OpenedByTask != "" {
 		p.emitTaskReport(arc)
 		return
 	}
-	role := ModelRoleUser
-	if arc.OpenedByTask != "" {
-		role = ModelRoleTask
-	}
-	p.emit(arc.Seq, 0, ModelTextMessage{MessageRole: role, Parts: p.history.OpeningParts(arc)})
+	p.emit(arc.Seq, 0, ModelTextMessage{MessageRole: ModelRoleUser, Parts: p.history.OpeningParts(arc)})
 }
 
 // emitTaskReport renders a task's pushed report or result as a synthetic call
