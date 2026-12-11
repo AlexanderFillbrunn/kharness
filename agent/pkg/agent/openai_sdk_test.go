@@ -179,6 +179,61 @@ func TestOpenAIResponses(t *testing.T) {
 	}
 }
 
+func TestOpenAIResponsesCompact(t *testing.T) {
+	var gotPath string
+	var gotBody struct {
+		Model string `json:"model"`
+		Input []struct {
+			Type   string `json:"type"`
+			Role   string `json:"role"`
+			CallID string `json:"call_id"`
+		} `json:"input"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{
+			"id": "resp_c1",
+			"model": "gpt-5",
+			"status": "completed",
+			"output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "COMPACTED"}]}],
+			"usage": {"input_tokens": 10, "output_tokens": 5, "input_tokens_details": {"cached_tokens": 4}}
+		}`)
+	}))
+	defer server.Close()
+
+	llm := NewOpenAIResponses("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL))
+	resp, err := llm.CompactTranscript(context.Background(), *testTranscript(), Capabilities{})
+	if err != nil {
+		t.Fatalf("CompactTranscript: %v", err)
+	}
+	if gotPath != "/responses/compact" {
+		t.Errorf("path = %q, want /responses/compact", gotPath)
+	}
+	if gotBody.Model != "gpt-5" || len(gotBody.Input) == 0 {
+		t.Errorf("request = model %q, %d input items", gotBody.Model, len(gotBody.Input))
+	}
+	var sawOutput bool
+	for _, item := range gotBody.Input {
+		if item.Type == "function_call_output" {
+			sawOutput = true
+		}
+	}
+	if !sawOutput {
+		t.Error("no function_call_output item in the compaction input")
+	}
+	if resp.Content != "COMPACTED" {
+		t.Errorf("content = %q, want COMPACTED", resp.Content)
+	}
+	if resp.StopReason != "stop" {
+		t.Errorf("stop reason = %q, want stop", resp.StopReason)
+	}
+	if resp.Usage == nil || resp.Usage.Input != 10 || resp.Usage.CachedInput != 4 || resp.Usage.Output != 5 {
+		t.Errorf("usage = %+v", resp.Usage)
+	}
+}
+
 func TestOpenAIResponsesContextOverflow(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

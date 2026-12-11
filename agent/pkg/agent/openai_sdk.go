@@ -498,31 +498,30 @@ func toResponseToolParams(tools []openAITool) []responses.ToolUnionParam {
 	return out
 }
 
-// CompactTranscript asks the provider's compaction endpoint to compact the
-// transcript itself, which is what the provider compaction method needs: the
-// transcript is sent as messages and the endpoint's text answer is the
-// summary. The compactions endpoint is not in the SDK's typed services, so
-// this one call goes over the SDK's HTTP client directly, in Chat Completions
-// shape.
-func (o *openAIBase) CompactTranscript(ctx context.Context, t history.ModelTranscript, caps Capabilities) (*LLMResponse, error) {
-	enc := encoder{vendorIDs: vendorToolCallIDs(&t), noteRole: openAIRoleDeveloper, taskRole: o.taskRole, media: o.media, caps: o.defaultCapabilities.Or(caps)}
-	messages, err := enc.encodeTranscript(ctx, &t, "")
+// encodeCompactionInput renders the transcript for a compaction call: no
+// system prompt and no tools, just the conversation.
+func (o *openAIBase) encodeCompactionInput(ctx context.Context, t *history.ModelTranscript, caps Capabilities) ([]openAIMessage, error) {
+	enc := encoder{vendorIDs: vendorToolCallIDs(t), noteRole: openAIRoleDeveloper, taskRole: o.taskRole, media: o.media, caps: o.defaultCapabilities.Or(caps)}
+	messages, err := enc.encodeTranscript(ctx, t, "")
 	if err != nil {
 		return nil, fmt.Errorf("encode transcript: %w", err)
 	}
+	return messages, nil
+}
 
-	body, err := json.Marshal(map[string]any{
-		"model":    o.Model,
-		"messages": messages,
-	})
+// postRaw issues one raw POST against the provider's API root. The compaction
+// endpoints are not in the SDK's typed services, so they go over the SDK's
+// HTTP client directly.
+func (o *openAIBase) postRaw(ctx context.Context, path string, body any) ([]byte, error) {
+	raw, err := json.Marshal(body)
 	if err != nil {
-		return nil, fmt.Errorf("marshal compaction request: %w", err)
+		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 	baseURL := o.baseURL
 	if baseURL == "" {
 		baseURL = openAIDefaultBaseURL
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/compactions", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+path, bytes.NewReader(raw))
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
@@ -535,18 +534,36 @@ func (o *openAIBase) CompactTranscript(ctx context.Context, t history.ModelTrans
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("call compactions endpoint: %w", err)
+		return nil, fmt.Errorf("call %s: %w", path, err)
 	}
 	defer resp.Body.Close()
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read reply: %w", err)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, overflowOr(&LLMError{Status: resp.StatusCode, Message: resp.Status})
 	}
-	raw, err := io.ReadAll(resp.Body)
+	return payload, nil
+}
+
+// CompactTranscript asks the Chat Completions compaction endpoint to compact
+// the transcript itself: the transcript is sent as messages and the
+// endpoint's text answer is the summary.
+func (o *OpenAIChat) CompactTranscript(ctx context.Context, t history.ModelTranscript, caps Capabilities) (*LLMResponse, error) {
+	messages, err := o.encodeCompactionInput(ctx, &t, caps)
 	if err != nil {
-		return nil, fmt.Errorf("read compactions reply: %w", err)
+		return nil, err
+	}
+	payload, err := o.postRaw(ctx, "/compactions", map[string]any{
+		"model":    o.Model,
+		"messages": messages,
+	})
+	if err != nil {
+		return nil, err
 	}
 	var completion openai.ChatCompletion
-	if err := json.Unmarshal(raw, &completion); err != nil {
+	if err := json.Unmarshal(payload, &completion); err != nil {
 		return nil, fmt.Errorf("decode compactions reply: %w", err)
 	}
 	finishReason := ""
@@ -554,4 +571,26 @@ func (o *openAIBase) CompactTranscript(ctx context.Context, t history.ModelTrans
 		finishReason = string(completion.Choices[0].FinishReason)
 	}
 	return lengthStop(chatResponse(&completion, o.Model), finishReason)
+}
+
+// CompactTranscript asks the Responses compaction endpoint to compact the
+// transcript: the transcript goes as the flat input list the Responses API
+// uses, and the reply is read like any other Responses reply.
+func (o *OpenAIResponses) CompactTranscript(ctx context.Context, t history.ModelTranscript, caps Capabilities) (*LLMResponse, error) {
+	messages, err := o.encodeCompactionInput(ctx, &t, caps)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := o.postRaw(ctx, "/responses/compact", map[string]any{
+		"model": o.Model,
+		"input": responsesInput(messages),
+	})
+	if err != nil {
+		return nil, err
+	}
+	var reply responses.Response
+	if err := json.Unmarshal(payload, &reply); err != nil {
+		return nil, fmt.Errorf("decode compact reply: %w", err)
+	}
+	return lengthStop(responsesReplyResponse(&reply, o.Model), responsesFinish(reply.Status))
 }
