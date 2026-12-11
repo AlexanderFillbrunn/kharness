@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
@@ -56,17 +55,12 @@ type anthropicTool struct {
 	InputSchema any    `json:"input_schema"`
 }
 
-// anthropicEncoder holds the per-request state of one Anthropic encoding.
-type anthropicEncoder struct {
-	vendorIDs map[string]string
-	media     common.MediaStore
-	caps      Capabilities
-}
-
 // encodeTranscript renders a transcript as the system string and the messages
 // of one Messages API request, merging adjacent same-role messages as the API
-// requires.
-func (e anthropicEncoder) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string) (string, []anthropicMessage, error) {
+// requires. Instruction messages fold into the system string, which Anthropic
+// takes as a top-level parameter rather than a message.
+func (a *AnthropicSDK) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string) (string, []anthropicMessage, error) {
+	vendorIDs := vendorToolCallIDs(transcript)
 	var system []string
 	if systemPrompt != "" {
 		system = append(system, systemPrompt)
@@ -78,13 +72,52 @@ func (e anthropicEncoder) encodeTranscript(ctx context.Context, transcript *hist
 			system = append(system, events.PartsText(text.Parts))
 			continue
 		}
-		encoded, err := e.encodeMessage(ctx, message)
+		encoded, err := encodeAnthropicMessage(ctx, a, vendorIDs, message)
 		if err != nil {
 			return "", nil, err
 		}
 		messages = appendAnthropic(messages, encoded)
 	}
 	return strings.Join(system, "\n\n"), messages, nil
+}
+
+// encodeAnthropicMessage renders one transcript message. A tool result becomes
+// a user message carrying a tool_result block; an assistant message carries
+// text and tool_use blocks. Activation and withdrawal messages carry no wire
+// shape here: Anthropic has a single tools array, which requestTools already
+// fills from the derived active set.
+func encodeAnthropicMessage(ctx context.Context, a *AnthropicSDK, vendorIDs map[string]string, message history.ModelMessage) ([]anthropicMessage, error) {
+	switch m := message.(type) {
+	case history.ModelTextMessage:
+		content, err := a.encodeParts(ctx, m.Parts)
+		if err != nil {
+			return nil, err
+		}
+		return []anthropicMessage{{Role: anthropicRoleUser, Content: content}}, nil
+
+	case history.ModelNoteMessage:
+		return []anthropicMessage{{Role: anthropicRoleUser, Content: m.Content}}, nil
+
+	case history.ModelAssistantMessage:
+		return a.encodeAssistant(vendorIDs, m), nil
+
+	case history.ModelAdditionalToolsMessage, history.ModelRemovedToolsMessage:
+		return nil, nil
+
+	case history.ModelToolMessage:
+		text := events.PartsText(m.Parts)
+		content := any(text)
+		if a.capabilities.SupportsMedia() {
+			content = a.encodeToolResultParts(ctx, m.Parts)
+		}
+		return []anthropicMessage{{Role: anthropicRoleUser, Content: []anthropicBlock{{
+			Type:      "tool_result",
+			ToolUseID: anthropicToolCallID(vendorIDs, m.ToolCallID),
+			Content:   content,
+			IsError:   m.IsError,
+		}}}}, nil
+	}
+	return nil, fmt.Errorf("cannot encode model message of type %T", message)
 }
 
 // appendAnthropic appends messages, merging into the last one where the role
@@ -132,45 +165,10 @@ func toAnthropicBlocks(content any) []anthropicBlock {
 	return nil
 }
 
-// encodeMessage renders one transcript message. A tool result becomes a user
-// message carrying a tool_result block; an assistant message carries text and
-// tool_use blocks.
-func (e anthropicEncoder) encodeMessage(ctx context.Context, message history.ModelMessage) ([]anthropicMessage, error) {
-	switch m := message.(type) {
-	case history.ModelTextMessage:
-		role := anthropicRoleUser
-		content, err := e.encodeParts(ctx, m.Parts)
-		if err != nil {
-			return nil, err
-		}
-		return []anthropicMessage{{Role: role, Content: content}}, nil
-
-	case history.ModelNoteMessage:
-		return []anthropicMessage{{Role: anthropicRoleUser, Content: m.Content}}, nil
-
-	case history.ModelAssistantMessage:
-		return e.encodeAssistant(m), nil
-
-	case history.ModelToolMessage:
-		text := events.PartsText(m.Parts)
-		content := any(text)
-		if e.caps.SupportsMedia() {
-			content = e.encodeToolResultParts(ctx, m.Parts)
-		}
-		return []anthropicMessage{{Role: anthropicRoleUser, Content: []anthropicBlock{{
-			Type:      "tool_result",
-			ToolUseID: e.toolCallID(m.ToolCallID),
-			Content:   content,
-			IsError:   m.IsError,
-		}}}}, nil
-	}
-	return nil, fmt.Errorf("cannot encode model message of type %T", message)
-}
-
-// encodeParts renders content as a plain string, or as blocks where the
-// message carries media the model supports.
-func (e anthropicEncoder) encodeParts(ctx context.Context, parts []events.ContentPart) (any, error) {
-	if !e.hasSupportedMedia(parts) {
+// encodeParts renders content as a plain string, or as blocks where the message
+// carries media the model supports.
+func (a *AnthropicSDK) encodeParts(ctx context.Context, parts []events.ContentPart) (any, error) {
+	if !a.hasSupportedMedia(parts) {
 		return events.PartsText(parts), nil
 	}
 	blocks := make([]anthropicBlock, 0, len(parts))
@@ -179,11 +177,11 @@ func (e anthropicEncoder) encodeParts(ctx context.Context, parts []events.Conten
 			blocks = append(blocks, anthropicBlock{Type: "text", Text: part.Text})
 			continue
 		}
-		if e.media == nil {
+		if a.media == nil {
 			blocks = append(blocks, anthropicBlock{Type: "text", Text: fmt.Sprintf("[%s %s]", part.Media.Mime, part.Media.Key)})
 			continue
 		}
-		data, mime, err := e.media.Get(ctx, part.Media.Key)
+		data, mime, err := a.media.Get(ctx, part.Media.Key)
 		if err != nil {
 			return nil, fmt.Errorf("resolve media %s: %w", part.Media.Key, err)
 		}
@@ -202,8 +200,8 @@ func (e anthropicEncoder) encodeParts(ctx context.Context, parts []events.Conten
 	return blocks, nil
 }
 
-func (e anthropicEncoder) encodeToolResultParts(ctx context.Context, parts []events.ContentPart) any {
-	content, err := e.encodeParts(ctx, parts)
+func (a *AnthropicSDK) encodeToolResultParts(ctx context.Context, parts []events.ContentPart) any {
+	content, err := a.encodeParts(ctx, parts)
 	if err != nil {
 		return events.PartsText(parts)
 	}
@@ -213,8 +211,8 @@ func (e anthropicEncoder) encodeToolResultParts(ctx context.Context, parts []eve
 	return content
 }
 
-func (e anthropicEncoder) hasSupportedMedia(parts []events.ContentPart) bool {
-	if !e.caps.SupportsMedia() {
+func (a *AnthropicSDK) hasSupportedMedia(parts []events.ContentPart) bool {
+	if !a.capabilities.SupportsMedia() {
 		return false
 	}
 	for _, part := range parts {
@@ -225,7 +223,7 @@ func (e anthropicEncoder) hasSupportedMedia(parts []events.ContentPart) bool {
 	return false
 }
 
-func (e anthropicEncoder) encodeAssistant(message history.ModelAssistantMessage) []anthropicMessage {
+func (a *AnthropicSDK) encodeAssistant(vendorIDs map[string]string, message history.ModelAssistantMessage) []anthropicMessage {
 	var blocks []anthropicBlock
 	if message.Content != "" {
 		blocks = append(blocks, anthropicBlock{Type: "text", Text: message.Content})
@@ -233,7 +231,7 @@ func (e anthropicEncoder) encodeAssistant(message history.ModelAssistantMessage)
 	for _, call := range message.ToolCalls {
 		blocks = append(blocks, anthropicBlock{
 			Type:  "tool_use",
-			ID:    e.toolCallID(call.ID),
+			ID:    anthropicToolCallID(vendorIDs, call.ID),
 			Name:  call.Name,
 			Input: call.Args,
 		})
@@ -244,8 +242,11 @@ func (e anthropicEncoder) encodeAssistant(message history.ModelAssistantMessage)
 	return []anthropicMessage{{Role: anthropicRoleAssistant, Content: blocks}}
 }
 
-func (e anthropicEncoder) toolCallID(logID string) string {
-	if vendorID, ok := e.vendorIDs[logID]; ok && vendorID != "" {
+// anthropicToolCallID returns the identifier a call travels under. A call the
+// provider issued keeps the provider's own ID; a synthesized stand-in gets an
+// ID derived from its log ID in the provider's toolu_ shape.
+func anthropicToolCallID(vendorIDs map[string]string, logID string) string {
+	if vendorID, ok := vendorIDs[logID]; ok && vendorID != "" {
 		return vendorID
 	}
 	return anthropicCallID(logID)
