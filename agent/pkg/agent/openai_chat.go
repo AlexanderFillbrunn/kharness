@@ -21,10 +21,10 @@ import (
 type OpenAIChat struct {
 	Model string
 
-	conn                *openAIConn
-	media               common.MediaStore
-	taskRole            string
-	defaultCapabilities Capabilities
+	conn         *openAIConn
+	media        common.MediaStore
+	taskRole     string
+	capabilities Capabilities
 }
 
 // NewOpenAIChat returns a Chat Completions client for one model. The media
@@ -35,10 +35,10 @@ func NewOpenAIChat(apiKey, model string, media common.MediaStore, opts ...LLMCli
 		panic("NewOpenAIChat: a model client needs a media store")
 	}
 	llm := &OpenAIChat{
-		Model:               model,
-		conn:                newOpenAIConn(apiKey, http.DefaultClient),
-		media:               media,
-		defaultCapabilities: Capabilities{Tools: new(true)},
+		Model:        model,
+		conn:         newOpenAIConn(apiKey, http.DefaultClient),
+		media:        media,
+		capabilities: Capabilities{Tools: new(true)},
 	}
 	for _, opt := range opts {
 		opt(llm)
@@ -49,8 +49,9 @@ func NewOpenAIChat(apiKey, model string, media common.MediaStore, opts ...LLMCli
 
 var _ LLM = (*OpenAIChat)(nil)
 
-// DefaultCapabilities returns the client's wire-level capability defaults.
-func (o *OpenAIChat) DefaultCapabilities() Capabilities { return o.defaultCapabilities }
+// Capabilities returns the client's effective capability set: the wire baseline merged
+// with the API's and the model's declared capabilities at construction.
+func (o *OpenAIChat) Capabilities() Capabilities { return o.capabilities }
 
 // BaseURL returns the API root the client is pointed at, empty where the SDK
 // default applies.
@@ -64,7 +65,7 @@ func (o *OpenAIChat) SetHTTPClient(client *http.Client) { o.conn.httpClient = cl
 
 // SetCapabilities sets capability defaults of the client.
 func (o *OpenAIChat) SetCapabilities(caps Capabilities) {
-	o.defaultCapabilities = o.defaultCapabilities.Or(caps)
+	o.capabilities = o.capabilities.Or(caps)
 }
 
 // SetTaskRole carries task-opened arc openings under the named role.
@@ -82,7 +83,7 @@ func (o *OpenAIChat) Response(ctx context.Context, t *history.ModelTranscript, o
 }
 
 func (o *OpenAIChat) callChat(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (*LLMResponse, error) {
-	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole, o.defaultCapabilities)
+	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole, o.capabilities)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +110,7 @@ func (o *OpenAIChat) callChat(ctx context.Context, t *history.ModelTranscript, o
 }
 
 func (o *OpenAIChat) streamChat(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, tokSink common.Sink[Token]) (*LLMResponse, error) {
-	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole, o.defaultCapabilities)
+	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole, o.capabilities)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +242,7 @@ func chatResponse(completion *openai.ChatCompletion, fallbackModel string) *LLMR
 // the transcript itself: the transcript is sent as messages and the
 // endpoint's text answer is the summary.
 func (o *OpenAIChat) CompactTranscript(ctx context.Context, t history.ModelTranscript) (*LLMResponse, error) {
-	messages, err := encodeOpenAICompaction(ctx, &t, o.defaultCapabilities, o.media, o.taskRole)
+	messages, err := encodeOpenAICompaction(ctx, &t, o.capabilities, o.media, o.taskRole)
 	if err != nil {
 		return nil, err
 	}

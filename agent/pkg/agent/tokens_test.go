@@ -178,6 +178,6 @@ func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 
 func ptr[T any](v T) *T { return &v }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *streamingLLM) DefaultCapabilities() Capabilities { return Capabilities{} }
+func (fake *streamingLLM) Capabilities() Capabilities { return Capabilities{} }

@@ -249,4 +249,3 @@ func TestOpenAIResponsesContextOverflow(t *testing.T) {
 		t.Fatalf("err = %v, want a *ContextOverflowError", err)
 	}
 }
-

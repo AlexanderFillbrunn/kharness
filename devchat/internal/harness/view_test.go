@@ -4,7 +4,6 @@ import (
 	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 	"strings"
 	"testing"
-
 )
 
 // A narrow terminal is the case that breaks a layout, because a style given a

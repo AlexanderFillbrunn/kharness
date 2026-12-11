@@ -28,11 +28,12 @@ type GeminiSDK struct {
 	httpClient *http.Client
 	media      common.MediaStore
 
-	defaultCapabilities Capabilities
+	capabilities Capabilities
 }
 
-// DefaultCapabilities returns the client's wire-level capability defaults.
-func (g *GeminiSDK) DefaultCapabilities() Capabilities { return g.defaultCapabilities }
+// Capabilities returns the client's effective capability set: the wire baseline merged
+// with the API's and the model's declared capabilities at construction.
+func (g *GeminiSDK) Capabilities() Capabilities { return g.capabilities }
 
 // SetBaseURL points the client at a different API root.
 func (g *GeminiSDK) SetBaseURL(url string) { g.baseURL = strings.TrimSuffix(url, "/") }
@@ -42,7 +43,7 @@ func (g *GeminiSDK) SetHTTPClient(client *http.Client) { g.httpClient = client }
 
 // SetCapabilities sets capability defaults of the client.
 func (g *GeminiSDK) SetCapabilities(caps Capabilities) {
-	g.defaultCapabilities = g.defaultCapabilities.Or(caps)
+	g.capabilities = g.capabilities.Or(caps)
 }
 
 // SetTaskRole is a no-op: generateContent has no operator role, so task
@@ -57,11 +58,11 @@ func NewGemini(apiKey, model string, media common.MediaStore, opts ...LLMClientO
 		panic("NewGemini: a model client needs a media store")
 	}
 	llm := &GeminiSDK{
-		Model:               model,
-		apiKey:              apiKey,
-		httpClient:          http.DefaultClient,
-		media:               media,
-		defaultCapabilities: Capabilities{Tools: new(true), Media: new(true)},
+		Model:        model,
+		apiKey:       apiKey,
+		httpClient:   http.DefaultClient,
+		media:        media,
+		capabilities: Capabilities{Tools: new(true), Media: new(true)},
 	}
 	for _, opt := range opts {
 		opt(llm)
@@ -134,7 +135,7 @@ func (g *GeminiSDK) request(ctx context.Context, t *history.ModelTranscript, opt
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
-	enc := geminiEncoder{callNames: geminiCallNames(t), media: g.media, caps: g.defaultCapabilities}
+	enc := geminiEncoder{callNames: geminiCallNames(t), media: g.media, caps: g.capabilities}
 	system, contents, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return nil, nil, nil, err

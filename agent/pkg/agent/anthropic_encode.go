@@ -33,15 +33,15 @@ type anthropicMessage struct {
 
 // anthropicBlock is one content block: text, tool_use, tool_result, image.
 type anthropicBlock struct {
-	Type      string             `json:"type"`
-	Text      string             `json:"text,omitempty"`
-	ID        string             `json:"id,omitempty"`
-	Name      string             `json:"name,omitempty"`
-	Input     any                `json:"input,omitempty"`
-	ToolUseID string             `json:"tool_use_id,omitempty"`
-	Content   any                `json:"content,omitempty"`
-	IsError   bool               `json:"is_error,omitempty"`
-	Source    *anthropicSource   `json:"source,omitempty"`
+	Type      string           `json:"type"`
+	Text      string           `json:"text,omitempty"`
+	ID        string           `json:"id,omitempty"`
+	Name      string           `json:"name,omitempty"`
+	Input     any              `json:"input,omitempty"`
+	ToolUseID string           `json:"tool_use_id,omitempty"`
+	Content   any              `json:"content,omitempty"`
+	IsError   bool             `json:"is_error,omitempty"`
+	Source    *anthropicSource `json:"source,omitempty"`
 }
 
 type anthropicSource struct {

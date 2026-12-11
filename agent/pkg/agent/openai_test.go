@@ -36,7 +36,7 @@ const testAgentID = "test-agent"
 // for it.
 // capturedRequest mirrors the request fields the encoder tests assert on.
 type capturedRequest struct {
-	Stream        bool            `json:"stream"`
+	Stream        bool `json:"stream"`
 	StreamOptions *struct {
 		IncludeUsage bool `json:"include_usage"`
 	} `json:"stream_options"`

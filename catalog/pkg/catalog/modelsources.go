@@ -58,5 +58,5 @@ func newLLMForAPI(spec APISpec, name, credential string, media common.MediaStore
 	case agent.APIGemini:
 		return agent.NewGemini(credential, name, media, opts...), nil
 	}
-return nil, fmt.Errorf("no LLM implementation for API %q", spec.API)
+	return nil, fmt.Errorf("no LLM implementation for API %q", spec.API)
 }

@@ -238,9 +238,9 @@ func TestEncoderEncodesAudioAsInputAudio(t *testing.T) {
 	}
 }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *mediaCapturingLLM) DefaultCapabilities() Capabilities { return Capabilities{} }
+func (fake *mediaCapturingLLM) Capabilities() Capabilities { return Capabilities{} }
 
 // A model whose capabilities exclude media gets every media part as a text
 // placeholder, even with a store that could resolve it.

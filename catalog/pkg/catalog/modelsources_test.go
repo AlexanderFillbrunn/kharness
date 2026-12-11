@@ -75,7 +75,7 @@ func TestCatalogModelResolverLayersModelCapabilitiesAtConstruction(t *testing.T)
 	if err != nil {
 		t.Fatalf("ResolveModel: %v", err)
 	}
-	caps := llm.DefaultCapabilities()
+	caps := llm.Capabilities()
 	if !caps.SupportsTools() || !caps.SupportsMedia() || !caps.SupportsProviderCompaction() {
 		t.Errorf("caps = %+v, want the API's tools/media/compaction carried through", caps)
 	}

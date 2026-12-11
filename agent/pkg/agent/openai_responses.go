@@ -27,10 +27,10 @@ import (
 type OpenAIResponses struct {
 	Model string
 
-	conn                *openAIConn
-	media               common.MediaStore
-	taskRole            string
-	defaultCapabilities Capabilities
+	conn         *openAIConn
+	media        common.MediaStore
+	taskRole     string
+	capabilities Capabilities
 }
 
 // NewOpenAIResponses returns a Responses API client for one model. The media
@@ -41,10 +41,10 @@ func NewOpenAIResponses(apiKey, model string, media common.MediaStore, opts ...L
 		panic("NewOpenAIResponses: a model client needs a media store")
 	}
 	llm := &OpenAIResponses{
-		Model:               model,
-		conn:                newOpenAIConn(apiKey, http.DefaultClient),
-		media:               media,
-		defaultCapabilities: Capabilities{Tools: new(true)},
+		Model:        model,
+		conn:         newOpenAIConn(apiKey, http.DefaultClient),
+		media:        media,
+		capabilities: Capabilities{Tools: new(true)},
 	}
 	for _, opt := range opts {
 		opt(llm)
@@ -55,8 +55,9 @@ func NewOpenAIResponses(apiKey, model string, media common.MediaStore, opts ...L
 
 var _ LLM = (*OpenAIResponses)(nil)
 
-// DefaultCapabilities returns the client's wire-level capability defaults.
-func (o *OpenAIResponses) DefaultCapabilities() Capabilities { return o.defaultCapabilities }
+// Capabilities returns the client's effective capability set: the wire baseline merged
+// with the API's and the model's declared capabilities at construction.
+func (o *OpenAIResponses) Capabilities() Capabilities { return o.capabilities }
 
 // BaseURL returns the API root the client is pointed at, empty where the SDK
 // default applies.
@@ -70,7 +71,7 @@ func (o *OpenAIResponses) SetHTTPClient(client *http.Client) { o.conn.httpClient
 
 // SetCapabilities sets capability defaults of the client.
 func (o *OpenAIResponses) SetCapabilities(caps Capabilities) {
-	o.defaultCapabilities = o.defaultCapabilities.Or(caps)
+	o.capabilities = o.capabilities.Or(caps)
 }
 
 // SetTaskRole carries task-opened arc openings under the named role.
@@ -88,7 +89,7 @@ func (o *OpenAIResponses) Response(ctx context.Context, t *history.ModelTranscri
 }
 
 func (o *OpenAIResponses) responsesParams(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions) (responses.ResponseNewParams, error) {
-	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole, o.defaultCapabilities)
+	messages, tools, err := encodeOpenAI(ctx, t, opts, o.media, o.taskRole, o.capabilities)
 	if err != nil {
 		return responses.ResponseNewParams{}, err
 	}
@@ -240,7 +241,7 @@ func toResponseToolParams(tools []openAITool) []responses.ToolUnionParam {
 // transcript: the transcript goes as the flat input list the Responses API
 // uses, and the reply is read like any other Responses reply.
 func (o *OpenAIResponses) CompactTranscript(ctx context.Context, t history.ModelTranscript) (*LLMResponse, error) {
-	messages, err := encodeOpenAICompaction(ctx, &t, o.defaultCapabilities, o.media, o.taskRole)
+	messages, err := encodeOpenAICompaction(ctx, &t, o.capabilities, o.media, o.taskRole)
 	if err != nil {
 		return nil, err
 	}

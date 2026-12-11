@@ -605,10 +605,10 @@ func TestCatalogResolverBuildsFromDefinition(t *testing.T) {
 	}
 }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *namedLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+func (fake *namedLLM) Capabilities() agent.Capabilities { return agent.Capabilities{} }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake stubLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+func (fake stubLLM) Capabilities() agent.Capabilities { return agent.Capabilities{} }

@@ -112,11 +112,10 @@ type LLMToolCall struct {
 // sees the log. Projecting is a pure function of the history, and it lives
 // in pkg/history with the agent that runs it.
 type LLM interface {
-	// DefaultCapabilities returns the wire-level capability defaults of this
-	// implementation: what its API supports before the model's declared
-	// capabilities override it per field. The zero Capabilities means the
-	// implementation declares no defaults.
-	DefaultCapabilities() Capabilities
+	// Capabilities returns the effective capability set of this client: the
+	// wire baseline merged with the API's and the model's declared
+	// capabilities at construction, stamped by the resolver.
+	Capabilities() Capabilities
 
 	// StreamResponse and Response return a *ContextOverflowError where the
 	// provider rejects the transcript as over budget. Where the signal was a
@@ -149,7 +148,7 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	// The effective capabilities of this run's model: the resolver stamped
 	// the model's declared facts onto the client at construction, so the
 	// client's own defaults are the effective set.
-	caps := state.llm.DefaultCapabilities()
+	caps := state.llm.Capabilities()
 	tools := a.requestTools(state)
 	if !caps.SupportsTools() {
 		// A model that accepts no tools array is offered none, rather than

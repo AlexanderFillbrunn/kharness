@@ -30,11 +30,12 @@ type AnthropicSDK struct {
 	media      common.MediaStore
 	maxTokens  int64
 
-	defaultCapabilities Capabilities
+	capabilities Capabilities
 }
 
-// DefaultCapabilities returns the client's wire-level capability defaults.
-func (a *AnthropicSDK) DefaultCapabilities() Capabilities { return a.defaultCapabilities }
+// Capabilities returns the client's effective capability set: the wire baseline merged
+// with the API's and the model's declared capabilities at construction.
+func (a *AnthropicSDK) Capabilities() Capabilities { return a.capabilities }
 
 // SetBaseURL points the client at a different Messages API root.
 func (a *AnthropicSDK) SetBaseURL(url string) {
@@ -47,7 +48,7 @@ func (a *AnthropicSDK) SetHTTPClient(client *http.Client) { a.httpClient = clien
 
 // SetCapabilities sets capability defaults of the client.
 func (a *AnthropicSDK) SetCapabilities(caps Capabilities) {
-	a.defaultCapabilities = a.defaultCapabilities.Or(caps)
+	a.capabilities = a.capabilities.Or(caps)
 }
 
 // SetTaskRole is a no-op: the Messages API has no operator role, so task
@@ -63,12 +64,12 @@ func NewAnthropic(apiKey, model string, media common.MediaStore, opts ...LLMClie
 		panic("NewAnthropic: a model client needs a media store")
 	}
 	llm := &AnthropicSDK{
-		Model:               model,
-		apiKey:              apiKey,
-		httpClient:          http.DefaultClient,
-		media:               media,
-		maxTokens:           anthropicDefaultMaxTokens,
-		defaultCapabilities: Capabilities{Tools: new(true), Media: new(true)},
+		Model:        model,
+		apiKey:       apiKey,
+		httpClient:   http.DefaultClient,
+		media:        media,
+		maxTokens:    anthropicDefaultMaxTokens,
+		capabilities: Capabilities{Tools: new(true), Media: new(true)},
 	}
 	for _, opt := range opts {
 		opt(llm)
@@ -178,7 +179,7 @@ func (a *AnthropicSDK) params(ctx context.Context, t *history.ModelTranscript, o
 	if opts == nil {
 		opts = &LLMOptions{}
 	}
-	enc := anthropicEncoder{vendorIDs: vendorToolCallIDs(t), media: a.media, caps: a.defaultCapabilities}
+	enc := anthropicEncoder{vendorIDs: vendorToolCallIDs(t), media: a.media, caps: a.capabilities}
 	system, messages, err := enc.encodeTranscript(ctx, t, opts.SystemPrompt)
 	if err != nil {
 		return anthropic.MessageNewParams{}, err

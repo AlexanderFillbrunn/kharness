@@ -557,14 +557,14 @@ func TestPooledStopShutsThePoolDown(t *testing.T) {
 	}
 }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *blockingLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+func (fake *blockingLLM) Capabilities() agent.Capabilities { return agent.Capabilities{} }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *countingLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+func (fake *countingLLM) Capabilities() agent.Capabilities { return agent.Capabilities{} }
 
-// DefaultCapabilities returns no defaults: the fake declares no wire-level
+// Capabilities returns what the fake was built with; the fake declares no
 // capabilities of its own.
-func (fake *fakeLLM) DefaultCapabilities() agent.Capabilities { return agent.Capabilities{} }
+func (fake *fakeLLM) Capabilities() agent.Capabilities { return agent.Capabilities{} }
