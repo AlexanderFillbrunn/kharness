@@ -88,7 +88,12 @@ func APIKeyEnvVar(apiKey string) string {
 // "<api>/<model>" ref maps to the env var derived from its API key, so one
 // credential serves every model and every wire protocol of that provider.
 type ModelRefEnvStore struct {
-	Secrets SecretStore
+	secrets SecretStore
+}
+
+// NewModelRefEnvStore returns a resolver that reads credentials from secrets.
+func NewModelRefEnvStore(secrets SecretStore) ModelRefEnvStore {
+	return ModelRefEnvStore{secrets: secrets}
 }
 
 // Credential resolves the credential for ref. The per-actor layering of the
@@ -98,8 +103,8 @@ func (s ModelRefEnvStore) Credential(ctx context.Context, ref string) (string, e
 	if !ok || api == "" {
 		return "", fmt.Errorf("common: model ref %q is not <api>/<model>", ref)
 	}
-	if s.Secrets == nil {
+	if s.secrets == nil {
 		return "", fmt.Errorf("common: model ref %q named but no secret store given", ref)
 	}
-	return s.Secrets.Get(ctx, APIKeyEnvVar(api))
+	return s.secrets.Get(ctx, APIKeyEnvVar(api))
 }

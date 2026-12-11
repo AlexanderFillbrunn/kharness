@@ -78,7 +78,7 @@ func TestModelRefEnvStoreResolvesByAPIKey(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("FOO_BAR_API_KEY", "fb-test")
 
-	store := ModelRefEnvStore{Secrets: EnvSecretStore{}}
+	store := NewModelRefEnvStore(EnvSecretStore{})
 	ctx := context.Background()
 	for _, ref := range []string{"openai/gpt-5", "openai/gpt-4o"} {
 		v, err := store.Credential(ctx, ref)
