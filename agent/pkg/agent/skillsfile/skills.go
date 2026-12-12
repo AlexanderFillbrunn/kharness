@@ -1,4 +1,10 @@
-package harness
+// Package skillsfile is a public agent.SkillSource that holds skills as
+// SKILL.md folders under one root: <root>/<name>/SKILL.md with YAML
+// frontmatter naming and describing the skill, plus any reference files the
+// body mentions. The files are read when the model loads them, not when the
+// agent is built, so editing a skill takes effect on the next load_skill
+// call.
+package skillsfile
 
 import (
 	"context"
@@ -10,24 +16,20 @@ import (
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 )
 
-// fileSkillSource holds skills as SKILL.md folders under one root, the AgentLoop
-// Skills layout: <root>/<name>/SKILL.md with YAML frontmatter naming and
-// describing the skill, plus any reference files the body mentions. The files
-// are read when the model loads them, not when the agent is built, so editing
-// a skill takes effect on the next load_skill call.
-type fileSkillSource struct {
+// FileSkillSource holds skills as SKILL.md folders under one root.
+type FileSkillSource struct {
 	root string
 }
 
-// newFileSkillSource resolves skill names against the SKILL.md folders under
+// NewFileSkillSource resolves skill names against the SKILL.md folders under
 // root.
-func newFileSkillSource(root string) *fileSkillSource {
-	return &fileSkillSource{root: root}
+func NewFileSkillSource(root string) *FileSkillSource {
+	return &FileSkillSource{root: root}
 }
 
 // Get resolves one skill by name: the description comes from the SKILL.md
 // frontmatter, and Load reads the skill's files on demand.
-func (s *fileSkillSource) Get(name string) (agent.Skill, bool) {
+func (s *FileSkillSource) Get(name string) (agent.Skill, bool) {
 	dir, err := s.skillDir(name)
 	if err != nil {
 		return agent.Skill{}, false
@@ -48,7 +50,7 @@ func (s *fileSkillSource) Get(name string) (agent.Skill, bool) {
 // load reads one file of a skill: the SKILL.md body where path is empty,
 // otherwise a reference file inside the skill. The path is confined to the
 // skill's directory and resolved, so a reference cannot reach outside it.
-func (s *fileSkillSource) load(name, path string) (string, error) {
+func (s *FileSkillSource) load(name, path string) (string, error) {
 	dir, err := s.skillDir(name)
 	if err != nil {
 		return "", err
@@ -76,7 +78,7 @@ func (s *fileSkillSource) load(name, path string) (string, error) {
 
 // skillDir confines a skill name to the source's root, so a name coming from a
 // settings file cannot point outside it.
-func (s *fileSkillSource) skillDir(name string) (string, error) {
+func (s *FileSkillSource) skillDir(name string) (string, error) {
 	root, err := filepath.EvalSymlinks(s.root)
 	if err != nil {
 		return "", err
@@ -124,7 +126,7 @@ func within(dir, path string) error {
 // parseFrontmatter reads the YAML frontmatter of a SKILL.md — the block between
 // the opening --- and the next --- — as plain key: value pairs, with folded
 // (>) and literal (|) scalars joined into one line. Only the metadata the
-// harness needs is understood; the body is handed to the model verbatim.
+// caller needs is understood; the body is handed to the model verbatim.
 func parseFrontmatter(body string) map[string]string {
 	meta := map[string]string{}
 	lines := strings.Split(body, "\n")
