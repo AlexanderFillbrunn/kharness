@@ -245,29 +245,32 @@ func (s selectedTools) Invoke(ctx context.Context, name string, args any) (agent
 }
 
 // SelectSkills turns the skills a definition names into the set that offers
-// exactly those, filtered out of the sets the process holds: each binding
-// names a set — the prefix its skills are offered under — and one skill in
-// it, and an empty name takes every skill the set holds. It refuses what it
-// cannot resolve, for the same reasons SelectTools does: a definition that
-// silently offered fewer skills than it asked for would have the model plan
-// around skills that do not exist, and one name must mean one skill.
+// exactly those: the referenced sets are combined under their prefix, and the
+// bindings filter the combination to the named skills — an empty name binds
+// every skill of its set. It refuses what it cannot resolve, for the same
+// reasons SelectTools does: a definition that names a skill nothing holds
+// would have the model plan around a skill that does not exist, and one name
+// must mean one skill.
 func SelectSkills(bindings []SkillBinding, sets map[string]agent.SkillSet) (agent.SkillSet, error) {
-	selected := filteredSkillSet{sets: map[string]agent.SkillSet{}}
+	combined := prefixSkillSet{sets: map[string]agent.SkillSet{}}
 	for _, ref := range bindings {
 		set, ok := sets[ref.Source]
 		if !ok {
 			return nil, fmt.Errorf("no skill set %s is held by this process", ref.Source)
 		}
-		selected.sets[ref.Source] = set
+		combined.sets[ref.Source] = set
+	}
+	selected := selectedSkillSet{set: combined}
+	for _, ref := range bindings {
 		names := []string{ref.Source + "/" + ref.Name}
 		if ref.Name == "" {
 			names = nil
-			for _, s := range set.All() {
+			for _, s := range combined.sets[ref.Source].All() {
 				names = append(names, ref.Source+"/"+s.Name)
 			}
 		}
 		for _, name := range names {
-			if _, ok := selected.Get(name); !ok {
+			if _, ok := combined.Get(name); !ok {
 				return nil, fmt.Errorf("skill set %s holds no skill %s", ref.Source, name)
 			}
 			if slices.Contains(selected.order, name) {
@@ -279,26 +282,51 @@ func SelectSkills(bindings []SkillBinding, sets map[string]agent.SkillSet) (agen
 	return selected, nil
 }
 
-// filteredSkillSet offers the skills the bindings named, combined from the
-// sets the process holds. The sets map is keyed by prefix — a skill is offered
-// as "<prefix>/<name>" — so Get splits the name and resolves through the map,
-// and no per-name mapping is kept.
-type filteredSkillSet struct {
+// selectedSkillSet filters a combined set to the skills the bindings named, in
+// the order they were named. The combining itself is the set it wraps.
+type selectedSkillSet struct {
+	set   agent.SkillSet
 	order []string
-	sets  map[string]agent.SkillSet
 }
 
-func (s filteredSkillSet) All() []agent.Skill {
+func (s selectedSkillSet) All() []agent.Skill {
 	skills := make([]agent.Skill, 0, len(s.order))
 	for _, name := range s.order {
-		if skill, ok := s.Get(name); ok {
+		if skill, ok := s.set.Get(name); ok {
 			skills = append(skills, skill)
 		}
 	}
 	return skills
 }
 
-func (s filteredSkillSet) Get(name string) (agent.Skill, bool) {
+func (s selectedSkillSet) Get(name string) (agent.Skill, bool) {
+	if !slices.Contains(s.order, name) {
+		return agent.Skill{}, false
+	}
+	return s.set.Get(name)
+}
+
+// prefixSkillSet combines several skill sets into one. The sets map is keyed
+// by prefix — a skill is offered as "<prefix>/<name>" — so Get splits the name
+// and resolves through the map, and All returns every skill of every set,
+// sorted by name.
+type prefixSkillSet struct {
+	sets map[string]agent.SkillSet
+}
+
+func (s prefixSkillSet) All() []agent.Skill {
+	var all []agent.Skill
+	for prefix, set := range s.sets {
+		for _, skill := range set.All() {
+			skill.Name = prefix + "/" + skill.Name
+			all = append(all, skill)
+		}
+	}
+	slices.SortFunc(all, func(a, b agent.Skill) int { return strings.Compare(a.Name, b.Name) })
+	return all
+}
+
+func (s prefixSkillSet) Get(name string) (agent.Skill, bool) {
 	prefix, rest, ok := strings.Cut(name, "/")
 	if !ok {
 		return agent.Skill{}, false
