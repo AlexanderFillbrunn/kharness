@@ -125,17 +125,13 @@ func skillNames(skills []Skill) []string {
 	return names
 }
 
-// skillsCatalog appends the catalog of available skills to the system prompt,
-// in the format the AgentLoop Skills standard recommends: an <available_skills>
-// block with one <skill> per entry, carrying the name and description from the
-// skill's metadata. The bodies are not here — the model loads them with
-// load_skill, which is what keeps the catalog at a few dozen tokens a skill.
-func skillsCatalog(prompt string, skills SkillSet) string {
+// skillsSection renders the catalog of available skills, in the format the
+// AgentLoop Skills standard recommends: an <available_skills> block with one
+// <skill> per entry, carrying the name and description from the skill's
+// metadata. The bodies are not here — the model loads them with load_skill,
+// which is what keeps the catalog at a few dozen tokens a skill.
+func skillsSection(skills SkillSet) string {
 	var b strings.Builder
-	b.WriteString(prompt)
-	if prompt != "" {
-		b.WriteString("\n\n")
-	}
 	b.WriteString("<available_skills>\n")
 	for _, skill := range skills.All() {
 		b.WriteString("  <skill>\n    <name>")
