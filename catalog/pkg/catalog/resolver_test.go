@@ -318,14 +318,14 @@ func testSkillSet() fakeSkillSet {
 // The skills a definition names are the skills the agent offers, in the order
 // they are named, each held by the set that names it — the tool selection's
 // mirror.
-func TestResolveSkillsOffersTheNamedSkillsFromTheirSets(t *testing.T) {
-	sets := agent.MapSkillSets{"local": testSkillSet()}
-	selected, err := sets.ResolveSkills(context.Background(), []agent.SkillRef{
+func TestSelectSkillsOffersTheNamedSkillsFromTheirSets(t *testing.T) {
+	sets := map[string]agent.SkillSet{"local": testSkillSet()}
+	selected, err := SelectSkills([]SkillBinding{
 		{Source: "local", Name: "deploy"},
 		{Source: "local", Name: "git-workflow"},
-	})
+	}, sets)
 	if err != nil {
-		t.Fatalf("ResolveSkills: %v", err)
+		t.Fatalf("SelectSkills: %v", err)
 	}
 	names := make([]string, 0, 2)
 	for _, skill := range selected.All() {
@@ -339,25 +339,25 @@ func TestResolveSkillsOffersTheNamedSkillsFromTheirSets(t *testing.T) {
 	}
 }
 
-func TestResolveSkillsRefusesWhatItCannotResolve(t *testing.T) {
-	sets := agent.MapSkillSets{"local": testSkillSet()}
-	for name, refs := range map[string][]agent.SkillRef{
+func TestSelectSkillsRefusesWhatItCannotResolve(t *testing.T) {
+	sets := map[string]agent.SkillSet{"local": testSkillSet()}
+	for name, refs := range map[string][]SkillBinding{
 		"an unknown source":    {{Source: "nowhere", Name: "deploy"}},
 		"an unknown skill":     {{Source: "local", Name: "other"}},
-		"a skill named twice": {{Source: "local", Name: "deploy"}, {Source: "local", Name: "deploy"}},
+		"a skill named twice":  {{Source: "local", Name: "deploy"}, {Source: "local", Name: "deploy"}},
 	} {
-		if _, err := sets.ResolveSkills(context.Background(), refs); err == nil {
+		if _, err := SelectSkills(refs, sets); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
 }
 
 // An empty skill name binds every skill the set holds.
-func TestResolveSkillsWildcardBindsTheWholeSet(t *testing.T) {
-	sets := agent.MapSkillSets{"local": testSkillSet()}
-	selected, err := sets.ResolveSkills(context.Background(), []agent.SkillRef{{Source: "local"}})
+func TestSelectSkillsWildcardBindsTheWholeSet(t *testing.T) {
+	sets := map[string]agent.SkillSet{"local": testSkillSet()}
+	selected, err := SelectSkills([]SkillBinding{{Source: "local"}}, sets)
 	if err != nil {
-		t.Fatalf("ResolveSkills: %v", err)
+		t.Fatalf("SelectSkills: %v", err)
 	}
 	names := make([]string, 0, 2)
 	for _, skill := range selected.All() {
@@ -380,7 +380,7 @@ func TestFileResolverResolvesTheSkillsBlock(t *testing.T) {
 		}
 		return path
 	}
-	skillSets := agent.MapSkillSets{"local": testSkillSet()}
+	skillSets := map[string]agent.SkillSet{"local": testSkillSet()}
 
 	// A skills block the sources hold resolves.
 	resolver := NewFileResolver(write(t, `{

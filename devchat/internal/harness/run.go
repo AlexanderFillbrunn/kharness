@@ -97,7 +97,7 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 	// Skills live next to the settings file, in the AgentLoop Skills layout:
 	// <settings dir>/skills/<name>/SKILL.md. Like the tools, a settings file
 	// may name no skill source but "local".
-	skillSets := agent.MapSkillSets{
+	skillSets := map[string]agent.SkillSet{
 		"local": skillsfile.NewFileSkillSet(filepath.Join(filepath.Dir(settingsPath), "skills")),
 	}
 
