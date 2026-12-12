@@ -16,20 +16,39 @@ import (
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 )
 
-// FileSkillSource holds skills as SKILL.md folders under one root.
-type FileSkillSource struct {
+// FileSkillSet holds skills as SKILL.md folders under one root.
+type FileSkillSet struct {
 	root string
 }
 
-// NewFileSkillSource resolves skill names against the SKILL.md folders under
+// NewFileSkillSet resolves skill names against the SKILL.md folders under
 // root.
-func NewFileSkillSource(root string) *FileSkillSource {
-	return &FileSkillSource{root: root}
+func NewFileSkillSet(root string) *FileSkillSet {
+	return &FileSkillSet{root: root}
+}
+
+// All lists every skill the root holds, one per <root>/<name>/SKILL.md, in
+// directory order — so a definition can bind a whole set at once with an
+// empty skill name.
+func (s *FileSkillSet) All() []agent.Skill {
+	entries, err := os.ReadDir(s.root)
+	if err != nil {
+		return nil
+	}
+	var out []agent.Skill
+	for _, e := range entries {
+		if e.IsDir() {
+			if skill, ok := s.Get(e.Name()); ok {
+				out = append(out, skill)
+			}
+		}
+	}
+	return out
 }
 
 // Get resolves one skill by name: the description comes from the SKILL.md
 // frontmatter, and Load reads the skill's files on demand.
-func (s *FileSkillSource) Get(name string) (agent.Skill, bool) {
+func (s *FileSkillSet) Get(name string) (agent.Skill, bool) {
 	dir, err := s.skillDir(name)
 	if err != nil {
 		return agent.Skill{}, false
@@ -50,7 +69,7 @@ func (s *FileSkillSource) Get(name string) (agent.Skill, bool) {
 // load reads one file of a skill: the SKILL.md body where path is empty,
 // otherwise a reference file inside the skill. The path is confined to the
 // skill's directory and resolved, so a reference cannot reach outside it.
-func (s *FileSkillSource) load(name, path string) (string, error) {
+func (s *FileSkillSet) load(name, path string) (string, error) {
 	dir, err := s.skillDir(name)
 	if err != nil {
 		return "", err
@@ -78,7 +97,7 @@ func (s *FileSkillSource) load(name, path string) (string, error) {
 
 // skillDir confines a skill name to the source's root, so a name coming from a
 // settings file cannot point outside it.
-func (s *FileSkillSource) skillDir(name string) (string, error) {
+func (s *FileSkillSet) skillDir(name string) (string, error) {
 	root, err := filepath.EvalSymlinks(s.root)
 	if err != nil {
 		return "", err
