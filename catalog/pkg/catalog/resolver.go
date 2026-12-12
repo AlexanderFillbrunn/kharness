@@ -252,13 +252,13 @@ func (s selectedTools) Invoke(ctx context.Context, name string, args any) (agent
 // silently offered fewer skills than it asked for would have the model plan
 // around skills that do not exist, and one name must mean one skill.
 func SelectSkills(bindings []SkillBinding, sets map[string]agent.SkillSet) (agent.SkillSet, error) {
-	selected := filteredSkillSet{}
+	selected := filteredSkillSet{sets: map[string]agent.SkillSet{}}
 	for _, ref := range bindings {
 		set, ok := sets[ref.Source]
 		if !ok {
 			return nil, fmt.Errorf("no skill set %s is held by this process", ref.Source)
 		}
-		prefixed := prefixedSkillSet{prefix: ref.Source, set: set}
+		selected.sets[ref.Source] = set
 		names := []string{ref.Source + "/" + ref.Name}
 		if ref.Name == "" {
 			names = nil
@@ -267,7 +267,7 @@ func SelectSkills(bindings []SkillBinding, sets map[string]agent.SkillSet) (agen
 			}
 		}
 		for _, name := range names {
-			if _, ok := prefixed.Get(name); !ok {
+			if _, ok := selected.Get(name); !ok {
 				return nil, fmt.Errorf("skill set %s holds no skill %s", ref.Source, name)
 			}
 			if slices.Contains(selected.order, name) {
@@ -275,17 +275,17 @@ func SelectSkills(bindings []SkillBinding, sets map[string]agent.SkillSet) (agen
 			}
 			selected.order = append(selected.order, name)
 		}
-		selected.sets = append(selected.sets, prefixed)
 	}
 	return selected, nil
 }
 
-// filteredSkillSet offers the skills the bindings named, each held by the
-// prefixed set that names it. It keeps the sets as an ordered slice, not a
-// name-to-set map: names carry their set's prefix, so Get routes by prefix.
+// filteredSkillSet offers the skills the bindings named, combined from the
+// sets the process holds. The sets map is keyed by prefix — a skill is offered
+// as "<prefix>/<name>" — so Get splits the name and resolves through the map,
+// and no per-name mapping is kept.
 type filteredSkillSet struct {
 	order []string
-	sets  []agent.SkillSet
+	sets  map[string]agent.SkillSet
 }
 
 func (s filteredSkillSet) All() []agent.Skill {
@@ -299,35 +299,15 @@ func (s filteredSkillSet) All() []agent.Skill {
 }
 
 func (s filteredSkillSet) Get(name string) (agent.Skill, bool) {
-	for _, set := range s.sets {
-		if skill, ok := set.Get(name); ok {
-			return skill, true
-		}
-	}
-	return agent.Skill{}, false
-}
-
-// prefixedSkillSet offers a set's skills under "<prefix>/<name>", so one
-// name means one skill across every set a definition binds.
-type prefixedSkillSet struct {
-	prefix string
-	set    agent.SkillSet
-}
-
-func (p prefixedSkillSet) All() []agent.Skill {
-	skills := p.set.All()
-	for i := range skills {
-		skills[i].Name = p.prefix + "/" + skills[i].Name
-	}
-	return skills
-}
-
-func (p prefixedSkillSet) Get(name string) (agent.Skill, bool) {
-	rest, ok := strings.CutPrefix(name, p.prefix+"/")
+	prefix, rest, ok := strings.Cut(name, "/")
 	if !ok {
 		return agent.Skill{}, false
 	}
-	skill, ok := p.set.Get(rest)
+	set, ok := s.sets[prefix]
+	if !ok {
+		return agent.Skill{}, false
+	}
+	skill, ok := set.Get(rest)
 	if !ok {
 		return agent.Skill{}, false
 	}
