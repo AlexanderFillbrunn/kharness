@@ -331,8 +331,8 @@ func TestSelectSkillsOffersTheNamedSkillsFromTheirSets(t *testing.T) {
 	for _, skill := range selected.All() {
 		names = append(names, skill.Name)
 	}
-	if !slices.Equal(names, []string{"deploy", "git-workflow"}) {
-		t.Errorf("offered %v, want the named skills in the named order", names)
+	if !slices.Equal(names, []string{"local/deploy", "local/git-workflow"}) {
+		t.Errorf("offered %v, want the named skills under their set's prefix, in the named order", names)
 	}
 	if _, ok := selected.Get("other"); ok {
 		t.Error("a skill the definition did not name is offered")
@@ -364,8 +364,8 @@ func TestSelectSkillsWildcardBindsTheWholeSet(t *testing.T) {
 		names = append(names, skill.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"deploy", "git-workflow"}) {
-		t.Errorf("offered %v, want every skill of the set", names)
+	if !slices.Equal(names, []string{"local/deploy", "local/git-workflow"}) {
+		t.Errorf("offered %v, want every skill of the set under its prefix", names)
 	}
 }
 
