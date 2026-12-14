@@ -41,14 +41,14 @@ const (
 
 // Spec holds the things themselves — no source names, no bindings.
 type Spec struct {
-	Model        string // "<source>/<name>": the resolution key for ModelResolver + secrets
-	SystemPrompt string
-	Tools        agent.ToolSet  // nil: none
-	Skills       agent.SkillSet // nil: none
-	Tasks          agent.TaskSet               // nil: none
-	TaskController common.TaskController      // reaches running tasks; nil: the run's controller only
-	Interrupts   []agent.InterruptSpec
-	Compaction   catalog.CompactionDefinition
+	Model          string // "<source>/<name>": the resolution key for ModelResolver + secrets
+	SystemPrompt   string
+	Tools          agent.ToolSet         // nil: none
+	Skills         agent.SkillSet        // nil: none
+	Tasks          agent.TaskSet         // nil: none
+	TaskController common.TaskController // reaches running tasks; nil: the run's controller only
+	Interrupts     []agent.InterruptSpec
+	Compaction     catalog.CompactionDefinition
 }
 
 // Option configures one ready agent. One type is shared by both
@@ -176,7 +176,7 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 		models:  models,
 		media:   media,
 		cancels: inmeminfra.NewMemCancels(),
-		tasks:        taskSetView{spec.Tasks, spec.TaskController},
+		tasks:   taskSetView{spec.Tasks, spec.TaskController},
 	}
 	c.watcher = c.cancels
 	c.arcLease = inmeminfra.NewMemArcLease()

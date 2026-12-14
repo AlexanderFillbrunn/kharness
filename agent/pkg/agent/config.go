@@ -1,8 +1,8 @@
 package agent
 
 import (
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"errors"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"log/slog"
 

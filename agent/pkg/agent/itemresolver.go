@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 )
 
 // Tool is one callable tool: the wire metadata the model is offered, and how a
