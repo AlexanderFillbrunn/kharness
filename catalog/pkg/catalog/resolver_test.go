@@ -99,6 +99,34 @@ var scriptedModels = agent.MapModelResolvers{
 	},
 }
 
+// toolByName finds one selected tool by name.
+func toolByName(tools []*agent.Tool, name string) (*agent.Tool, bool) {
+	for _, t := range tools {
+		if t.Metadata.Name == name {
+			return t, true
+		}
+	}
+	return nil, false
+}
+
+// skillByName finds one selected skill by name.
+func skillByName(skills []*agent.Skill, name string) (*agent.Skill, bool) {
+	for _, sk := range skills {
+		if sk.Name == name {
+			return sk, true
+		}
+	}
+	return nil, false
+}
+
+func toolNamesOf(tools []*agent.Tool) []string {
+	names := make([]string, 0, len(tools))
+	for _, t := range tools {
+		names = append(names, t.Metadata.Name)
+	}
+	return names
+}
+
 func settingsJSON(prompt, model string) string {
 	return fmt.Sprintf(`{"system_prompt":%q,"model":"test/%s"}`, prompt, model)
 }
@@ -133,25 +161,22 @@ func TestSelectToolsOffersTheNamedToolsFromTheirSources(t *testing.T) {
 	if err := second.RegisterTool(&mcp.Tool{Name: "restart_deployment"}, nil); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	sources := map[string]agent.ToolProvider{"first": first, "second": second}
+	sources := agent.MapToolLoaders{"first": first, "second": second}
 
-	selected, err := SelectTools([]ToolBinding{
+	selected, err := SelectTools(context.Background(), []ToolBinding{
 		{Source: "second", Name: "restart_deployment"},
 		{Source: "first", Name: "list_pods"},
 	}, sources)
 	if err != nil {
 		t.Fatalf("SelectTools: %v", err)
 	}
-	if got := toolNames(selected.All()); !slices.Equal(got, []string{"restart_deployment", "list_pods"}) {
+	if got := toolNamesOf(selected); !slices.Equal(got, []string{"restart_deployment", "list_pods"}) {
 		t.Errorf("offered %v, want the named tools in the named order", got)
 	}
 
 	// A tool the definition did not name is not offered and not callable.
-	if _, ok := selected.Get("wait"); ok {
+	if _, ok := toolByName(selected, "wait"); ok {
 		t.Error("a tool the definition did not name is offered")
-	}
-	if _, err := selected.Invoke(context.Background(), "wait", nil); err == nil {
-		t.Error("a call for an unselected tool was not refused")
 	}
 }
 
@@ -160,14 +185,14 @@ func TestSelectToolsRefusesWhatItCannotResolve(t *testing.T) {
 	if err := held.RegisterTool(&mcp.Tool{Name: "list_pods"}, nil); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	sources := map[string]agent.ToolProvider{"local": held}
+	sources := agent.MapToolLoaders{"local": held}
 
 	for name, refs := range map[string][]ToolBinding{
 		"an unknown source":  {{Source: "nowhere", Name: "list_pods"}},
 		"an unknown tool":    {{Source: "local", Name: "wait"}},
 		"a tool named twice": {{Source: "local", Name: "list_pods"}, {Source: "local", Name: "list_pods"}},
 	} {
-		if _, err := SelectTools(refs, sources); err == nil {
+		if _, err := SelectTools(context.Background(), refs, sources); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
@@ -294,6 +319,26 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 // fakeSkillSet holds canned skills by name.
 type fakeSkillSet map[string]agent.Skill
 
+// skillLoader adapts a fakeSkillSet to agent.SkillLoader as one source.
+type skillLoader struct{ set fakeSkillSet }
+
+func (l skillLoader) Resolve(_ context.Context, _, name string) (*agent.Skill, error) {
+	sk, ok := l.set[name]
+	if !ok {
+		return nil, fmt.Errorf("skill %s not held", name)
+	}
+	return &sk, nil
+}
+func (l skillLoader) All(_ context.Context) ([]*agent.Skill, error) {
+	var out []*agent.Skill
+	for _, sk := range l.set {
+		sk := sk
+		out = append(out, &sk)
+	}
+	return out, nil
+}
+func (l skillLoader) AllFrom(ctx context.Context, _ string) ([]*agent.Skill, error) { return l.All(ctx) }
+
 func (s fakeSkillSet) Get(name string) (agent.Skill, bool) {
 	skill, ok := s[name]
 	return skill, ok
@@ -319,8 +364,8 @@ func testSkillSet() fakeSkillSet {
 // they are named, each held by the set that names it — the tool selection's
 // mirror.
 func TestSelectSkillsOffersTheNamedSkillsFromTheirSets(t *testing.T) {
-	sets := map[string]agent.SkillSet{"local": testSkillSet()}
-	selected, err := SelectSkills([]SkillBinding{
+	sets := agent.MapSkillLoaders{"local": skillLoader{testSkillSet()}}
+	selected, err := SelectSkills(context.Background(), []SkillBinding{
 		{Source: "local", Name: "deploy"},
 		{Source: "local", Name: "git-workflow"},
 	}, sets)
@@ -328,25 +373,25 @@ func TestSelectSkillsOffersTheNamedSkillsFromTheirSets(t *testing.T) {
 		t.Fatalf("SelectSkills: %v", err)
 	}
 	names := make([]string, 0, 2)
-	for _, skill := range selected.All() {
+	for _, skill := range selected {
 		names = append(names, skill.Name)
 	}
-	if !slices.Equal(names, []string{"local/deploy", "local/git-workflow"}) {
-		t.Errorf("offered %v, want the named skills under their set's prefix, in the named order", names)
+	if !slices.Equal(names, []string{"deploy", "git-workflow"}) {
+		t.Errorf("offered %v, want the named skills in the named order", names)
 	}
-	if _, ok := selected.Get("other"); ok {
+	if _, ok := skillByName(selected, "other"); ok {
 		t.Error("a skill the definition did not name is offered")
 	}
 }
 
 func TestSelectSkillsRefusesWhatItCannotResolve(t *testing.T) {
-	sets := map[string]agent.SkillSet{"local": testSkillSet()}
+	sets := agent.MapSkillLoaders{"local": skillLoader{testSkillSet()}}
 	for name, refs := range map[string][]SkillBinding{
 		"an unknown source":    {{Source: "nowhere", Name: "deploy"}},
 		"an unknown skill":     {{Source: "local", Name: "other"}},
 		"a skill named twice":  {{Source: "local", Name: "deploy"}, {Source: "local", Name: "deploy"}},
 	} {
-		if _, err := SelectSkills(refs, sets); err == nil {
+		if _, err := SelectSkills(context.Background(), refs, sets); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
@@ -354,18 +399,18 @@ func TestSelectSkillsRefusesWhatItCannotResolve(t *testing.T) {
 
 // An empty skill name binds every skill the set holds.
 func TestSelectSkillsWildcardBindsTheWholeSet(t *testing.T) {
-	sets := map[string]agent.SkillSet{"local": testSkillSet()}
-	selected, err := SelectSkills([]SkillBinding{{Source: "local"}}, sets)
+	sets := agent.MapSkillLoaders{"local": skillLoader{testSkillSet()}}
+	selected, err := SelectSkills(context.Background(), []SkillBinding{{Source: "local"}}, sets)
 	if err != nil {
 		t.Fatalf("SelectSkills: %v", err)
 	}
 	names := make([]string, 0, 2)
-	for _, skill := range selected.All() {
+	for _, skill := range selected {
 		names = append(names, skill.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"local/deploy", "local/git-workflow"}) {
-		t.Errorf("offered %v, want every skill of the set under its prefix", names)
+	if !slices.Equal(names, []string{"deploy", "git-workflow"}) {
+		t.Errorf("offered %v, want every skill of the set", names)
 	}
 }
 
@@ -380,7 +425,7 @@ func TestFileResolverResolvesTheSkillsBlock(t *testing.T) {
 		}
 		return path
 	}
-	skillSets := map[string]agent.SkillSet{"local": testSkillSet()}
+	skillSets := agent.MapSkillLoaders{"local": skillLoader{testSkillSet()}}
 
 	// A skills block the sources hold resolves.
 	resolver := NewFileResolver(write(t, `{
@@ -434,6 +479,29 @@ func (c *fakeController) ProvideInput(context.Context, common.TaskAddress, strin
 	return nil
 }
 
+// taskLoader adapts a fakeTaskSource to agent.TaskLoader as one source.
+type taskLoader struct{ src *fakeTaskSource }
+
+func (l taskLoader) Resolve(_ context.Context, _, name string) (*agent.Task, error) {
+	meta, ok := l.src.Get(name)
+	if !ok {
+		return nil, fmt.Errorf("task %s not held", name)
+	}
+	return &agent.Task{
+			Metadata:   meta,
+			Invoke:     func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) { return l.src.Start(ctx, meta.Name, ref, args) },
+			Controller: l.src,
+		}, nil
+}
+func (l taskLoader) All(_ context.Context) ([]*agent.Task, error) {
+	var out []*agent.Task
+	for _, m := range l.src.All() {
+		out = append(out, &agent.Task{Metadata: m, Controller: l.src})
+	}
+	return out, nil
+}
+func (l taskLoader) AllFrom(ctx context.Context, _ string) ([]*agent.Task, error) { return l.All(ctx) }
+
 // fakeTaskSource is one task source: the kinds it holds, and the controller
 // that starts and reaches them.
 type fakeTaskSource struct {
@@ -461,7 +529,7 @@ type sourceForTaskName interface {
 }
 
 // testTaskSource returns one task source holding two canned kinds.
-func testTaskSource() agent.TaskSource {
+func testTaskSource() *fakeTaskSource {
 	return &fakeTaskSource{
 		kinds: map[string]common.TaskMetadata{
 			"auditor":  {Name: "auditor"},
@@ -475,8 +543,8 @@ func testTaskSource() agent.TaskSource {
 // they are named, each held by the source that names it — the tool selection's
 // mirror.
 func TestSelectTasksOffersTheNamedTasksFromTheirSources(t *testing.T) {
-	sources := map[string]agent.TaskSource{"local": testTaskSource()}
-	selected, err := SelectTasks([]TaskBinding{
+	sources := agent.MapTaskLoaders{"local": taskLoader{testTaskSource()}}
+	selected, err := SelectTasks(context.Background(), []TaskBinding{
 		{Source: "local", Name: "migrator"},
 		{Source: "local", Name: "auditor"},
 	}, sources)
@@ -484,14 +552,16 @@ func TestSelectTasksOffersTheNamedTasksFromTheirSources(t *testing.T) {
 		t.Fatalf("SelectTasks: %v", err)
 	}
 	names := make([]string, 0, 2)
-	for _, meta := range selected.All() {
-		names = append(names, meta.Name)
+	for _, task := range selected {
+		names = append(names, task.Metadata.Name)
 	}
 	if !slices.Equal(names, []string{"migrator", "auditor"}) {
 		t.Errorf("offered %v, want the named tasks in the named order", names)
 	}
-	if _, ok := selected.Get("other"); ok {
-		t.Error("a task the definition did not name is offered")
+	for _, task := range selected {
+		if task.Metadata.Name == "other" {
+			t.Error("a task the definition did not name is offered")
+		}
 	}
 }
 
@@ -499,13 +569,13 @@ func TestSelectTasksOffersTheNamedTasksFromTheirSources(t *testing.T) {
 // refused rather than offered — the "never declared without a way to start it"
 // rule, at the point a definition picks its tasks.
 func TestSelectTasksRefusesWhatItCannotResolve(t *testing.T) {
-	sources := map[string]agent.TaskSource{"local": testTaskSource()}
+	sources := agent.MapTaskLoaders{"local": taskLoader{testTaskSource()}}
 	for name, refs := range map[string][]TaskBinding{
 		"an unknown source":  {{Source: "nowhere", Name: "auditor"}},
 		"an unknown task":    {{Source: "local", Name: "other"}},
 		"a task named twice": {{Source: "local", Name: "auditor"}, {Source: "local", Name: "auditor"}},
 	} {
-		if _, err := SelectTasks(refs, sources); err == nil {
+		if _, err := SelectTasks(context.Background(), refs, sources); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
@@ -516,40 +586,36 @@ func TestSelectTasksRefusesWhatItCannotResolve(t *testing.T) {
 func TestSelectedTasksRouteCancelToTheStartingSource(t *testing.T) {
 	a := &fakeController{}
 	b := &fakeController{}
-	sources := map[string]agent.TaskSource{
-		"a": &fakeTaskSource{kinds: map[string]common.TaskMetadata{"ta": {Name: "ta"}}, TaskController: a},
-		"b": &fakeTaskSource{kinds: map[string]common.TaskMetadata{"tb": {Name: "tb"}}, TaskController: b},
+	sources := agent.MapTaskLoaders{
+		"a": taskLoader{&fakeTaskSource{kinds: map[string]common.TaskMetadata{"ta": {Name: "ta"}}, TaskController: a}},
+		"b": taskLoader{&fakeTaskSource{kinds: map[string]common.TaskMetadata{"tb": {Name: "tb"}}, TaskController: b}},
 	}
-	selected, err := SelectTasks([]TaskBinding{{Source: "a", Name: "ta"}, {Source: "b", Name: "tb"}}, sources)
+	selected, err := SelectTasks(context.Background(), []TaskBinding{{Source: "a", Name: "ta"}, {Source: "b", Name: "tb"}}, sources)
 	if err != nil {
 		t.Fatalf("SelectTasks: %v", err)
 	}
 
 	ref := common.TaskRef{SessionID: "s", ID: "task-1"}
-	if _, err := selected.Start(context.Background(), "tb", ref, nil); err != nil {
-		t.Fatalf("Start: %v", err)
+	// Routing is by the task's kind name, which the log holds: the selected
+	// task carries its own controller.
+	var tb *agent.Task
+	for _, task := range selected {
+		if task.Metadata.Name == "tb" {
+			tb = task
+		}
 	}
-	// Routing is by the task's kind name, which the log holds — the selection
-	// keeps no per-task state.
-	combiner, ok := selected.(sourceForTaskName)
-	if !ok {
-		t.Fatal("the selected set does not resolve sources by kind name")
+	if tb == nil {
+		t.Fatal("no task tb selected")
 	}
-	src, ok := combiner.SourceForTaskName("tb")
-	if !ok {
-		t.Fatal("no source for kind tb")
+	if _, err := tb.Invoke(context.Background(), ref, nil); err != nil {
+		t.Fatalf("Invoke: %v", err)
 	}
 	addr := common.TaskAddress{SessionID: "s", ExternalRef: "task-1"}
-	if err := src.Cancel(context.Background(), addr, "done"); err != nil {
+	if err := tb.Controller.Cancel(context.Background(), addr, "done"); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
 	if len(a.cancelled) != 0 || len(b.cancelled) != 1 {
 		t.Errorf("cancelled a=%v b=%v, want only source b's task reached", a.cancelled, b.cancelled)
-	}
-
-	// A kind the selection does not hold has no source to route to.
-	if _, ok := combiner.SourceForTaskName("elsewhere"); ok {
-		t.Error("a source was resolved for a kind that was never selected")
 	}
 }
 
@@ -565,7 +631,7 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 		}
 		return path
 	}
-	taskSources := map[string]agent.TaskSource{"local": testTaskSource()}
+	taskSources := agent.MapTaskLoaders{"local": taskLoader{testTaskSource()}}
 
 	// A tasks block the sources hold resolves.
 	resolver := NewFileResolver(write(t, `{

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,7 +15,7 @@ import (
 // LLMOptions holds information for an LLM to control how new prompts are handled.
 type LLMOptions struct {
 	SystemPrompt string
-	Tools        ToolSet
+	Tools        []*mcp.Tool
 
 	// Media resolves the media references a transcript carries, for an encoder
 	// that sends content parts. It is the run's session-scoped store, minted
@@ -178,7 +179,7 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	sink, endMessage := state.tokenStream(messageID)
 	response, err := state.llm.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
-		Tools:        toolList(tools),
+		Tools:        tools,
 	}, sink)
 	// The stream has ended however the call ended — success, partial reply,
 	// or error — so the end mark goes out now. It says the stream ended and
@@ -309,10 +310,10 @@ func (a AgentLoop) recordResponse(ctx context.Context, response *LLMResponse, me
 			// The task kind's InResult trail settings ride on the invoke, so
 			// the fold carries them on the task record. Zero trail is unset
 			// and folds as the whole trail.
-			if meta, ok := a.tasks.Get(call.ToolName); ok {
-				payload.InResultTrail = meta.InResultTrail
-				payload.InResultTrailChars = meta.InResultTrailChars
-				payload.InResultTrailHeader = meta.InResultTrailHeader
+			if task, ok := a.getTask(call.ToolName); ok {
+				payload.InResultTrail = task.Metadata.InResultTrail
+				payload.InResultTrailChars = task.Metadata.InResultTrailChars
+				payload.InResultTrailHeader = task.Metadata.InResultTrailHeader
 			}
 			invoke := &events.Event{
 				ID:            common.NewEventID(),

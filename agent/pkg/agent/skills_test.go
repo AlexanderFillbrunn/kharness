@@ -30,6 +30,16 @@ func (s fakeSkillSet) Get(name string) (Skill, bool) {
 	return Skill{}, false
 }
 
+// skillSlice adapts the fake set to the []*Skill WithSkills takes.
+func skillSlice(s fakeSkillSet) []*Skill {
+	var out []*Skill
+	for _, sk := range s.All() {
+		sk := sk
+		out = append(out, &sk)
+	}
+	return out
+}
+
 func testSkillSet() fakeSkillSet {
 	return fakeSkillSet{skills: []Skill{
 		{
@@ -60,7 +70,7 @@ func testSkillSet() fakeSkillSet {
 // prompt exactly once — at build, not per run. Descriptions are escaped.
 func TestWithSkillsAppendsTheCatalogToTheSystemPrompt(t *testing.T) {
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(&AgentConfig{SystemPrompt: "base prompt"}, nil, WithSkills(testSkillSet()))
+	agent, err := NewAgentLoop(&AgentConfig{SystemPrompt: "base prompt"}, nil, WithSkills(skillSlice(testSkillSet())))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -90,7 +100,7 @@ func TestWithSkillsAppendsTheCatalogToTheSystemPrompt(t *testing.T) {
 	if plain.systemPrompt != "base prompt" {
 		t.Errorf("prompt without skills = %q, want the configured one", plain.systemPrompt)
 	}
-	if _, ok := plain.tools.Get(LoadSkillToolName); ok {
+	if _, ok := plain.getTool(LoadSkillToolName); ok {
 		t.Error("load_skill is offered to an agent with no skills")
 	}
 }
@@ -99,18 +109,18 @@ func TestWithSkillsAppendsTheCatalogToTheSystemPrompt(t *testing.T) {
 // is read-only, so its calls may run in a parallel wave and repeat safely.
 func TestLoadSkillToolCarriesTheSkillNames(t *testing.T) {
 	_ = &scriptedLLM{replies: nil}
-	agent, err := NewAgentLoop(nil, nil, WithSkills(testSkillSet()))
+	agent, err := NewAgentLoop(nil, nil, WithSkills(skillSlice(testSkillSet())))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	tool, ok := agent.tools.Get(LoadSkillToolName)
+	tool, ok := agent.getTool(LoadSkillToolName)
 	if !ok {
 		t.Fatal("load_skill is not registered")
 	}
-	if !ReadOnly(tool) || !SafeToRepeat(tool) {
+	if !ReadOnly(tool.Metadata) || !SafeToRepeat(tool.Metadata) {
 		t.Error("load_skill is not declared read-only and safe to repeat")
 	}
-	schema := tool.InputSchema.(map[string]any)
+	schema := tool.Metadata.InputSchema.(map[string]any)
 	name := schema["properties"].(map[string]any)["name"].(map[string]any)
 	enum := name["enum"].([]any)
 	got := make([]string, 0, len(enum))
@@ -130,32 +140,32 @@ func TestLoadSkillToolCarriesTheSkillNames(t *testing.T) {
 // on, not as failures of the run.
 func TestLoadSkillInvoke(t *testing.T) {
 	_ = &scriptedLLM{replies: nil}
-	agent, err := NewAgentLoop(nil, nil, WithSkills(testSkillSet()))
+	agent, err := NewAgentLoop(nil, nil, WithSkills(skillSlice(testSkillSet())))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
-	outcome, err := agent.tools.Invoke(context.Background(), LoadSkillToolName, map[string]any{"name": "git-workflow"})
+	outcome, err := agent.invokeTool(context.Background(), LoadSkillToolName, map[string]any{"name": "git-workflow"})
 	if err != nil || outcome.IsError || outcome.Result != "git-workflow body" {
 		t.Errorf("body load = %+v, %v; want the body", outcome, err)
 	}
-	outcome, err = agent.tools.Invoke(context.Background(), LoadSkillToolName,
+	outcome, err = agent.invokeTool(context.Background(), LoadSkillToolName,
 		map[string]any{"name": "git-workflow", "path": "references/branching.md"})
 	if err != nil || outcome.IsError || outcome.Result != "git-workflow reference references/branching.md" {
 		t.Errorf("reference load = %+v, %v; want the reference file", outcome, err)
 	}
-	outcome, err = agent.tools.Invoke(context.Background(), LoadSkillToolName, map[string]any{"name": "nope"})
+	outcome, err = agent.invokeTool(context.Background(), LoadSkillToolName, map[string]any{"name": "nope"})
 	if err != nil || !outcome.IsError {
 		t.Fatalf("unknown name = %+v, %v; want an error result", outcome, err)
 	}
 	if !strings.Contains(outcome.Result.(string), "git-workflow") {
 		t.Errorf("the error does not list the available skills: %v", outcome.Result)
 	}
-	outcome, err = agent.tools.Invoke(context.Background(), LoadSkillToolName, map[string]any{"name": "deploy", "path": "references/never.md"})
+	outcome, err = agent.invokeTool(context.Background(), LoadSkillToolName, map[string]any{"name": "deploy", "path": "references/never.md"})
 	if err != nil || !outcome.IsError || !strings.Contains(outcome.Result.(string), "the file is not there") {
 		t.Errorf("unreadable file = %+v, %v; want an error result with the reason", outcome, err)
 	}
-	outcome, err = agent.tools.Invoke(context.Background(), LoadSkillToolName, map[string]any{})
+	outcome, err = agent.invokeTool(context.Background(), LoadSkillToolName, map[string]any{})
 	if err != nil || !outcome.IsError {
 		t.Errorf("no name = %+v, %v; want an error result", outcome, err)
 	}
@@ -166,12 +176,12 @@ func TestLoadSkillInvoke(t *testing.T) {
 func TestLoadSkillNameCollidesWithToolsAndTasks(t *testing.T) {
 	tools := registryWith(t, LoadSkillToolName, nil)
 	_ = &scriptedLLM{replies: nil}
-	if _, err := NewAgentLoop(nil, tools, WithSkills(testSkillSet())); err == nil {
+	if _, err := NewAgentLoop(nil, regTools(t, tools), WithSkills(skillSlice(testSkillSet()))); err == nil {
 		t.Error("an agent was built with load_skill as both a tool and the skills' tool")
 	}
 
 	tasks := taskSourceWith(t, &fakeController{}, LoadSkillToolName)
-	if _, err := NewAgentLoop(nil, nil, WithTasks(tasks), WithSkills(testSkillSet())); err == nil {
+	if _, err := NewAgentLoop(nil, nil, WithTasks(registryTasks(tasks)), WithSkills(skillSlice(testSkillSet()))); err == nil {
 		t.Error("an agent was built with load_skill as both a task and the skills' tool")
 	}
 }
@@ -194,7 +204,7 @@ func (l *recordingLLM) Response(ctx context.Context, t *history.ModelTranscript,
 // offers load_skill beside the ordinary tools.
 func TestARunSendsTheCatalogAndOffersLoadSkill(t *testing.T) {
 	llm := &recordingLLM{}
-	agent, err := NewAgentLoop(&AgentConfig{SystemPrompt: "base prompt"}, nil, WithSkills(testSkillSet()))
+	agent, err := NewAgentLoop(&AgentConfig{SystemPrompt: "base prompt"}, nil, WithSkills(skillSlice(testSkillSet())))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -208,7 +218,7 @@ func TestARunSendsTheCatalogAndOffersLoadSkill(t *testing.T) {
 	if !strings.Contains(llm.opts.SystemPrompt, "<available_skills>") {
 		t.Errorf("the run's prompt has no skills catalog:\n%s", llm.opts.SystemPrompt)
 	}
-	names := toolNames(llm.opts.Tools.All())
+	names := toolNames(llm.opts.Tools)
 	if !slices.Contains(names, LoadSkillToolName) {
 		t.Errorf("the offered tools %v do not include %s", names, LoadSkillToolName)
 	}
@@ -217,18 +227,9 @@ func TestARunSendsTheCatalogAndOffersLoadSkill(t *testing.T) {
 // The load_skill tool of a skill set is synthesized per provider, so the same
 // set offered through two agents carries the same schema.
 func TestLoadSkillToolSchemaIsStable(t *testing.T) {
-	first, second := loadSkillProvider{skills: testSkillSet()}, loadSkillProvider{skills: testSkillSet()}
-	a, _ := first.Get(LoadSkillToolName)
-	b, _ := second.Get(LoadSkillToolName)
-	if fmt.Sprintf("%v", a.InputSchema) != fmt.Sprintf("%v", b.InputSchema) {
-		t.Error("two providers over the same set built different schemas")
-	}
-	var empty loadSkillProvider
-	if tools := (loadSkillProvider{skills: fakeSkillSet{}}).All(); tools != nil {
-		t.Errorf("an empty skill set offers %v, want nothing", tools)
-	}
-	if _, ok := empty.Get(LoadSkillToolName); ok {
-		t.Error("an empty skill set still answers Get for load_skill")
+	first, second := loadSkillTool(skillSlice(testSkillSet())), loadSkillTool(skillSlice(testSkillSet()))
+	if fmt.Sprintf("%v", first.Metadata.InputSchema) != fmt.Sprintf("%v", second.Metadata.InputSchema) {
+		t.Error("two agents over the same set built different load_skill schemas")
 	}
 }
 

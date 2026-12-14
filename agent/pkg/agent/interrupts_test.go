@@ -52,7 +52,7 @@ type offeredLLM struct {
 func (l *offeredLLM) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, sink common.Sink[Token]) (*LLMResponse, error) {
 	if opts != nil && opts.Tools != nil {
 		var names []string
-		for _, tool := range opts.Tools.All() {
+		for _, tool := range opts.Tools {
 			names = append(names, tool.Name)
 		}
 		l.offered = append(l.offered, names)
@@ -64,7 +64,7 @@ func (l *offeredLLM) StreamResponse(ctx context.Context, t *history.ModelTranscr
 // schema as its input schema.
 func TestInterruptSpecBecomesATool(t *testing.T) {
 	llm := &offeredLLM{scriptedLLM: &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "hi"}}}}
-	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]InterruptSpec{askUserSpec}))
+	agent, err := NewAgentLoop(&AgentConfig{}, nil, WithInterrupts([]InterruptSpec{askUserSpec}))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -101,13 +101,13 @@ func TestInterruptNameCollisions(t *testing.T) {
 		return &mcp.CallToolResult{}, nil
 	})
 	_ = &scriptedLLM{}
-	if _, err := NewAgentLoop(&AgentConfig{}, registry, WithInterrupts([]InterruptSpec{askUserSpec})); err == nil {
+	if _, err := NewAgentLoop(&AgentConfig{}, regTools(t, registry), WithInterrupts([]InterruptSpec{askUserSpec})); err == nil {
 		t.Error("NewAgentLoop accepted an interrupt named like a registered tool")
 	}
-	if _, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]InterruptSpec{askUserSpec, askUserSpec})); err == nil {
+	if _, err := NewAgentLoop(&AgentConfig{}, nil, WithInterrupts([]InterruptSpec{askUserSpec, askUserSpec})); err == nil {
 		t.Error("NewAgentLoop accepted the same interrupt twice")
 	}
-	if _, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]InterruptSpec{{Name: "", Description: "x"}})); err == nil {
+	if _, err := NewAgentLoop(&AgentConfig{}, nil, WithInterrupts([]InterruptSpec{{Name: "", Description: "x"}})); err == nil {
 		t.Error("NewAgentLoop accepted an interrupt with no name")
 	}
 }
@@ -131,7 +131,7 @@ func TestRunRaisesInterruptFromToolCall(t *testing.T) {
 		{ModelID: "gpt-5", Content: "deploying to prod"},
 	}}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry(), WithInterrupts([]InterruptSpec{askUserSpec}))
+	agent, err := NewAgentLoop(&AgentConfig{}, nil, WithInterrupts([]InterruptSpec{askUserSpec}))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -252,7 +252,7 @@ func TestInterruptRunsAfterTheOtherCallsOfTheStep(t *testing.T) {
 		},
 	}}}
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgentLoop(&AgentConfig{}, registry, WithInterrupts([]InterruptSpec{askUserSpec}))
+	agent, err := NewAgentLoop(&AgentConfig{}, regTools(t, registry), WithInterrupts([]InterruptSpec{askUserSpec}))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

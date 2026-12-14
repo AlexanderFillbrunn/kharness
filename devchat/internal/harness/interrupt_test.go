@@ -385,7 +385,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(model.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]agent.InterruptSpec{{
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, regTools(t, registry), agent.WithInterrupts([]agent.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user one or more questions",
 		RequestSchema: questionsContext()["questions"],
@@ -559,7 +559,7 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	// A turn needs a worker; the stub model answers one reply.
 	server := stubModel(t, sse(`data: {"id":"c1","model":"gpt-5","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`))
 	llm := agent.NewOpenAIChat("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{}, agent.NewToolRegistry())
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{}, nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -646,7 +646,7 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	resolver := catalog.NewFileResolver(settingsPath,
-		map[string]agent.ToolProvider{"local": registry},
+		agent.MapToolLoaders{"local": registry},
 		nil, nil,
 		agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore, _ agent.Capabilities) (agent.LLM, error) {
 			return agent.NewOpenAIChat(credential, name, media, agent.WithBaseURL(recorder.URL)), nil
@@ -732,7 +732,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAIChat("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]agent.InterruptSpec{{
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, regTools(t, registry), agent.WithInterrupts([]agent.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user",
 		RequestSchema: map[string]any{"type": "object"},

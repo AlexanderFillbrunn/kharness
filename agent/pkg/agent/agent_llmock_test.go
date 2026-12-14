@@ -159,7 +159,7 @@ func runLLMockSmoke(t *testing.T, llm LLM) {
 		t.Fatalf("replay seed: %v", err)
 	}
 
-	agentLoop, err := NewAgentLoop(&AgentConfig{}, registry)
+	agentLoop, err := NewAgentLoop(&AgentConfig{}, regTools(t, registry))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

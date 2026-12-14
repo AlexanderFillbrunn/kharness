@@ -55,7 +55,7 @@ func TestAttachStoresTheFileAndTheNextTurnCarriesTheRef(t *testing.T) {
 		t.Fatalf("Store: %v", err)
 	}
 	llm := agent.NewOpenAIChat("test-key", "gpt-5", sessionMedia, agent.WithBaseURL(srv.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, agent.NewToolRegistry())
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -309,4 +309,14 @@ func TestHelpListsEveryCommand(t *testing.T) {
 	if !strings.Contains(help, "/model <name>") {
 		t.Errorf("help %q does not say that /model takes a name", help)
 	}
+}
+
+// regTools returns a registry's tools as the slice NewAgentLoop takes.
+func regTools(t *testing.T, r *agent.ToolRegistry) []*agent.Tool {
+	t.Helper()
+	tools, err := r.All(context.Background())
+	if err != nil {
+		t.Fatalf("registry.All: %v", err)
+	}
+	return tools
 }

@@ -428,6 +428,20 @@ func TestPooledAnswerInterruptResumesTheArc(t *testing.T) {
 	})
 }
 
+// stubTasks adapts a stubTaskSource to the []*agent.Task a spec takes.
+func stubTasks(src *stubTaskSource) []*agent.Task {
+	var out []*agent.Task
+	for _, m := range src.All() {
+		m := m
+		out = append(out, &agent.Task{
+			Metadata:   m,
+			Invoke:     func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) { return src.Start(ctx, m.Name, ref, args) },
+			Controller: src,
+		})
+	}
+	return out
+}
+
 // stubTaskSource is the one task source a test spec names: it holds the
 // kind's metadata and launches tasks by recording nothing — the launch is
 // under way by definition.
@@ -484,7 +498,7 @@ func TestPooledWiresTaskReportsToItsQueue(t *testing.T) {
 		t.Fatalf("RegisterTask: %v", err)
 	}
 	spec := testSpec()
-	spec.Tasks = &stubTaskSource{meta: registry}
+	spec.Tasks = stubTasks(&stubTaskSource{meta: registry})
 	p := newTestPooled(t, llm, spec, 0)
 
 	// Seed a session whose arc invoked the task and answered without waiting.

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
@@ -332,4 +333,43 @@ func (l *localTasks) report(ref common.TaskRef, report ingress.TaskReport) {
 		return
 	}
 	file(report)
+}
+
+// taskLoaderOf adapts the local task runner (a TaskSource: registry plus
+// controller) to agent.TaskLoader as the single "local" source.
+func taskLoaderOf(src agent.TaskSource) agent.TaskLoader { return localTaskLoader{src} }
+
+type localTaskLoader struct{ src agent.TaskSource }
+
+func (l localTaskLoader) Resolve(_ context.Context, _, name string) (*agent.Task, error) {
+	meta, ok := l.src.Get(name)
+	if !ok {
+		return nil, fmt.Errorf("task %s not held by local", name)
+	}
+	return &agent.Task{
+		Metadata:   meta,
+		Invoke:     func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) { return l.src.Start(ctx, name, ref, args) },
+		Controller: l.src,
+	}, nil
+}
+func (l localTaskLoader) All(_ context.Context) ([]*agent.Task, error) {
+	var out []*agent.Task
+	for _, m := range l.src.All() {
+		t, err := l.Resolve(context.Background(), "", m.Name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+func (l localTaskLoader) AllFrom(ctx context.Context, _ string) ([]*agent.Task, error) { return l.All(ctx) }
+
+// taskLoaderTasks returns the tasks a localTaskLoader holds.
+func taskLoaderTasks(l agent.TaskLoader) []*agent.Task {
+	tasks, err := l.All(context.Background())
+	if err != nil {
+		return nil
+	}
+	return tasks
 }

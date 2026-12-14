@@ -38,8 +38,8 @@ func (a AgentLoop) toolStep(ctx context.Context, state *agentState) error {
 	for _, call := range pending {
 		// A call another run already dispatched may have taken effect. Only a
 		// tool declared safe to repeat gets a second attempt.
-		tool, ok := a.tools.Get(call.ToolName)
-		if call.Phase() == history.ToolCallPhaseDispatched && !(ok && SafeToRepeat(tool)) {
+		tool, ok := a.getTool(call.ToolName)
+		if call.Phase() == history.ToolCallPhaseDispatched && !(ok && SafeToRepeat(tool.Metadata)) {
 			if err := a.abandonToolCall(ctx, call, state); err != nil {
 				return err
 			}
@@ -130,8 +130,8 @@ func (a AgentLoop) parallelizable(call *history.ToolCall) bool {
 	if a.operation(call.ToolName) != opTool {
 		return false
 	}
-	tool, ok := a.tools.Get(call.ToolName)
-	return ok && ReadOnly(tool)
+	tool, ok := a.getTool(call.ToolName)
+	return ok && ReadOnly(tool.Metadata)
 }
 
 // runWave runs one wave of read-only calls concurrently. Every dispatch is
@@ -225,7 +225,7 @@ func (a AgentLoop) invokeAndSettle(ctx context.Context, call *history.ToolCall, 
 	// A handler that returned has said what happened, whatever the context is
 	// doing by then, so the outcome is recorded even for a cancelled run.
 	state.logger.DebugContext(ctx, "invoking tool", "tool", call.ToolName, "call", call.ID)
-	outcome, err := a.tools.Invoke(ctx, call.ToolName, args)
+	outcome, err := a.invokeTool(ctx, call.ToolName, args)
 	if err != nil {
 		outcome = ToolOutcome{Result: err.Error(), IsError: true}
 	}

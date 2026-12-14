@@ -58,25 +58,17 @@ func MarkDeferredTool(tool *mcp.Tool, value string) *mcp.Tool {
 	return &marked
 }
 
-// DeferredTools presents a tool set with every tool it holds marked deferred:
+// DeferredTools returns copies of the tools with every one marked deferred:
 // the whole set is held back from the model's top-level list and reachable
 // only through search_tools, without marking each tool at its source or each
-// binding in the agent definition. The marker rides on copies, so the wrapped
-// set's tools are not mutated.
-func DeferredTools(set ToolSet) ToolSet { return deferredToolSet{set: set} }
-
-type deferredToolSet struct {
-	set ToolSet
-}
-
-func (d deferredToolSet) All() []*mcp.Tool {
-	if d.set == nil {
-		return nil
-	}
-	tools := d.set.All()
-	marked := make([]*mcp.Tool, 0, len(tools))
+// binding in the agent definition. The marker rides on the copies' metadata,
+// so the original tools are not mutated.
+func DeferredTools(tools []*Tool) []*Tool {
+	marked := make([]*Tool, 0, len(tools))
 	for _, tool := range tools {
-		marked = append(marked, MarkDeferredTool(tool, DeferredMetaBinding))
+		cp := *tool
+		cp.Metadata = MarkDeferredTool(tool.Metadata, DeferredMetaBinding)
+		marked = append(marked, &cp)
 	}
 	return marked
 }
@@ -127,9 +119,9 @@ func removeToolsTool() *mcp.Tool {
 // provider's fixed order.
 func (a AgentLoop) deferredTools() []*mcp.Tool {
 	var deferred []*mcp.Tool
-	for _, tool := range a.tools.All() {
-		if IsDeferredTool(tool) {
-			deferred = append(deferred, tool)
+	for _, tool := range a.tools {
+		if IsDeferredTool(tool.Metadata) {
+			deferred = append(deferred, tool.Metadata)
 		}
 	}
 	return deferred
@@ -141,7 +133,12 @@ func (a AgentLoop) deferredTools() []*mcp.Tool {
 // stamped activated. The top-level prefix therefore never changes when tools
 // activate; only the appended tail grows.
 func (a AgentLoop) requestTools(state *agentState) []*mcp.Tool {
-	all := CombineTools(a.tools, taskToolSet{a.tasks}, interruptToolSet{a.interruptSpecs}).All()
+	var all []*mcp.Tool
+	for _, t := range a.tools {
+		all = append(all, t.Metadata)
+	}
+	all = append(all, taskToolSet{a.tasks}.All()...)
+	all = append(all, interruptToolSet{a.interruptSpecs}.All()...)
 	var top []*mcp.Tool
 	var deferred []*mcp.Tool
 	for _, tool := range all {

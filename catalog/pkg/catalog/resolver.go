@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
@@ -26,11 +24,11 @@ import (
 // between one arc and the next takes effect on the next arc without anything
 // watching the file.
 type FileResolver struct {
-	path        string
-	toolSources map[string]agent.ToolProvider
-	skillSets   map[string]agent.SkillSet
-	taskSources map[string]agent.TaskSource
-	models      agent.ModelResolver
+	path    string
+	tools   agent.ToolLoader
+	skills  agent.SkillLoader
+	tasks   agent.TaskLoader
+	models  agent.ModelResolver
 	catalog     ModelLookup
 	secrets     common.SecretStore
 	options     []agent.AgentOption
@@ -44,8 +42,8 @@ type FileResolver struct {
 // its agent from the tool sources, the skill sets, the task sources, the
 // model resolver, the model catalog, the secret store and the options given,
 // which are the parts a file cannot supply.
-func NewFileResolver(path string, toolSources map[string]agent.ToolProvider, skillSets map[string]agent.SkillSet, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *FileResolver {
-	return &FileResolver{path: path, toolSources: toolSources, skillSets: skillSets, taskSources: taskSources, models: models, catalog: modelCatalog, secrets: secrets, options: options}
+func NewFileResolver(path string, tools agent.ToolLoader, skills agent.SkillLoader, tasks agent.TaskLoader, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *FileResolver {
+	return &FileResolver{path: path, tools: tools, skills: skills, tasks: tasks, models: models, catalog: modelCatalog, secrets: secrets, options: options}
 }
 
 // ResolveAgent returns the agent the settings file describes, reading it
@@ -67,7 +65,7 @@ func (f *FileResolver) ResolveAgent(ctx context.Context, _ string) (*agent.Agent
 		return nil, err
 	}
 
-	agentLoop, err := buildAgent(ctx, def, f.toolSources, f.skillSets, f.taskSources, f.models, f.catalog, f.secrets, f.options...)
+	agentLoop, err := buildAgent(ctx, def, f.tools, f.skills, f.tasks, f.models, f.catalog, f.secrets, f.options...)
 	if err != nil {
 		return nil, fmt.Errorf("the agent in %s does not build: %w", f.path, err)
 	}
@@ -112,28 +110,28 @@ func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, sessionM
 
 // buildAgent turns a definition into the agent that runs it, using the
 // sources the process holds. Shared by FileResolver and CatalogResolver.
-func buildAgent(ctx context.Context, def AgentDefinition, toolSources map[string]agent.ToolProvider, skillSets map[string]agent.SkillSet, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (*agent.AgentLoop, error) {
+func buildAgent(ctx context.Context, def AgentDefinition, tools agent.ToolLoader, skills agent.SkillLoader, tasks agent.TaskLoader, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (*agent.AgentLoop, error) {
 	if def.Model == "" {
 		return nil, errors.New("the definition names no model to ask")
 	}
-	tools, err := SelectTools(def.Tools, toolSources)
+	selectedTools, err := SelectTools(ctx, def.Tools, tools)
 	if err != nil {
 		return nil, err
 	}
 	opts := options
 	if len(def.Skills) > 0 {
-		skillSet, err := SelectSkills(def.Skills, skillSets)
+		selectedSkills, err := SelectSkills(ctx, def.Skills, skills)
 		if err != nil {
 			return nil, err
 		}
-		opts = append(slices.Clone(opts), agent.WithSkills(skillSet))
+		opts = append(slices.Clone(opts), agent.WithSkills(selectedSkills))
 	}
 	if len(def.Tasks) > 0 {
-		tasks, err := SelectTasks(def.Tasks, taskSources)
+		selectedTasks, err := SelectTasks(ctx, def.Tasks, tasks)
 		if err != nil {
 			return nil, err
 		}
-		opts = append(slices.Clone(opts), agent.WithTasks(tasks))
+		opts = append(slices.Clone(opts), agent.WithTasks(selectedTasks))
 	}
 	if len(def.Interrupts) > 0 {
 		opts = append(slices.Clone(opts), agent.WithInterrupts(def.Interrupts))
@@ -144,7 +142,7 @@ func buildAgent(ctx context.Context, def AgentDefinition, toolSources map[string
 	// the run's actor and session (ResolveModel). The compactor the method
 	// names is not built here either: the agent only checks budgets and
 	// writes records, and ResolveCompaction equips the worker.
-	return agent.NewAgentLoop(config, tools, opts...)
+	return agent.NewAgentLoop(config, selectedTools, opts...)
 }
 
 // enrichConfig resolves a definition into the enriched AgentConfig handed to
@@ -172,268 +170,88 @@ func enrichConfig(def AgentDefinition, model agent.Model) *agent.AgentConfig {
 	return config
 }
 
-// SelectTools turns the tools a definition names into the provider that
-// offers exactly those, in the order they are named, each run by the source
-// that holds it.
-//
-// A binding naming a source the process does not hold, or a tool its source
-// does not, is refused rather than skipped: a definition that silently offered
-// fewer tools than it asked for would have the model plan around tools that
-// do not exist. The same goes for a tool named twice, since the model picks
-// by name and the agent routes by name, so one name must mean one tool.
-func SelectTools(bindings []ToolBinding, sources map[string]agent.ToolProvider) (agent.ToolProvider, error) {
-	selected := selectedTools{order: []string{}, byName: map[string]agent.ToolProvider{}, deferred: map[string]bool{}}
+// SelectTools resolves the tools a definition names through the loader, in
+// binding order. A binding naming a source or tool the loader does not know
+// is refused rather than skipped: a definition that silently offered fewer
+// tools than it asked for would have the model plan around tools that do not
+// exist. The same goes for a tool named twice, since the model picks by name
+// and the agent routes by name, so one name must mean one tool. A deferred
+// binding marks the tool on a copy, leaving the source's own tool untouched.
+func SelectTools(ctx context.Context, bindings []ToolBinding, loader agent.ToolLoader) ([]*agent.Tool, error) {
+	var out []*agent.Tool
+	seen := map[string]bool{}
 	for _, ref := range bindings {
-		source, ok := sources[ref.Source]
-		if !ok {
-			return nil, fmt.Errorf("no tool source %s is held by this process", ref.Source)
+		tool, err := loader.Resolve(ctx, ref.Source, ref.Name)
+		if err != nil {
+			return nil, err
 		}
-		if _, ok := source.Get(ref.Name); !ok {
-			return nil, fmt.Errorf("tool source %s holds no tool %s", ref.Source, ref.Name)
+		name := tool.Metadata.Name
+		if seen[name] {
+			return nil, fmt.Errorf("tool %s is named twice", name)
 		}
-		if _, taken := selected.byName[ref.Name]; taken {
-			return nil, fmt.Errorf("tool %s is named twice", ref.Name)
+		seen[name] = true
+		if ref.Deferred {
+			cp := *tool
+			cp.Metadata = agent.MarkDeferredTool(tool.Metadata, agent.DeferredMetaBinding)
+			tool = &cp
 		}
-		selected.byName[ref.Name] = source
-		selected.order = append(selected.order, ref.Name)
-		selected.deferred[ref.Name] = ref.Deferred
+		out = append(out, tool)
 	}
-	return selected, nil
+	return out, nil
 }
 
-// selectedTools offers the tools a definition named, each answered by the
-// source that holds it.
-type selectedTools struct {
-	order    []string
-	byName   map[string]agent.ToolProvider
-	deferred map[string]bool
-}
-
-func (s selectedTools) All() []*mcp.Tool {
-	tools := make([]*mcp.Tool, 0, len(s.order))
-	for _, name := range s.order {
-		if tool, ok := s.byName[name].Get(name); ok {
-			if s.deferred[name] {
-				// The marker rides on a copy: the source's tool is shared by
-				// every agent that binds it, and must not be mutated here.
-				tool = agent.MarkDeferredTool(tool, agent.DeferredMetaBinding)
-			}
-			tools = append(tools, tool)
-		}
-	}
-	return tools
-}
-
-func (s selectedTools) Get(tool string) (*mcp.Tool, bool) {
-	source, ok := s.byName[tool]
-	if !ok {
-		return nil, false
-	}
-	return source.Get(tool)
-}
-
-// Invoke runs a selected tool on the source that holds it. A tool the
-// definition did not name is not offered to the model, so a call for one is
-// refused here rather than reaching a source the definition said nothing
-// about.
-func (s selectedTools) Invoke(ctx context.Context, name string, args any) (agent.ToolOutcome, error) {
-	source, ok := s.byName[name]
-	if !ok {
-		return agent.ToolOutcome{}, fmt.Errorf("tool not selected: %s", name)
-	}
-	return source.Invoke(ctx, name, args)
-}
-
-// SelectSkills turns the skills a definition names into the set that offers
-// exactly those: the referenced sets are combined under their prefix, and the
-// bindings filter the combination to the named skills — an empty name binds
-// every skill of its set. It refuses what it cannot resolve, for the same
-// reasons SelectTools does: a definition that names a skill nothing holds
-// would have the model plan around a skill that does not exist, and one name
-// must mean one skill.
-func SelectSkills(bindings []SkillBinding, sets map[string]agent.SkillSet) (agent.SkillSet, error) {
-	combined := prefixSkillSet{sets: map[string]agent.SkillSet{}}
+// SelectSkills resolves the skills a definition names through the loader. An
+// empty binding name takes every skill of its source (AllFrom). Unknown
+// sources, unknown skills and duplicate names are refused, for the same
+// reasons SelectTools refuses them.
+func SelectSkills(ctx context.Context, bindings []SkillBinding, loader agent.SkillLoader) ([]*agent.Skill, error) {
+	var out []*agent.Skill
+	seen := map[string]bool{}
 	for _, ref := range bindings {
-		set, ok := sets[ref.Source]
-		if !ok {
-			return nil, fmt.Errorf("no skill set %s is held by this process", ref.Source)
-		}
-		combined.sets[ref.Source] = set
-	}
-	selected := selectedSkillSet{set: combined}
-	for _, ref := range bindings {
-		names := []string{ref.Source + "/" + ref.Name}
+		var skills []*agent.Skill
 		if ref.Name == "" {
-			names = nil
-			for _, s := range combined.sets[ref.Source].All() {
-				names = append(names, ref.Source+"/"+s.Name)
+			var err error
+			skills, err = loader.AllFrom(ctx, ref.Source)
+			if err != nil {
+				return nil, err
 			}
-		}
-		for _, name := range names {
-			if _, ok := combined.Get(name); !ok {
-				return nil, fmt.Errorf("skill set %s holds no skill %s", ref.Source, name)
+			if skills == nil {
+				return nil, fmt.Errorf("no skill source %s is held by this process", ref.Source)
 			}
-			if slices.Contains(selected.order, name) {
-				return nil, fmt.Errorf("skill %s is named twice", name)
+		} else {
+			skill, err := loader.Resolve(ctx, ref.Source, ref.Name)
+			if err != nil {
+				return nil, err
 			}
-			selected.order = append(selected.order, name)
+			skills = []*agent.Skill{skill}
+		}
+		for _, skill := range skills {
+			if seen[skill.Name] {
+				return nil, fmt.Errorf("skill %s is named twice", skill.Name)
+			}
+			seen[skill.Name] = true
+			out = append(out, skill)
 		}
 	}
-	return selected, nil
+	return out, nil
 }
 
-// selectedSkillSet filters a combined set to the skills the bindings named, in
-// the order they were named. The combining itself is the set it wraps.
-type selectedSkillSet struct {
-	set   agent.SkillSet
-	order []string
-}
-
-func (s selectedSkillSet) All() []agent.Skill {
-	skills := make([]agent.Skill, 0, len(s.order))
-	for _, name := range s.order {
-		if skill, ok := s.set.Get(name); ok {
-			skills = append(skills, skill)
-		}
-	}
-	return skills
-}
-
-func (s selectedSkillSet) Get(name string) (agent.Skill, bool) {
-	if !slices.Contains(s.order, name) {
-		return agent.Skill{}, false
-	}
-	return s.set.Get(name)
-}
-
-// prefixSkillSet combines several skill sets into one. The sets map is keyed
-// by prefix — a skill is offered as "<prefix>/<name>" — so Get splits the name
-// and resolves through the map, and All returns every skill of every set,
-// sorted by name.
-type prefixSkillSet struct {
-	sets map[string]agent.SkillSet
-}
-
-func (s prefixSkillSet) All() []agent.Skill {
-	var all []agent.Skill
-	for prefix, set := range s.sets {
-		for _, skill := range set.All() {
-			skill.Name = prefix + "/" + skill.Name
-			all = append(all, skill)
-		}
-	}
-	slices.SortFunc(all, func(a, b agent.Skill) int { return strings.Compare(a.Name, b.Name) })
-	return all
-}
-
-func (s prefixSkillSet) Get(name string) (agent.Skill, bool) {
-	prefix, rest, ok := strings.Cut(name, "/")
-	if !ok {
-		return agent.Skill{}, false
-	}
-	set, ok := s.sets[prefix]
-	if !ok {
-		return agent.Skill{}, false
-	}
-	skill, ok := set.Get(rest)
-	if !ok {
-		return agent.Skill{}, false
-	}
-	skill.Name = name
-	return skill, true
-}
-
-// SelectTasks turns the tasks a definition names into the source that offers
-// exactly those, in the order they are named, each started and reached by the
-// source that holds it. It refuses what it cannot resolve, for the same
-// reasons SelectTools does: a definition that silently offered fewer tasks than
-// it asked for would have the model plan around tasks that do not exist, one
-// name must mean one task, and a kind the source does not hold has no way to
-// be started.
-func SelectTasks(bindings []TaskBinding, sources map[string]agent.TaskSource) (agent.TaskSource, error) {
-	selected := &selectedTasks{order: []string{}, byName: map[string]agent.TaskSource{}}
+// SelectTasks resolves the task kinds a definition names through the loader,
+// with the same refusal rules as SelectTools.
+func SelectTasks(ctx context.Context, bindings []TaskBinding, loader agent.TaskLoader) ([]*agent.Task, error) {
+	var out []*agent.Task
+	seen := map[string]bool{}
 	for _, ref := range bindings {
-		source, ok := sources[ref.Source]
-		if !ok {
-			return nil, fmt.Errorf("no task source %s is held by this process", ref.Source)
+		task, err := loader.Resolve(ctx, ref.Source, ref.Name)
+		if err != nil {
+			return nil, err
 		}
-		if _, ok := source.Get(ref.Name); !ok {
-			return nil, fmt.Errorf("task source %s holds no task %s", ref.Source, ref.Name)
+		if seen[task.Metadata.Name] {
+			return nil, fmt.Errorf("task %s is named twice", task.Metadata.Name)
 		}
-		if _, taken := selected.byName[ref.Name]; taken {
-			return nil, fmt.Errorf("task %s is named twice", ref.Name)
-		}
-		selected.byName[ref.Name] = source
-		selected.order = append(selected.order, ref.Name)
+		seen[task.Metadata.Name] = true
+		out = append(out, task)
 	}
-	return selected, nil
+	return out, nil
 }
 
-// selectedTasks offers the tasks a definition named, each held by the source
-// that names it. It is itself a TaskSource, so the selected set is handed to
-// agent.WithTasks as it is. It holds no per-task state: a cancel or an answer
-// is routed by the task's kind name, which the log holds.
-type selectedTasks struct {
-	order  []string
-	byName map[string]agent.TaskSource
-}
-
-// SourceForTaskName returns the source that holds one selected task kind.
-func (s *selectedTasks) SourceForTaskName(name string) (agent.TaskSource, bool) {
-	src, ok := s.byName[name]
-	return src, ok
-}
-
-func (s *selectedTasks) All() []common.TaskMetadata {
-	tasks := make([]common.TaskMetadata, 0, len(s.order))
-	for _, name := range s.order {
-		if meta, ok := s.byName[name].Get(name); ok {
-			tasks = append(tasks, meta)
-		}
-	}
-	return tasks
-}
-
-func (s *selectedTasks) Get(name string) (common.TaskMetadata, bool) {
-	source, ok := s.byName[name]
-	if !ok {
-		return common.TaskMetadata{}, false
-	}
-	return source.Get(name)
-}
-
-// Start launches one kind on the source that holds it.
-func (s *selectedTasks) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
-	source, ok := s.byName[name]
-	if !ok {
-		return nil, fmt.Errorf("task not selected: %s", name)
-	}
-	return source.Start(ctx, name, ref, args)
-}
-
-func (s *selectedTasks) Cancel(ctx context.Context, addr common.TaskAddress, reason string) error {
-	source, err := s.sourceFor()
-	if err != nil {
-		return err
-	}
-	return source.Cancel(ctx, addr, reason)
-}
-
-func (s *selectedTasks) ProvideInput(ctx context.Context, addr common.TaskAddress, requestID, input string) error {
-	source, err := s.sourceFor()
-	if err != nil {
-		return err
-	}
-	return source.ProvideInput(ctx, addr, requestID, input)
-}
-
-// sourceFor is the fallback for a call that arrived without its kind: with
-// one selected source that source is the only candidate.
-func (s *selectedTasks) sourceFor() (agent.TaskSource, error) {
-	if len(s.byName) == 1 {
-		for _, source := range s.byName {
-			return source, nil
-		}
-	}
-	return nil, fmt.Errorf("the address carries no task kind, so the source cannot be told apart")
-}

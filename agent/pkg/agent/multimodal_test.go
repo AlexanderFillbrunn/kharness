@@ -147,7 +147,7 @@ func TestRunCarriesSessionMediaToTheModel(t *testing.T) {
 	}
 
 	llm := &mediaCapturingLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "a chart"}}}
-	ag, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry())
+	ag, err := NewAgentLoop(&AgentConfig{}, nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,37 @@ import (
 )
 
 // registryWith returns a registry holding one tool under the given handler.
+// mcpTools returns a registry's tools' metadata, as the wire takes it.
+func mcpTools(t *testing.T, r *ToolRegistry) []*mcp.Tool {
+	t.Helper()
+	tools := regTools(t, r)
+	out := make([]*mcp.Tool, 0, len(tools))
+	for _, tool := range tools {
+		out = append(out, tool.Metadata)
+	}
+	return out
+}
+
+// invokeReg invokes one tool of a registry by name, as the loop does.
+func invokeReg(t *testing.T, r *ToolRegistry, name string, args any) (ToolOutcome, error) {
+	t.Helper()
+	tool, ok := r.Get(name)
+	if !ok {
+		return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)
+	}
+	return tool.Invoke(context.Background(), args)
+}
+
+// regTools returns a registry's tools as the slice NewAgentLoop takes.
+func regTools(t *testing.T, r *ToolRegistry) []*Tool {
+	t.Helper()
+	tools, err := r.All(context.Background())
+	if err != nil {
+		t.Fatalf("registry.All: %v", err)
+	}
+	return tools
+}
+
 func registryWith(t *testing.T, name string, handler mcp.ToolHandler) *ToolRegistry {
 	t.Helper()
 	registry := NewToolRegistry()
@@ -26,7 +58,7 @@ func TestInvokePassesArgumentsAndReturnsText(t *testing.T) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "2 pending"}}}, nil
 	})
 
-	outcome, err := registry.Invoke(context.Background(), "list_pods", map[string]any{"namespace": "kube-system"})
+	outcome, err := invokeReg(t, registry, "list_pods", map[string]any{"namespace": "kube-system"})
 	if err != nil {
 		t.Fatalf("Invoke: %v", err)
 	}
@@ -47,7 +79,7 @@ func TestInvokePrefersStructuredContent(t *testing.T) {
 		}, nil
 	})
 
-	outcome, err := registry.Invoke(context.Background(), "count", nil)
+	outcome, err := invokeReg(t, registry, "count", nil)
 	if err != nil {
 		t.Fatalf("Invoke: %v", err)
 	}
@@ -67,7 +99,7 @@ func TestInvokeReportsToolFailureAsOutcome(t *testing.T) {
 		}, nil
 	})
 
-	outcome, err := registry.Invoke(context.Background(), "restart", nil)
+	outcome, err := invokeReg(t, registry, "restart", nil)
 	if err != nil {
 		t.Fatalf("Invoke: %v", err)
 	}
@@ -81,10 +113,10 @@ func TestInvokeErrorsOnBrokenAndUnknownTools(t *testing.T) {
 		return nil, errors.New("connection refused")
 	})
 
-	if _, err := registry.Invoke(context.Background(), "broken", nil); err == nil {
+	if _, err := invokeReg(t, registry, "broken", nil); err == nil {
 		t.Error("a handler that failed returned no error")
 	}
-	if _, err := registry.Invoke(context.Background(), "absent", nil); err == nil {
+	if _, err := invokeReg(t, registry, "absent", nil); err == nil {
 		t.Error("an unregistered tool returned no error")
 	}
 }

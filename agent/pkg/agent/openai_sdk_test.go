@@ -257,7 +257,7 @@ func TestOpenAIResponsesTranscribesActivationsAtTheirPosition(t *testing.T) {
 	}))
 	defer server.Close()
 
-	set := toolList{
+	set := []*mcp.Tool{
 		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
 		MarkDeferredTool(&mcp.Tool{Name: "extra", Description: "deferred", InputSchema: map[string]any{"type": "object"}}, DeferredMetaActivated),
 	}

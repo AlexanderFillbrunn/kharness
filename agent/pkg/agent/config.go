@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )
 
@@ -102,7 +101,7 @@ func WithLogging(logger *slog.Logger) AgentOption {
 // tool surface is built from it. Starting and reaching tasks is not the
 // agent's business — the worker hands each run a controller via
 // RunOptions.Controller (WithTaskController). A nil set is refused.
-func WithTasks(tasks common.TaskSet) AgentOption {
+func WithTasks(tasks []*Task) AgentOption {
 	return func(a *AgentLoop) error {
 		if tasks == nil {
 			return errors.New("tasks need a set with metadata to offer")
@@ -116,9 +115,9 @@ func WithTasks(tasks common.TaskSet) AgentOption {
 // halves are derived once at NewAgentLoop: the catalog in the assembled system
 // prompt, and the load_skill tool, which NewAgentLoop folds into the tool
 // set. A nil or empty set means no skills and changes nothing.
-func WithSkills(skills SkillSet) AgentOption {
+func WithSkills(skills []*Skill) AgentOption {
 	return func(a *AgentLoop) error {
-		if skills == nil || len(skills.All()) == 0 {
+		if len(skills) == 0 {
 			return nil
 		}
 		a.skills = skills
@@ -131,12 +130,9 @@ func WithSkills(skills SkillSet) AgentOption {
 // model: the worker resolves one per run — the credential for the run's
 // actor, the run's session media store built in — and hands it over as
 // RunOptions.LLM.
-func NewAgentLoop(config *AgentConfig, tools ToolProvider, options ...AgentOption) (*AgentLoop, error) {
+func NewAgentLoop(config *AgentConfig, tools []*Tool, options ...AgentOption) (*AgentLoop, error) {
 	if config == nil {
 		config = &AgentConfig{}
-	}
-	if tools == nil {
-		tools = NewToolRegistry()
 	}
 
 	agent := &AgentLoop{config: config, tools: tools, systemPrompt: config.SystemPrompt}
@@ -163,36 +159,36 @@ func NewAgentLoop(config *AgentConfig, tools ToolProvider, options ...AgentOptio
 	// registered under that name collides with it the way two tools with one
 	// name do.
 	if agent.skills != nil {
-		if _, taken := tools.Get(LoadSkillToolName); taken {
-			return nil, fmt.Errorf("%s is registered as a tool and is the tool skills are loaded with", LoadSkillToolName)
+		for _, t := range tools {
+			if t.Metadata.Name == LoadSkillToolName {
+				return nil, fmt.Errorf("%s is registered as a tool and is the tool skills are loaded with", LoadSkillToolName)
+			}
 		}
-		agent.tools = combineProviders(tools, loadSkillProvider{skills: agent.skills})
+		agent.tools = append(agent.tools, loadSkillTool(agent.skills))
 	}
 
 	// The model picks by name and the agent routes by name, so one name
 	// registered twice is a call that reaches whichever is checked first.
-	// The check spans the combined providers: a bridged MCP tool colliding
-	// with a local one fails the build here, not at call time.
 	toolNames := map[string]bool{}
-	for _, tool := range agent.tools.All() {
-		if toolNames[tool.Name] {
-			return nil, fmt.Errorf("%s is registered as a tool twice, by two sources", tool.Name)
+	for _, t := range agent.tools {
+		if toolNames[t.Metadata.Name] {
+			return nil, fmt.Errorf("%s is registered as a tool twice, by two sources", t.Metadata.Name)
 		}
-		toolNames[tool.Name] = true
+		toolNames[t.Metadata.Name] = true
 	}
 	if agent.tasks != nil {
 		seen := map[string]bool{}
-		for _, meta := range agent.tasks.All() {
-			if seen[meta.Name] {
-				return nil, fmt.Errorf("%s is offered by two task sources", meta.Name)
+		for _, task := range agent.tasks {
+			if seen[task.Metadata.Name] {
+				return nil, fmt.Errorf("%s is offered by two task sources", task.Metadata.Name)
 			}
-			seen[meta.Name] = true
-			if _, taken := agent.tools.Get(meta.Name); taken {
-				return nil, fmt.Errorf("%s is registered as both a tool and a task", meta.Name)
+			seen[task.Metadata.Name] = true
+			if toolNames[task.Metadata.Name] {
+				return nil, fmt.Errorf("%s is registered as both a tool and a task", task.Metadata.Name)
 			}
 		}
 		for _, name := range []string{events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName} {
-			if _, taken := agent.tools.Get(name); taken {
+			if toolNames[name] {
 				return nil, fmt.Errorf("%s is registered as a tool and is one of the tools tasks are addressed with", name)
 			}
 		}
@@ -200,14 +196,17 @@ func NewAgentLoop(config *AgentConfig, tools ToolProvider, options ...AgentOptio
 	// A configured interrupt is a tool by name, so it collides with a
 	// registered tool and with a task kind the same way.
 	for _, spec := range agent.interruptSpecs {
-		if _, taken := agent.tools.Get(spec.Name); taken {
+		if toolNames[spec.Name] {
 			return nil, fmt.Errorf("%s is registered as a tool and is configured as an interrupt", spec.Name)
 		}
 		if agent.tasks != nil {
-			if _, taken := agent.tasks.Get(spec.Name); taken {
-				return nil, fmt.Errorf("%s is registered as a task and is configured as an interrupt", spec.Name)
+			for _, task := range agent.tasks {
+				if task.Metadata.Name == spec.Name {
+					return nil, fmt.Errorf("%s is registered as a task and is configured as an interrupt", spec.Name)
+				}
 			}
 		}
 	}
+
 	return agent, nil
 }

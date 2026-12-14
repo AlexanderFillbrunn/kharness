@@ -26,37 +26,17 @@ type Skill struct {
 	Load func(ctx context.Context, path string) (string, error)
 }
 
-// SkillSet is the skills an agent offers, resolved from the definition.
-type SkillSet interface {
-	// All returns every skill, in a fixed order, so that two agents built from
-	// the same set carry the same catalog.
-	All() []Skill
 
-	// Get returns one skill by name.
-	Get(name string) (Skill, bool)
-}
 
-// loadSkillProvider offers the load_skill tool over a skill set and answers
-// calls to it. NewAgentLoop folds it into the agent's tools, so a call by that
-// name is offered, routed and classified like any other tool.
-type loadSkillProvider struct {
-	skills SkillSet
-}
-
-// All returns the one tool, or nil where there are no skills to load.
-func (p loadSkillProvider) All() []*mcp.Tool {
-	if p.skills == nil {
-		return nil
-	}
-	skills := p.skills.All()
-	if len(skills) == 0 {
-		return nil
-	}
+// loadSkillTool builds the load_skill tool over the selected skills. NewAgentLoop
+// appends it to the agent's tools, so a call by that name is offered, routed and
+// classified like any other tool.
+func loadSkillTool(skills []*Skill) *Tool {
 	names := make([]any, 0, len(skills))
 	for _, skill := range skills {
 		names = append(names, skill.Name)
 	}
-	return []*mcp.Tool{{
+	meta := &mcp.Tool{
 		Name: LoadSkillToolName,
 		Description: "Load a skill's instructions into the conversation. Call it with a skill's name " +
 			"when a task matches the skill's description; the skill's body comes back, and reference " +
@@ -79,45 +59,34 @@ func (p loadSkillProvider) All() []*mcp.Tool {
 			},
 			"required": []any{"name"},
 		},
-	}}
+	}
+	byName := make(map[string]*Skill, len(skills))
+	for _, sk := range skills {
+		byName[sk.Name] = sk
+	}
+	return &Tool{
+		Metadata: meta,
+		Invoke: func(ctx context.Context, args any) (ToolOutcome, error) {
+			skillName, ok := stringArg(args, "name")
+			if !ok {
+				return ToolOutcome{Result: "no skill name was given", IsError: true}, nil
+			}
+			skill, ok := byName[skillName]
+			if !ok {
+				return ToolOutcome{Result: fmt.Sprintf("no skill named %q. Available skills: %s",
+					skillName, strings.Join(skillNames(skills), ", ")), IsError: true}, nil
+			}
+			path, _ := stringArg(args, "path")
+			content, err := skill.Load(ctx, path)
+			if err != nil {
+				return ToolOutcome{Result: fmt.Sprintf("skill %q could not be loaded: %s", skillName, err), IsError: true}, nil
+			}
+			return ToolOutcome{Result: content}, nil
+		},
+	}
 }
 
-func (p loadSkillProvider) Get(name string) (*mcp.Tool, bool) {
-	if name != LoadSkillToolName {
-		return nil, false
-	}
-	tools := p.All()
-	if len(tools) == 0 {
-		return nil, false
-	}
-	return tools[0], true
-}
-
-// Invoke loads one skill's file. A name no skill holds, or a file that cannot
-// be read, is a result with IsError set — the model can correct the name and
-// call again — not a Go error, since the call itself was made.
-func (p loadSkillProvider) Invoke(ctx context.Context, name string, args any) (ToolOutcome, error) {
-	if name != LoadSkillToolName {
-		return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)
-	}
-	skillName, ok := stringArg(args, "name")
-	if !ok {
-		return ToolOutcome{Result: "no skill name was given", IsError: true}, nil
-	}
-	skill, ok := p.skills.Get(skillName)
-	if !ok {
-		return ToolOutcome{Result: fmt.Sprintf("no skill named %q. Available skills: %s",
-			skillName, strings.Join(skillNames(p.skills.All()), ", ")), IsError: true}, nil
-	}
-	path, _ := stringArg(args, "path")
-	content, err := skill.Load(ctx, path)
-	if err != nil {
-		return ToolOutcome{Result: fmt.Sprintf("skill %q could not be loaded: %s", skillName, err), IsError: true}, nil
-	}
-	return ToolOutcome{Result: content}, nil
-}
-
-func skillNames(skills []Skill) []string {
+func skillNames(skills []*Skill) []string {
 	names := make([]string, 0, len(skills))
 	for _, skill := range skills {
 		names = append(names, skill.Name)
@@ -130,10 +99,10 @@ func skillNames(skills []Skill) []string {
 // <skill> per entry, carrying the name and description from the skill's
 // metadata. The bodies are not here — the model loads them with load_skill,
 // which is what keeps the catalog at a few dozen tokens a skill.
-func skillsSection(skills SkillSet) string {
+func skillsSection(skills []*Skill) string {
 	var b strings.Builder
 	b.WriteString("<available_skills>\n")
-	for _, skill := range skills.All() {
+	for _, skill := range skills {
 		b.WriteString("  <skill>\n    <name>")
 		b.WriteString(xmlEscape(skill.Name))
 		b.WriteString("</name>\n    <description>")

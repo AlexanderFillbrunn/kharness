@@ -76,7 +76,7 @@ func TestTurnWritesAWholeArc(t *testing.T) {
 	shown := newTranscript()
 	var tokens strings.Builder
 	llm := agent.NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(model.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry)
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, regTools(t, registry))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestSecondTurnReplaysTheFirst(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(recorder.URL))
-	chat, err := agent.NewAgentLoop(nil, registry)
+	chat, err := agent.NewAgentLoop(nil, regTools(t, registry))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

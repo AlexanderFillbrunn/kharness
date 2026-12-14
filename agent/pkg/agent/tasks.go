@@ -181,20 +181,19 @@ func provideInputAt(ctx context.Context, controller common.TaskController, name 
 // tools that address a task already running. The two are synthesized, since
 // they are the same tools whatever tasks exist.
 type taskToolSet struct {
-	meta common.TaskSet
+	tasks []*Task
 }
 
 // All returns one tool per kind of task, plus the three that address a task
 // already running.
 func (s taskToolSet) All() []*mcp.Tool {
-	if s.meta == nil || len(s.meta.All()) == 0 {
+	if len(s.tasks) == 0 {
 		// With no tasks to start there is nothing to cancel, answer or poll.
 		return nil
 	}
-	kinds := s.meta.All()
-	tools := make([]*mcp.Tool, 0, len(kinds)+3)
-	for _, meta := range kinds {
-		tools = append(tools, toolFor(meta))
+	tools := make([]*mcp.Tool, 0, len(s.tasks)+3)
+	for _, task := range s.tasks {
+		tools = append(tools, toolFor(task.Metadata))
 	}
 	return append(tools, cancelTaskTool(), provideTaskInputTool(), pollTaskStateTool())
 }
@@ -317,8 +316,8 @@ const (
 
 // classify says what a call by this name is. A name that is neither a task's
 // nor one of the operations is an ordinary tool.
-func classify(tasks common.TaskSet, name string) taskOperation {
-	if tasks == nil || len(tasks.All()) == 0 {
+func classify(tasks []*Task, name string) taskOperation {
+	if len(tasks) == 0 {
 		return opTool
 	}
 	switch name {
@@ -329,8 +328,10 @@ func classify(tasks common.TaskSet, name string) taskOperation {
 	case events.PollTaskStateToolName:
 		return opPoll
 	}
-	if _, ok := tasks.Get(name); ok {
-		return opStart
+	for _, t := range tasks {
+		if t.Metadata.Name == name {
+			return opStart
+		}
 	}
 	return opTool
 }
@@ -681,8 +682,10 @@ func (a AgentLoop) controllerFor(state *agentState) common.TaskController {
 	if state.tasks != nil {
 		return state.tasks
 	}
-	if src, ok := a.tasks.(common.TaskController); ok {
-		return src
+	for _, t := range a.tasks {
+		if t.Controller != nil {
+			return t.Controller
+		}
 	}
 	return nil
 }

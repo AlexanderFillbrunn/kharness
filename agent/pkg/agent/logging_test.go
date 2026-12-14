@@ -36,7 +36,7 @@ func TestRunLogsItsLifecycle(t *testing.T) {
 	}}
 
 	var buf bytes.Buffer
-	agent, err := NewAgentLoop(nil, registry, WithLogging(bufferLogger(&buf)))
+	agent, err := NewAgentLoop(nil, regTools(t, registry), WithLogging(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestAToolCanLogThroughTheRunLogger(t *testing.T) {
 	}}
 
 	var buf bytes.Buffer
-	agent, err := NewAgentLoop(nil, registry, WithLogging(bufferLogger(&buf)))
+	agent, err := NewAgentLoop(nil, regTools(t, registry), WithLogging(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestAnAgentInheritsTheWorkersLogger(t *testing.T) {
 	seedWorkedArc(t, store)
 
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}
-	ag, err := NewAgentLoop(nil, NewToolRegistry())
+	ag, err := NewAgentLoop(nil, nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -237,7 +237,7 @@ func TestAnExplicitAgentLoggerWinsOverTheWorkers(t *testing.T) {
 
 	var agentBuf bytes.Buffer
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}
-	ag, err := NewAgentLoop(nil, NewToolRegistry(), WithLogging(bufferLogger(&agentBuf)))
+	ag, err := NewAgentLoop(nil, nil, WithLogging(bufferLogger(&agentBuf)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

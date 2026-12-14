@@ -407,7 +407,7 @@ func TestRunSuspendsOntoItsOwnRequest(t *testing.T) {
 		{ModelID: "model-1", Content: "done", Usage: &events.TokenUsage{Input: 130}},
 	}}
 	cfg := compactionConfig()
-	agent, err := NewAgentLoop(cfg, registry)
+	agent, err := NewAgentLoop(cfg, regTools(t, registry))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

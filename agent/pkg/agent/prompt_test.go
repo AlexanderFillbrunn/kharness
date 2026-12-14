@@ -18,9 +18,9 @@ func promptTestAgent(t *testing.T, cfg *AgentConfig) *AgentLoop {
 		t.Fatalf("register deferred: %v", err)
 	}
 	tasks := &fakeTaskSource{kinds: map[string]common.TaskMetadata{"auditor": {Name: "auditor", Description: "audit the cluster"}}}
-	a, err := NewAgentLoop(cfg, registry,
-		WithSkills(testSkillSet()),
-		WithTasks(tasks),
+	a, err := NewAgentLoop(cfg, regTools(t, registry),
+		WithSkills(skillSlice(testSkillSet())),
+		WithTasks(registryTasks(tasks)),
 		WithInterrupts([]InterruptSpec{{Name: "approve", Description: "a human approves"}}),
 	)
 	if err != nil {

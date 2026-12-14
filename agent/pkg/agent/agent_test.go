@@ -185,7 +185,7 @@ func TestRunCallsToolsAndClosesTheArc(t *testing.T) {
 	}}
 
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgentLoop(&AgentConfig{}, registry)
+	agent, err := NewAgentLoop(&AgentConfig{}, regTools(t, registry))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestRunSettlesABrokenToolAsFailed(t *testing.T) {
 	}}
 
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgentLoop(nil, registry)
+	agent, err := NewAgentLoop(nil, regTools(t, registry))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -257,8 +257,8 @@ func TestNewAgentBuildsWithoutAModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	if agent.tools == nil || agent.config == nil {
-		t.Error("a defaulted agent is missing its registry or config")
+	if agent.config == nil {
+		t.Error("a defaulted agent is missing its config")
 	}
 }
 
@@ -432,7 +432,7 @@ func TestAHandlerThatReturnsUnderCancellationIsStillRecorded(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{{VendorID: "call_abc", ToolName: "restart_deployment"}}}}}
-	agent, err := NewAgentLoop(nil, registry)
+	agent, err := NewAgentLoop(nil, regTools(t, registry))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -478,7 +478,7 @@ func TestAToolResultIsWrittenAfterTheContextIsCancelled(t *testing.T) {
 
 	persistor := &contextPersistor{fakePersistor: fakePersistor{next: 1}}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{{VendorID: "call_abc", ToolName: "restart_deployment"}}}}}
-	agent, err := NewAgentLoop(nil, registry)
+	agent, err := NewAgentLoop(nil, regTools(t, registry))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -584,7 +584,7 @@ func TestAReplyKeepsItsCallsWhenTheRunIsCancelled(t *testing.T) {
 	})
 
 	persistor := &contextPersistor{fakePersistor: fakePersistor{next: 1}}
-	agent, err := NewAgentLoop(nil, registry)
+	agent, err := NewAgentLoop(nil, regTools(t, registry))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -641,7 +641,7 @@ func recoverAbandoned(t *testing.T, annotations *mcp.ToolAnnotations) (*history.
 	}
 
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
-	agent, err := NewAgentLoop(nil, registry)
+	agent, err := NewAgentLoop(nil, regTools(t, registry))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

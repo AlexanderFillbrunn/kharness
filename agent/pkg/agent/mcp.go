@@ -77,11 +77,11 @@ const DefaultMCPConnectTimeout = 10 * time.Second
 // actor, so a cached agent still calls as whoever is calling.
 func WithMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) AgentOption {
 	return func(a *AgentLoop) error {
-		provider, err := connectMCP(ctx, secrets, cfg)
+		tools, err := connectMCP(ctx, secrets, cfg)
 		if err != nil {
 			return err
 		}
-		a.tools = combineProviders(a.tools, provider)
+		a.tools = append(a.tools, tools...)
 		return nil
 	}
 }
@@ -116,7 +116,7 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // connectMCP dials the server and lists its tools once.
-func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) (*mcpToolProvider, error) {
+func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) ([]*Tool, error) {
 	// The build-time gate: the handshake and the initial listing run under
 	// the building actor's token, so a missing credential or an unreachable
 	// server fails the build rather than a run. Calls resolve their own token
@@ -179,7 +179,17 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 		provider.tools = append(provider.tools, &offered)
 	}
 	logger.InfoContext(ctx, "MCP server connected", "tools", len(provider.tools))
-	return provider, nil
+	tools := make([]*Tool, 0, len(provider.tools))
+	for _, meta := range provider.tools {
+		meta := meta
+		tools = append(tools, &Tool{
+			Metadata: meta,
+			Invoke: func(ctx context.Context, args any) (ToolOutcome, error) {
+				return provider.invoke(ctx, meta.Name, args)
+			},
+		})
+	}
+	return tools, nil
 }
 
 // mcpToolProvider is one MCP server's tools as a ToolProvider: the list the
@@ -224,7 +234,7 @@ func (p *mcpToolProvider) Get(name string) (*mcp.Tool, bool) {
 // Invoke runs the remote tool. The returned error means the call could not be
 // made; a tool reporting its own failure returns an IsError outcome, the
 // distinction MCP draws and ToolRegistry.Invoke keeps.
-func (p *mcpToolProvider) Invoke(ctx context.Context, name string, args any) (ToolOutcome, error) {
+func (p *mcpToolProvider) invoke(ctx context.Context, name string, args any) (ToolOutcome, error) {
 	remote, ok := p.original(name)
 	if !ok {
 		return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)
