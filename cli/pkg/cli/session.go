@@ -189,24 +189,47 @@ func runSession(ctx context.Context, cfg *effective, o *options, stdout, stderr 
 			Name: s.Name, Endpoint: s.URL, Transport: transport, Prefix: s.Prefix, AuthKey: s.AuthKey, Headers: s.Headers,
 		}))
 	}
-	// A2A agents get a loopback notification endpoint: every launched task
-	// registers it (tasks/pushNotificationConfig/set), and the remote's push
-	// notifications are reported into the session log like any runner's.
-	var notify *a2aNotify
+	// A2A agents and how their task updates come back (a2a_callback):
+	// in_process serves a loopback notify endpoint and registers it per task;
+	// api advertises the API service's URL and listens nowhere; stream keeps
+	// the launch's message/stream open and reports each event in-process.
 	if len(cfg.cliFile.A2AAgents) > 0 {
-		var err error
-		notify, err = startA2ANotify(base, source, agentID)
-		if err != nil {
-			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
-			return ExitRun
+		pushURL := ""
+		callback := ""
+		var sink agent.A2AStreamSink
+		switch mode := cfg.cliFile.A2ACallback.Mode; mode {
+		case "", "in_process":
+			notify, err := startA2ANotify(base, source, agentID)
+			if err != nil {
+				fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+				return ExitRun
+			}
+			defer notify.Close()
+			pushURL = notify.url
+		case "api":
+			pushURL = cfg.cliFile.A2ACallback.APIURL
+			if pushURL == "" {
+				fmt.Fprintln(stderr, "kharness-cli: a2a_callback mode \"api\" needs api_url")
+				return ExitUsage
+			}
+		case "stream":
+			callback = "stream"
+			var err error
+			sink, err = a2aStreamSink(base, source, agentID)
+			if err != nil {
+				fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+				return ExitRun
+			}
+		default:
+			fmt.Fprintf(stderr, "kharness-cli: unknown a2a_callback mode %q: want in_process|api|stream\n", mode)
+			return ExitUsage
 		}
-		defer notify.Close()
-	}
-	for _, a := range cfg.cliFile.A2AAgents {
-		agentOpts = append(agentOpts, agent.WithA2A(ctx, secrets, agent.A2AConfig{
-			Name: a.Name, BaseURL: a.BaseURL, AuthKey: a.AuthKey, Headers: a.Headers,
-			PushNotificationURL: notify.url,
-		}))
+		for _, a := range cfg.cliFile.A2AAgents {
+			agentOpts = append(agentOpts, agent.WithA2A(ctx, secrets, agent.A2AConfig{
+				Name: a.Name, BaseURL: a.BaseURL, AuthKey: a.AuthKey, Headers: a.Headers,
+				PushNotificationURL: pushURL, Callback: callback, StreamSink: sink,
+			}))
+		}
 	}
 	agentLoop, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: cfg.agentFile.SystemPrompt, Model: model}, agentOpts...)
 	if err != nil {

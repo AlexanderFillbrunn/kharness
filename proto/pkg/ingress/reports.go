@@ -140,7 +140,7 @@ func (r *TaskReports) Report(ctx context.Context, ref common.TaskRef, agentID st
 	}
 	if state == nil || !state.Exists {
 		log.WarnContext(ctx, "report refused: the session holds no such task")
-		return fmt.Errorf("session %s holds no task %s", ref.SessionID, ref.ID)
+		return fmt.Errorf("%w: session %s holds no task %s", ErrNoSuchTask, ref.SessionID, ref.ID)
 	}
 	if state.Settled {
 		// The task is settled — cancelled or finished — so a later report from

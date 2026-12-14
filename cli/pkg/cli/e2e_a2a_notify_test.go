@@ -25,6 +25,7 @@ type mockA2APush struct {
 	setCalls []string // the registered push URLs
 	taskID   string   // the task ID the launch carried
 	notified bool
+	lastPush string
 }
 
 func newMockA2APush(t *testing.T) *mockA2APush {
@@ -92,10 +93,11 @@ func newMockA2APush(t *testing.T) *mockA2APush {
 				http.Error(w, "push failed: "+err.Error(), http.StatusBadGateway)
 				return
 			}
-			io.Copy(io.Discard, resp.Body)
+			respBody, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			m.mu.Lock()
 			m.notified = resp.StatusCode == http.StatusOK
+			m.lastPush = fmt.Sprintf("%d %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
 			m.mu.Unlock()
 			result = map[string]any{"taskId": taskID, "pushNotificationConfig": cfg}
 		}
@@ -118,6 +120,12 @@ func (m *mockA2APush) wasNotified() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.notified
+}
+
+func (m *mockA2APush) lastPushResult() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lastPush
 }
 
 // TestE2EA2APushNotificationSettlesTask: the remote A2A agent is told the

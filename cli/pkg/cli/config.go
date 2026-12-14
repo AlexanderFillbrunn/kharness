@@ -45,9 +45,22 @@ type InterruptSpec struct {
 type CLIFile struct {
 	MCPServers []MCPServer `yaml:"mcp_servers"`
 	A2AAgents  []A2AAgent  `yaml:"a2a_agents"`
+	// A2ACallback selects how A2A task updates come back: "in_process"
+	// (default) serves a loopback notify endpoint, "api" advertises the API
+	// service's notify URL (nothing listens locally), "stream" uses the
+	// launch's message/stream with no callback URL at all.
+	A2ACallback A2ACallback `yaml:"a2a_callback,omitempty"`
 	// ModelSourcesRaw carries the raw model_sources document for
 	// catalog.ParseModelCatalog.
 	ModelSourcesRaw yaml.Node `yaml:"model_sources"`
+}
+
+// A2ACallback is the a2a_callback config section.
+type A2ACallback struct {
+	Mode string `yaml:"mode,omitempty"` // in_process (default) | api | stream
+	// APIURL is the API service's notify endpoint, advertised to A2A servers
+	// in mode "api" (e.g. https://api.example.com/a2a/notify).
+	APIURL string `yaml:"api_url,omitempty"`
 }
 
 // MCPServer mirrors the agent's MCPServerConfig file shape: one MCP server

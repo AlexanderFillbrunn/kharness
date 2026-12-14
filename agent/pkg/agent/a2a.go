@@ -71,6 +71,17 @@ type A2AConfig struct {
 	// launch just logs that no notifications will arrive.
 	PushNotificationURL string `yaml:"push_notification_url"`
 
+	// Callback selects how task updates come back: "webhook" (the default)
+	// registers PushNotificationURL per task; "stream" keeps the launch's
+	// message/stream open and reports every event through StreamSink, so no
+	// callback URL is needed at all.
+	Callback string `yaml:"callback,omitempty"`
+
+	// StreamSink receives every event of a streamed launch, in order, until
+	// the final one. Required when Callback is "stream"; the host maps the
+	// events to its own report path.
+	StreamSink A2AStreamSink `yaml:"-"`
+
 	// Timeout bounds the card fetch and each call. Zero means
 	// DefaultA2ATimeout.
 	Timeout time.Duration `yaml:"timeout"`
@@ -187,7 +198,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 	}
 	logger.InfoContext(ctx, "A2A agent card loaded", "skills", len(card.Skills), "endpoint", card.URL)
 
-	controller := &a2aController{client: client, timeout: timeout, logger: logger, pushURL: cfg.PushNotificationURL}
+	controller := NewA2AController(client, cfg, timeout, logger)
 	tasks := make([]*Task, 0, len(registry.All()))
 	for _, meta := range registry.All() {
 		meta := meta
@@ -249,17 +260,46 @@ func a2aLaunchArgs(args any) (contextID string, payload any) {
 	return contextID, inner
 }
 
-// a2aSource is one remote A2A agent as a TaskSource: the card's skills as the
-// kind metadata, and a controller that speaks A2A through the SDK's client.
-// a2aController starts remote tasks and reaches them. It is process-bound —
-// it runs in the process that started the task — but holds no per-task state:
-// the vendor task ID a server assigned lives in the log's launch-result event,
-// and callers hand it back in the TaskAddress they read from the fold.
-type a2aController struct {
+// A2AStreamSink receives every event of a streamed launch (message/stream),
+// in order, until the final one. The task ref is passed alongside because the
+// events name the server's own task ID, which is not in the log until the
+// launch result is persisted — after the stream has been running. The host
+// maps the events onto its own report path — the agent never imports the
+// ingress.
+type A2AStreamSink func(ctx context.Context, ref common.TaskRef, ev a2a.Event) error
+
+// NewA2AController builds the controller for one remote agent per the
+// configured callback: "stream" returns a streamController that reports each
+// streamed event through cfg.StreamSink; anything else (the default) returns
+// a webhookController that registers cfg.PushNotificationURL per task.
+func NewA2AController(client *a2aclient.Client, cfg A2AConfig, timeout time.Duration, logger *slog.Logger) common.TaskController {
+	base := &webhookController{client: client, timeout: timeout, logger: logger, pushURL: cfg.PushNotificationURL}
+	if cfg.Callback == "stream" {
+		return &streamController{webhookController: base, sink: cfg.StreamSink}
+	}
+	return base
+}
+
+// webhookController starts remote tasks over message/send and registers the
+// push URL for each launch, so the server POSTs task updates to it. It is
+// process-bound — it runs in the process that started the task — but holds
+// no per-task state: the vendor task ID a server assigned lives in the log's
+// launch-result event, and callers hand it back in the TaskAddress they read
+// from the fold.
+type webhookController struct {
 	client  *a2aclient.Client
 	timeout time.Duration
 	logger  *slog.Logger
 	pushURL string
+}
+
+// streamController is a webhookController whose Start streams: the launch's
+// message/stream stays open until the final event, and every event goes to the
+// sink as it arrives. Cancel and ProvideInput are the webhook controller's —
+// both address the task by its ID over plain RPC.
+type streamController struct {
+	*webhookController
+	sink A2AStreamSink
 }
 
 // Start sends the task's args as a message with our task ID as the A2A taskId
@@ -267,7 +307,7 @@ type a2aController struct {
 // server generates), so conversations the model continues share one context.
 // The task object in the reply, when there is one, carries the server's own
 // ID, which becomes the launch's ExternalRef.
-func (c *a2aController) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
+func (c *webhookController) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	contextID, payload := a2aLaunchArgs(args)
@@ -302,7 +342,7 @@ func (c *a2aController) Start(ctx context.Context, name string, ref common.TaskR
 
 // Cancel asks the remote task to stop, addressed by the vendor task ID the
 // launch recorded.
-func (c *a2aController) Cancel(ctx context.Context, addr common.TaskAddress, reason string) error {
+func (c *webhookController) Cancel(ctx context.Context, addr common.TaskAddress, reason string) error {
 	if addr.ExternalRef == "" {
 		return fmt.Errorf("task has no external ref in the log: it was never launched")
 	}
@@ -319,7 +359,7 @@ func (c *a2aController) Cancel(ctx context.Context, addr common.TaskAddress, rea
 // addressed by the vendor task ID alone — A2A needs no context id once the
 // task exists. The request ID rides in the message metadata for the server to
 // correlate.
-func (c *a2aController) ProvideInput(ctx context.Context, addr common.TaskAddress, requestID, input string) error {
+func (c *webhookController) ProvideInput(ctx context.Context, addr common.TaskAddress, requestID, input string) error {
 	if addr.ExternalRef == "" {
 		return fmt.Errorf("task has no external ref in the log: it was never launched")
 	}
@@ -333,6 +373,52 @@ func (c *a2aController) ProvideInput(ctx context.Context, addr common.TaskAddres
 		Parts:    a2a.ContentParts{a2a.TextPart{Text: input}},
 	}})
 	return err
+}
+
+// Start streams the launch (message/stream): every event goes to the sink as
+// it arrives, and the launch returns at the final event with the first task
+// object as its response. No push URL is registered — the stream is the
+// callback. A stream error after the task started ends the launch, not the
+// task: what became of it is the server's next resubscribe to say.
+func (c *streamController) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
+	contextID, payload := a2aLaunchArgs(args)
+	var launch *common.TaskLaunch
+	stream := c.client.SendStreamingMessage(ctx, &a2a.MessageSendParams{Message: &a2a.Message{
+		ID:        a2a.NewMessageID(),
+		Role:      a2a.MessageRoleUser,
+		TaskID:    a2a.TaskID(ref.ID),
+		ContextID: contextID,
+		Parts:     a2aParts(payload),
+	}})
+	for ev, err := range stream {
+		if err != nil {
+			if launch == nil {
+				return nil, err
+			}
+			c.logger.WarnContext(ctx, "A2A task stream failed mid-task", "task", ref.ID, "error", err)
+			break
+		}
+		if c.sink != nil {
+			if serr := c.sink(ctx, ref, ev); serr != nil {
+				c.logger.WarnContext(ctx, "A2A event sink refused an event", "task", ref.ID, "error", serr)
+			}
+		}
+		if task, ok := ev.(*a2a.Task); ok && launch == nil {
+			externalRef := ref.ID
+			if task.ID != "" {
+				externalRef = string(task.ID)
+			}
+			launch = &common.TaskLaunch{ExternalRef: externalRef, Response: ev}
+		}
+		if sue, ok := ev.(*a2a.TaskStatusUpdateEvent); ok && sue.Final {
+			break
+		}
+	}
+	if launch == nil {
+		return nil, fmt.Errorf("A2A task %s stream ended without a task", ref.ID)
+	}
+	c.logger.DebugContext(ctx, "A2A task started", "task", ref.ID, "external_ref", launch.ExternalRef)
+	return launch, nil
 }
 
 // a2aParts carries the task's args as message parts: a data part when the

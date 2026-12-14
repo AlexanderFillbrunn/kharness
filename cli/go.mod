@@ -7,6 +7,7 @@ require (
 	fillbrunn.ai/kube-agent/catalog v0.0.0
 	fillbrunn.ai/kube-agent/inmeminfra v0.0.0
 	fillbrunn.ai/kube-agent/proto v0.0.0
+	github.com/a2aproject/a2a-go v0.3.15
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -15,7 +16,6 @@ require (
 	cloud.google.com/go v0.116.0 // indirect
 	cloud.google.com/go/auth v0.9.3 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
-	github.com/a2aproject/a2a-go v0.3.15 // indirect
 	github.com/anthropics/anthropic-sdk-go/v2 v2.20.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
