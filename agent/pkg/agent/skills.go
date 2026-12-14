@@ -26,8 +26,6 @@ type Skill struct {
 	Load func(ctx context.Context, path string) (string, error)
 }
 
-
-
 // loadSkillTool builds the load_skill tool over the selected skills. NewAgentLoop
 // appends it to the agent's tools, so a call by that name is offered, routed and
 // classified like any other tool.

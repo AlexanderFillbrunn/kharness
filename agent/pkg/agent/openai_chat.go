@@ -1,11 +1,11 @@
 package agent
 
 import (
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"strings"
 
