@@ -64,6 +64,13 @@ type A2AConfig struct {
 	// Headers are sent on every request, after AuthToken.
 	Headers map[string]string `yaml:"headers"`
 
+	// PushNotificationURL, when set, is registered with the remote agent for
+	// every launched task (tasks/pushNotificationConfig/set), so the server
+	// POSTs task updates to that URL as they happen. Registration is
+	// best-effort: a server without push support still runs its tasks, the
+	// launch just logs that no notifications will arrive.
+	PushNotificationURL string `yaml:"push_notification_url"`
+
 	// Timeout bounds the card fetch and each call. Zero means
 	// DefaultA2ATimeout.
 	Timeout time.Duration `yaml:"timeout"`
@@ -180,7 +187,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 	}
 	logger.InfoContext(ctx, "A2A agent card loaded", "skills", len(card.Skills), "endpoint", card.URL)
 
-	controller := &a2aController{client: client, timeout: timeout, logger: logger}
+	controller := &a2aController{client: client, timeout: timeout, logger: logger, pushURL: cfg.PushNotificationURL}
 	tasks := make([]*Task, 0, len(registry.All()))
 	for _, meta := range registry.All() {
 		meta := meta
@@ -252,6 +259,7 @@ type a2aController struct {
 	client  *a2aclient.Client
 	timeout time.Duration
 	logger  *slog.Logger
+	pushURL string
 }
 
 // Start sends the task's args as a message with our task ID as the A2A taskId
@@ -276,6 +284,17 @@ func (c *a2aController) Start(ctx context.Context, name string, ref common.TaskR
 	externalRef := ref.ID
 	if task, ok := res.(*a2a.Task); ok && task.ID != "" {
 		externalRef = string(task.ID)
+	}
+	if c.pushURL != "" {
+		// Best-effort: a server without push support still runs the task,
+		// it just never notifies. The vendor task ID is what notifications
+		// come back naming.
+		if _, err := c.client.SetTaskPushConfig(ctx, &a2a.TaskPushConfig{
+			TaskID: a2a.TaskID(externalRef),
+			Config: a2a.PushConfig{URL: c.pushURL},
+		}); err != nil {
+			c.logger.WarnContext(ctx, "could not register push notifications; the task runs without them", "task", externalRef, "error", err)
+		}
 	}
 	c.logger.DebugContext(ctx, "A2A task started", "task", ref.ID, "external_ref", externalRef)
 	return &common.TaskLaunch{ExternalRef: externalRef, Response: res}, nil

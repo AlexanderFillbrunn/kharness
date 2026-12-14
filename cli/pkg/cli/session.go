@@ -189,9 +189,23 @@ func runSession(ctx context.Context, cfg *effective, o *options, stdout, stderr 
 			Name: s.Name, Endpoint: s.URL, Transport: transport, Prefix: s.Prefix, AuthKey: s.AuthKey, Headers: s.Headers,
 		}))
 	}
+	// A2A agents get a loopback notification endpoint: every launched task
+	// registers it (tasks/pushNotificationConfig/set), and the remote's push
+	// notifications are reported into the session log like any runner's.
+	var notify *a2aNotify
+	if len(cfg.cliFile.A2AAgents) > 0 {
+		var err error
+		notify, err = startA2ANotify(base, source, agentID)
+		if err != nil {
+			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+			return ExitRun
+		}
+		defer notify.Close()
+	}
 	for _, a := range cfg.cliFile.A2AAgents {
 		agentOpts = append(agentOpts, agent.WithA2A(ctx, secrets, agent.A2AConfig{
 			Name: a.Name, BaseURL: a.BaseURL, AuthKey: a.AuthKey, Headers: a.Headers,
+			PushNotificationURL: notify.url,
 		}))
 	}
 	agentLoop, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: cfg.agentFile.SystemPrompt, Model: model}, agentOpts...)
