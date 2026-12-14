@@ -65,14 +65,13 @@ func newHarness(t *testing.T, replies ...*agent.LLMResponse) *harness {
 	}
 
 	llm := &scriptLLM{replies: replies}
-	chat, err := agent.NewAgentLoop(nil, agent.NewToolRegistry(), agent.WithTasks(runner))
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
 
 	persistor := common.MintIdentity(common.GuardCancellation(store, store))
 	cancels := inmeminfra.NewMemCancels()
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(agent.AgentSpec{
+		Config:  &agent.AgentConfig{},
+		Options: []agent.AgentOption{agent.WithTasks(taskResolverTasks(taskResolverOf(runner)))},
+	}), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
 		agent.WithCancelWatcher(cancels),
 		agent.WithTaskController(runner))
 	if err != nil {

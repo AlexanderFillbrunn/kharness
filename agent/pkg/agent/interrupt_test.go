@@ -17,7 +17,7 @@ import (
 func TestRunWaitsOutAnArcWideInterrupt(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "deployed to production"}}}
 	persistor := &fakePersistor{next: 3}
-	agent, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry())
+	agent, err := NewAgentLoop(&AgentConfig{})
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

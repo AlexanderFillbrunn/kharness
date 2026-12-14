@@ -66,7 +66,7 @@ func compactionAgent(t *testing.T, llm LLM, cfg *AgentConfig) *AgentLoop {
 	if cfg == nil {
 		cfg = compactionConfig()
 	}
-	agent, err := NewAgentLoop(cfg, nil)
+	agent, err := NewAgentLoop(cfg)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -407,7 +407,7 @@ func TestRunSuspendsOntoItsOwnRequest(t *testing.T) {
 		{ModelID: "model-1", Content: "done", Usage: &events.TokenUsage{Input: 130}},
 	}}
 	cfg := compactionConfig()
-	agent, err := NewAgentLoop(cfg, registry)
+	agent, err := NewAgentLoop(cfg, WithTools(regTools(t, registry)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -847,7 +847,7 @@ func TestArcWorkerStartsCompactionOutsideTheRun(t *testing.T) {
 		ModelID: "model-1", Content: "there are two", Usage: &events.TokenUsage{Input: 500},
 	}}}
 	starter := &fakeCompactionStarter{}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil,
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: compactionConfig()}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil,
 		WithCompactionStarter(starter))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -1093,7 +1093,7 @@ func TestArcWorkerWithoutStarterLeavesTheRequestStanding(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{
 		ModelID: "model-1", Content: "there are two", Usage: &events.TokenUsage{Input: 500},
 	}}}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(compactionAgent(t, llm, nil)), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil,
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: compactionConfig()}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil,
 		WithModes(history.DefaultModes()))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

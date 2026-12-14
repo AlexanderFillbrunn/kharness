@@ -12,6 +12,7 @@ package ready
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
@@ -40,13 +41,14 @@ const (
 
 // Spec holds the things themselves — no source names, no bindings.
 type Spec struct {
-	Model        string // "<source>/<name>": the resolution key for ModelResolver + secrets
-	SystemPrompt string
-	Tools        agent.ToolProvider // nil: none; agent.CombineTools(...) to merge
-	Skills       agent.SkillSet     // nil: none
-	Tasks        agent.TaskSource   // nil: none — also the worker's controller and ingress source
-	Interrupts   []agent.InterruptSpec
-	Compaction   catalog.CompactionDefinition
+	Model          string // "<source>/<name>": the resolution key for ModelResolver + secrets
+	SystemPrompt   string
+	Tools          agent.ToolSet         // nil: none
+	Skills         agent.SkillSet        // nil: none
+	Tasks          agent.TaskSet         // nil: none
+	TaskController common.TaskController // reaches running tasks; nil: the run's controller only
+	Interrupts     []agent.InterruptSpec
+	Compaction     catalog.CompactionDefinition
 }
 
 // Option configures one ready agent. One type is shared by both
@@ -174,7 +176,7 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 		models:  models,
 		media:   media,
 		cancels: inmeminfra.NewMemCancels(),
-		tasks:   spec.Tasks,
+		tasks:   taskSetView{spec.Tasks, spec.TaskController},
 	}
 	c.watcher = c.cancels
 	c.arcLease = inmeminfra.NewMemArcLease()
@@ -183,11 +185,18 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 		opt(c)
 	}
 
-	ag, err := agent.NewAgentLoop(buildConfig(spec), spec.Tools, specAgentOpts(spec, c.hooks)...)
-	if err != nil {
+	// The agent is built from the config and options the spec resolves to, so
+	// the resolver answers with them directly; the loop is built once here to
+	// refuse a spec no agent can run, and per work item by the worker. The
+	// hooks ride on the spec's Hooks field: the worker fires a work item's
+	// trigger hook from them, and NewLoop applies them to the built agent.
+	cfg := buildConfig(spec)
+	agentOpts := append([]agent.AgentOption{agent.WithTools(spec.Tools)}, specAgentOpts(spec)...)
+	agentSpec := agent.AgentSpec{Config: cfg, Options: agentOpts, Hooks: c.hooks}
+	if _, err := agentSpec.NewLoop(); err != nil {
 		return nil, err
 	}
-	c.resolver = agent.NewFixedResolver(ag)
+	c.resolver = agent.NewFixedResolver(agentSpec)
 	if spec.Compaction.Method != "" {
 		c.compactor = specCompactionResolver{spec: spec, models: models, secrets: c.secrets}
 	}
@@ -204,19 +213,21 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 }
 
 // specAgentOpts collects the agent options the spec names: its skills, tasks
-// and interrupts, plus the hooks the caller gave.
-func specAgentOpts(spec Spec, hooks agent.Hooks) []agent.AgentOption {
+// and interrupts. The hooks are no option here: they ride on the AgentSpec's
+// Hooks field, which the worker reads to fire a work item's trigger hook and
+// NewLoop applies to the built agent.
+func specAgentOpts(spec Spec) []agent.AgentOption {
 	agentOpts := []agent.AgentOption{}
-	if spec.Skills != nil {
+	if spec.Skills != nil && len(spec.Skills.All()) > 0 {
 		agentOpts = append(agentOpts, agent.WithSkills(spec.Skills))
 	}
-	if spec.Tasks != nil {
+	if spec.Tasks != nil && len(spec.Tasks.All()) > 0 {
 		agentOpts = append(agentOpts, agent.WithTasks(spec.Tasks))
 	}
 	if len(spec.Interrupts) > 0 {
 		agentOpts = append(agentOpts, agent.WithInterrupts(spec.Interrupts))
 	}
-	return append(agentOpts, agent.WithHooks(hooks))
+	return agentOpts
 }
 
 // buildConfig enriches a spec into the agent config the loop runs on:
@@ -320,4 +331,46 @@ func orDefault(value, fallback int) int {
 		return value
 	}
 	return fallback
+}
+
+// taskSetView presents selected tasks as the TaskSet/TaskController the worker
+// and ingress expect: metadata by name, starts routed to the task's own
+// Invoke, running-task operations routed to its controller.
+type taskSetView struct {
+	set agent.TaskSet
+	ctl common.TaskController
+}
+
+func (s taskSetView) All() []common.TaskMetadata {
+	out := make([]common.TaskMetadata, 0, len(s.set.All()))
+	for _, t := range s.set.All() {
+		out = append(out, t.Metadata)
+	}
+	return out
+}
+
+func (s taskSetView) Get(name string) (common.TaskMetadata, bool) {
+	if t, ok := s.set.Get(name); ok {
+		return t.Metadata, true
+	}
+	return common.TaskMetadata{}, false
+}
+
+func (s taskSetView) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
+	if t, ok := s.set.Get(name); ok {
+		return t.Invoke(ctx, ref, args)
+	}
+	return nil, fmt.Errorf("task not selected: %s", name)
+}
+
+func (s taskSetView) controller() common.TaskController {
+	return s.ctl
+}
+
+func (s taskSetView) Cancel(ctx context.Context, addr common.TaskAddress, reason string) error {
+	return s.controller().Cancel(ctx, addr, reason)
+}
+
+func (s taskSetView) ProvideInput(ctx context.Context, addr common.TaskAddress, requestID, input string) error {
+	return s.controller().ProvideInput(ctx, addr, requestID, input)
 }

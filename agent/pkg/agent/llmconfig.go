@@ -40,4 +40,3 @@ func WithHTTPClient(client *http.Client) LLMClientOption {
 func WithCapabilities(caps Capabilities) LLMClientOption {
 	return func(c LLMClientConfig) { c.SetCapabilities(caps) }
 }
-

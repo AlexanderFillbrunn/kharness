@@ -18,9 +18,9 @@ func promptTestAgent(t *testing.T, cfg *AgentConfig) *AgentLoop {
 		t.Fatalf("register deferred: %v", err)
 	}
 	tasks := &fakeTaskSource{kinds: map[string]common.TaskMetadata{"auditor": {Name: "auditor", Description: "audit the cluster"}}}
-	a, err := NewAgentLoop(cfg, registry,
-		WithSkills(testSkillSet()),
-		WithTasks(tasks),
+	a, err := NewAgentLoop(cfg, WithTools(regTools(t, registry)),
+		WithSkills(skillSlice(testSkillSet())),
+		WithTasks(registryTasks(tasks)),
 		WithInterrupts([]InterruptSpec{{Name: "approve", Description: "a human approves"}}),
 	)
 	if err != nil {
@@ -71,7 +71,7 @@ func TestToolingPromptDefaultAndEmpty(t *testing.T) {
 	if !strings.Contains(a.systemPrompt, "<available_skills>") {
 		t.Errorf("nil tooling_prompt did not append the sections:\n%s", a.systemPrompt)
 	}
-	plain, err := NewAgentLoop(&AgentConfig{SystemPrompt: "base prompt"}, nil)
+	plain, err := NewAgentLoop(&AgentConfig{SystemPrompt: "base prompt"})
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

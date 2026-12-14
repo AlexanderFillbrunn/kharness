@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-	"time"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
@@ -15,36 +14,32 @@ import (
 // consistent agent, and a changed definition takes effect on the next arc.
 type CatalogResolver struct {
 	agents       AgentStore
-	toolSources  map[string]agent.ToolProvider
-	skillSets    map[string]agent.SkillSet
-	taskSources  map[string]agent.TaskSource
+	tools        agent.ToolResolver
+	skills       agent.SkillResolver
+	tasks        agent.TaskResolver
 	models       agent.ModelResolver
 	modelCatalog ModelLookup
 	secrets      common.SecretStore
 	options      []agent.AgentOption
 	cache        bool
 
-	mu         sync.Mutex
-	builtAt    map[string]time.Time
-	agentsByID map[string]*agent.AgentLoop
+	mu sync.Mutex
 }
 
 // NewCatalogResolver reads agent definitions from the store, building agents
 // from the tool sources, the skill sets, the task sources and the model
 // sources the process holds.
-func NewCatalogResolver(agents AgentStore, toolSources map[string]agent.ToolProvider, skillSets map[string]agent.SkillSet, taskSources map[string]agent.TaskSource, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *CatalogResolver {
+func NewCatalogResolver(agents AgentStore, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *CatalogResolver {
 	return &CatalogResolver{
 		cache:        true,
 		agents:       agents,
-		toolSources:  toolSources,
-		skillSets:    skillSets,
-		taskSources:  taskSources,
+		tools:        tools,
+		skills:       skills,
+		tasks:        tasks,
 		models:       models,
 		modelCatalog: modelCatalog,
 		secrets:      secrets,
 		options:      options,
-		builtAt:      map[string]time.Time{},
-		agentsByID:   map[string]*agent.AgentLoop{},
 	}
 }
 
@@ -60,28 +55,20 @@ func (c *CatalogResolver) WithoutAgentCache() *CatalogResolver {
 // ResolveAgent returns the agent the catalog holds under id, rebuilding it
 // when the definition changed since the last build. An unknown id is
 // ErrNotFound.
-func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (*agent.AgentLoop, error) {
+func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (agent.AgentSpec, error) {
 	def, err := c.agents.GetAgent(ctx, agentID)
 	if err != nil {
-		return nil, err
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.cache {
-		if ag, ok := c.agentsByID[agentID]; ok && !def.UpdatedAt.After(c.builtAt[agentID]) {
-			return ag, nil
-		}
+		return agent.AgentSpec{}, err
 	}
 	if def.Model == "" {
-		return nil, fmt.Errorf("the definition of agent %q names no model to ask", agentID)
+		return agent.AgentSpec{}, fmt.Errorf("the definition of agent %q names no model to ask", agentID)
 	}
-	ag, err := buildAgent(ctx, *def, c.toolSources, c.skillSets, c.taskSources, c.models, c.modelCatalog, c.secrets, c.options...)
+	spec, err := buildSpec(ctx, *def, c.tools, c.skills, c.tasks, c.modelCatalog, c.secrets, c.options...)
 	if err != nil {
-		return nil, fmt.Errorf("the agent %q does not build: %w", agentID, err)
+		return agent.AgentSpec{}, fmt.Errorf("the agent %q does not build: %w", agentID, err)
 	}
-	c.builtAt[agentID] = def.UpdatedAt
-	c.agentsByID[agentID] = ag
-	return ag, nil
+	spec.Revision = def.UpdatedAt
+	return spec, nil
 }
 
 // ResolveCompaction equips a compaction under any agent this resolver

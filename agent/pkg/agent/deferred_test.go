@@ -24,7 +24,11 @@ func deferredTestLoop(t *testing.T, deferred ...string) AgentLoop {
 			t.Fatalf("register %s: %v", name, err)
 		}
 	}
-	return AgentLoop{tools: registry}
+	tools, err := registry.All(context.Background())
+	if err != nil {
+		t.Fatalf("registry.All: %v", err)
+	}
+	return AgentLoop{tools: NewToolSet(tools)}
 }
 
 func toolNamesOf(tools []*mcp.Tool) []string {
@@ -33,74 +37,6 @@ func toolNamesOf(tools []*mcp.Tool) []string {
 		names = append(names, tool.Name)
 	}
 	return names
-}
-
-// providerOverSet adapts a marked ToolSet back to a ToolProvider, answering
-// lookups and calls from the provider underneath.
-type providerOverSet struct {
-	ToolSet
-	prov ToolProvider
-}
-
-func (p providerOverSet) Get(name string) (*mcp.Tool, bool) { return p.prov.Get(name) }
-
-func (p providerOverSet) Invoke(ctx context.Context, name string, args any) (ToolOutcome, error) {
-	return p.prov.Invoke(ctx, name, args)
-}
-
-// A request offers the ordinary tools plus search_tools and remove_tools when
-// deferred tools exist, and only the ordinary tools when they do not.
-// Activated deferred tools are appended after them, sorted, stamped activated;
-// the top-level prefix is the same with and without activations.
-func TestRequestToolsSplitsTopLevelFromActivatedDeferred(t *testing.T) {
-	loop := deferredTestLoop(t, "scale", "restart_deployment")
-
-	plain := &agentState{history: &history.History{}, arc: &history.Arc{ID: "arc-1"}}
-	got := toolNamesOf(loop.requestTools(plain))
-	want := []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName}
-	if len(got) != len(want) {
-		t.Fatalf("tools without activations = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("tools without activations = %v, want %v", got, want)
-		}
-	}
-
-	activated := &agentState{
-		history: historyWithActivatedTools("restart_deployment", "scale"),
-		arc:     &history.Arc{ID: "arc-1"},
-	}
-	got = toolNamesOf(loop.requestTools(activated))
-	want = []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName, "restart_deployment", "scale"}
-	if len(got) != len(want) {
-		t.Fatalf("tools with activations = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("tools with activations = %v, want %v", got, want)
-		}
-	}
-
-	// The activated tools carry the activated marker; the top-level tools,
-	// search_tools and remove_tools do not.
-	tools := loop.requestTools(activated)
-	for _, tool := range tools[4:] {
-		if value, ok := tool.Meta[DeferredToolMetaKey].(string); !ok || value != DeferredMetaActivated {
-			t.Errorf("tool %s marker = %v, want %q", tool.Name, tool.Meta[DeferredToolMetaKey], DeferredMetaActivated)
-		}
-	}
-	for _, tool := range tools[:4] {
-		if _, ok := tool.Meta[DeferredToolMetaKey]; ok {
-			t.Errorf("top-level tool %s carries a deferred marker", tool.Name)
-		}
-	}
-
-	// No deferred tools: neither search_tools nor remove_tools is offered.
-	plainLoop := deferredTestLoop(t)
-	if got := toolNamesOf(plainLoop.requestTools(plain)); len(got) != 2 {
-		t.Errorf("tools with no deferred bindings = %v, want the two ordinary tools", got)
-	}
 }
 
 // DeferredTools marks every tool of the wrapped set deferred, on copies: the
@@ -112,28 +48,27 @@ func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
 			t.Fatalf("register %s: %v", name, err)
 		}
 	}
-	wrapped := DeferredTools(registry)
-	for _, tool := range wrapped.All() {
-		if !IsDeferredTool(tool) {
-			t.Errorf("tool %s carries no deferred marker", tool.Name)
+	wrapped := DeferredTools(regTools(t, registry).All())
+	for _, tool := range wrapped {
+		if !IsDeferredTool(tool.Metadata) {
+			t.Errorf("tool %s carries no deferred marker", tool.Metadata.Name)
 		}
 	}
-	for _, tool := range registry.All() {
-		if IsDeferredTool(tool) {
-			t.Errorf("the wrapped registry's own tool %s was mutated", tool.Name)
+	for _, tool := range regTools(t, registry).All() {
+		if IsDeferredTool(tool.Metadata) {
+			t.Errorf("the wrapped registry's own tool %s was mutated", tool.Metadata.Name)
 		}
 	}
 
 	// A nil set contributes nothing.
-	if got := DeferredTools(nil).All(); len(got) != 0 {
-		t.Errorf("DeferredTools(nil).All() = %v, want empty", toolNamesOf(got))
+	if got := DeferredTools(nil); len(got) != 0 {
+		t.Errorf("DeferredTools(nil) = %v, want empty", got)
 	}
 
 	// Wrapping feeds requestTools: the whole set is deferred, so the request
 	// offers search_tools and remove_tools but none of the wrapped tools until
-	// activated. A provider over the marked set answers Get and Invoke from the
-	// registry underneath.
-	loop := AgentLoop{tools: providerOverSet{ToolSet: wrapped, prov: registry}}
+	// activated.
+	loop := AgentLoop{tools: NewToolSet(wrapped)}
 	state := &agentState{history: &history.History{}, arc: &history.Arc{ID: "arc-1"}}
 	got := toolNamesOf(loop.requestTools(state))
 	want := []string{events.SearchToolsToolName, events.RemoveToolsToolName}
@@ -178,7 +113,7 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 		var captured capturedRequest
 		llm := newTestLLM(t, newTestServer(t, body, &captured))
 		tools := loop.requestTools(state)
-		if _, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{Tools: toolList(tools)}); err != nil {
+		if _, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{Tools: tools}); err != nil {
 			t.Fatalf("Response: %v", err)
 		}
 		names := make([]string, 0, len(captured.Tools))

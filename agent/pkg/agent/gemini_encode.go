@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"strings"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
@@ -201,11 +202,11 @@ func (e geminiEncoder) encodeAssistant(message history.ModelAssistantMessage) []
 // encodeGeminiTools renders the tool set as the request's tools array. Gemini
 // has no separate channel for activated deferred tools, so they are appended
 // to the one declaration list.
-func encodeGeminiTools(set ToolSet) []geminiTools {
+func encodeGeminiTools(set []*mcp.Tool) []geminiTools {
 	if set == nil {
 		return nil
 	}
-	all := set.All()
+	all := set
 	declarations := make([]geminiFunctionDeclaration, 0, len(all))
 	for _, tool := range all {
 		declarations = append(declarations, geminiFunctionDeclaration{

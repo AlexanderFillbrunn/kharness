@@ -38,7 +38,7 @@ func TestARunWithNoTokenSinkRecordsTheSameLog(t *testing.T) {
 		t.Helper()
 		store := &fakePersistor{next: 1}
 		llm := &streamingLLM{pieces: []string{"two ", "are ", "pending"}, reply: &LLMResponse{ModelID: "gpt-5", Content: "two are pending"}}
-		agent, err := NewAgentLoop(nil, nil)
+		agent, err := NewAgentLoop(nil)
 		if err != nil {
 			t.Fatalf("NewAgentLoop: %v", err)
 		}
@@ -62,7 +62,7 @@ func TestARunWithNoTokenSinkRecordsTheSameLog(t *testing.T) {
 func TestStreamedTokensNameTheMessageThatRecordsThem(t *testing.T) {
 	store := &fakePersistor{next: 1}
 	llm := &streamingLLM{pieces: []string{"two ", "are ", "pending"}, reply: &LLMResponse{ModelID: "gpt-5", Content: "two are pending"}}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -132,10 +132,6 @@ func (c *collectedTokens) Consume(_ context.Context, toks ...common.StreamToken)
 func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 	store := runningTaskStore(t)
 	llm := &streamingLLM{pieces: []string{"the audit ", "found 3"}, reply: &LLMResponse{ModelID: "gpt-5", Content: "the audit found 3"}}
-	agent, err := NewAgentLoop(nil, nil)
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
 
 	// The task's result opens an arc of its own (AsMessage, fresh correlation),
 	// and that arc is what gets worked: the origin arc closed on its last
@@ -151,7 +147,7 @@ func TestAWorkerAddressesTheTokensItStreams(t *testing.T) {
 	}
 
 	collected := &collectedTokens{}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithTokenSink(collected))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: &AgentConfig{}}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithTokenSink(collected))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

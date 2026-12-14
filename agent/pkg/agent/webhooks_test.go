@@ -85,7 +85,7 @@ func webhookAgent(t *testing.T, invoked *bool, opts ...AgentOption) (*AgentLoop,
 		toolCallReply("call_1", "delete_pod", map[string]any{"name": "web-1"}),
 		finalReply("not deleting anything"),
 	}}
-	agent, err := NewAgentLoop(&AgentConfig{}, registry, opts...)
+	agent, err := NewAgentLoop(&AgentConfig{}, append([]AgentOption{WithTools(regTools(t, registry))}, opts...)...)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

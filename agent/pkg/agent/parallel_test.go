@@ -127,7 +127,7 @@ func TestReadOnlyCallsRunInOneParallelWave(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	llm := scriptedCalls(calls)
-	agent, err := NewAgentLoop(&AgentConfig{}, parallelRegistry(t, true, tools))
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTools(regTools(t, parallelRegistry(t, true, tools))))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -233,7 +233,7 @@ func TestWritesStaySequentialAroundReadWaves(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	llm := scriptedCalls(calls)
-	agent, err := NewAgentLoop(&AgentConfig{}, registry)
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTools(regTools(t, registry)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestWaveCapChunksAReadRun(t *testing.T) {
 		calls = append(calls, LLMToolCall{VendorID: fmt.Sprintf("call_%d", i), ToolName: fmt.Sprintf("read_%d", i)})
 	}
 	llm := scriptedCalls(calls)
-	agent, err := NewAgentLoop(&AgentConfig{MaxParallelToolCalls: 2}, parallelRegistry(t, true, tools))
+	agent, err := NewAgentLoop(&AgentConfig{MaxParallelToolCalls: 2}, WithTools(regTools(t, parallelRegistry(t, true, tools))))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestAParallelWaveSurvivesOneCallFailing(t *testing.T) {
 		{VendorID: "call_2", ToolName: "read_bad"},
 	}
 	llm := scriptedCalls(calls)
-	agent, err := NewAgentLoop(&AgentConfig{}, parallelRegistry(t, true, tools))
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTools(regTools(t, parallelRegistry(t, true, tools))))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -342,7 +342,7 @@ func TestTaskOperationsAreNeverParallel(t *testing.T) {
 	registry := parallelRegistry(t, true, map[string]mcp.ToolHandler{
 		"read_a": func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) { return textResult("a"), nil },
 	})
-	agent := AgentLoop{config: &AgentConfig{}, tools: registry, tasks: tasks}
+	agent := AgentLoop{config: &AgentConfig{}, tools: regTools(t, registry), tasks: registryTasks(tasks)}
 
 	calls := []*history.ToolCall{
 		{ToolName: "read_a"},
@@ -372,12 +372,12 @@ func TestWavesChunkReadRunsInOrder(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	for _, tool := range registry.All() {
-		if err := registry2.RegisterTool(tool, registry.tools[tool.Name].handler); err != nil {
+	for _, tool := range regTools(t, registry).All() {
+		if err := registry2.RegisterTool(tool.Metadata, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) { return nil, nil }); err != nil {
 			t.Fatalf("register: %v", err)
 		}
 	}
-	agent := AgentLoop{config: &AgentConfig{MaxParallelToolCalls: 2}, tools: registry2}
+	agent := AgentLoop{config: &AgentConfig{MaxParallelToolCalls: 2}, tools: regTools(t, registry2)}
 
 	var calls []*history.ToolCall
 	for _, name := range []string{"read", "read", "read", "write", "read", "read", "read"} {
@@ -416,7 +416,7 @@ func TestConcurrentSettlementsFoldInSeqOrder(t *testing.T) {
 		calls = append(calls, LLMToolCall{VendorID: fmt.Sprintf("call_%d", i), ToolName: fmt.Sprintf("read_%d", i)})
 	}
 	llm := scriptedCalls(calls)
-	agent, err := NewAgentLoop(&AgentConfig{MaxParallelToolCalls: -1}, parallelRegistry(t, true, tools))
+	agent, err := NewAgentLoop(&AgentConfig{MaxParallelToolCalls: -1}, WithTools(regTools(t, parallelRegistry(t, true, tools))))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

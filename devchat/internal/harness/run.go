@@ -92,19 +92,19 @@ func Run(storePath, settingsPath, userID string, logger *slog.Logger) error {
 
 	// "local" is the one tool source this harness holds: the fake tools
 	// compiled into it. A settings file may name no other.
-	sources := map[string]agent.ToolProvider{"local": registry}
+	sources := agent.MapToolResolvers{"local": registry}
 
 	// Skills live next to the settings file, in the AgentLoop Skills layout:
 	// <settings dir>/skills/<name>/SKILL.md. Like the tools, a settings file
 	// may name no skill source but "local".
-	skillSets := map[string]agent.SkillSet{
-		"local": skillsfile.NewFileSkillSet(filepath.Join(filepath.Dir(settingsPath), "skills")),
+	skillSets := agent.MapSkillResolvers{
+		"local": skillsfile.NewFileSkillResolver(filepath.Join(filepath.Dir(settingsPath), "skills")),
 	}
 
 	// "local" is the one task source this harness holds: the canned tasks
 	// compiled into it. Like the tools, a settings file may name no other.
-	taskSources := map[string]agent.TaskSource{"local": runner}
-	resolver := catalog.NewFileResolver(settingsPath, sources, skillSets, taskSources, models, nil, secrets, agent.WithLogging(logger))
+	taskSources := agent.MapTaskResolvers{"local": taskResolverOf(runner)}
+	resolver := catalog.NewFileResolver(settingsPath, sources, skillSets, taskSources, models, nil, secrets, agent.WithLogging(logger), agent.WithAgentTaskController(runner))
 
 	// The sinks report into the interface, and the interface cannot exist
 	// until the model is built, so they go through a sender that is pointed at

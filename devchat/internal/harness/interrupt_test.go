@@ -385,16 +385,18 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(model.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]agent.InterruptSpec{{
-		Name:          "ask_user",
-		Description:   "Ask the user one or more questions",
-		RequestSchema: questionsContext()["questions"],
-	}}))
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(agent.AgentSpec{
+		Config: &agent.AgentConfig{SystemPrompt: "be terse"},
+		Options: []agent.AgentOption{
+			agent.WithTools(regTools(t, registry)),
+			agent.WithInterrupts([]agent.InterruptSpec{{
+				Name:          "ask_user",
+				Description:   "Ask the user one or more questions",
+				RequestSchema: questionsContext()["questions"],
+			}}),
+		},
+	}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -559,11 +561,7 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	// A turn needs a worker; the stub model answers one reply.
 	server := stubModel(t, sse(`data: {"id":"c1","model":"gpt-5","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`))
 	llm := agent.NewOpenAIChat("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{}, agent.NewToolRegistry())
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
-	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(agent.AgentSpec{Config: &agent.AgentConfig{}}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -646,7 +644,7 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	resolver := catalog.NewFileResolver(settingsPath,
-		map[string]agent.ToolProvider{"local": registry},
+		agent.MapToolResolvers{"local": registry},
 		nil, nil,
 		agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore, _ agent.Capabilities) (agent.LLM, error) {
 			return agent.NewOpenAIChat(credential, name, media, agent.WithBaseURL(recorder.URL)), nil
@@ -732,18 +730,19 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAIChat("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]agent.InterruptSpec{{
-		Name:          "ask_user",
-		Description:   "Ask the user",
-		RequestSchema: map[string]any{"type": "object"},
-	}}))
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
-
 	msgs := make(chan tea.Msg, 1000)
 	persistor := common.PublishEvents(common.MintIdentity(common.GuardCancellation(store, store)), queueSink{msgs})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(agent.AgentSpec{
+		Config: &agent.AgentConfig{SystemPrompt: "be terse"},
+		Options: []agent.AgentOption{
+			agent.WithTools(regTools(t, registry)),
+			agent.WithInterrupts([]agent.InterruptSpec{{
+				Name:          "ask_user",
+				Description:   "Ask the user",
+				RequestSchema: map[string]any{"type": "object"},
+			}}),
+		},
+	}), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"context"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,31 +20,31 @@ func TestSelectToolsMarksDeferredBindings(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 
-	selected, err := SelectTools([]ToolBinding{
+	selected, err := SelectTools(context.Background(), []ToolBinding{
 		{Source: "src", Name: "list_pods"},
 		{Source: "src", Name: "restart_deployment", Deferred: true},
-	}, map[string]agent.ToolProvider{"src": source})
+	}, agent.MapToolResolvers{"src": source})
 	if err != nil {
 		t.Fatalf("SelectTools: %v", err)
 	}
 
-	tools := selected.All()
-	if len(tools) != 2 {
-		t.Fatalf("offered %d tools, want 2", len(tools))
+	all := selected.All()
+	if len(all) != 2 {
+		t.Fatalf("offered %d tools, want 2", len(all))
 	}
-	if agent.IsDeferredTool(tools[0]) {
+	if agent.IsDeferredTool(all[0].Metadata) {
 		t.Errorf("list_pods carries a deferred marker, want none")
 	}
-	if !agent.IsDeferredTool(tools[1]) {
+	if !agent.IsDeferredTool(all[1].Metadata) {
 		t.Fatalf("restart_deployment carries no deferred marker")
 	}
-	if value := tools[1].Meta[agent.DeferredToolMetaKey]; value != agent.DeferredMetaBinding {
+	if value := all[1].Metadata.Meta[agent.DeferredToolMetaKey]; value != agent.DeferredMetaBinding {
 		t.Errorf("marker = %v, want %q", value, agent.DeferredMetaBinding)
 	}
 
 	// The source's tool is unchanged: the marker lives on the copy.
 	original, _ := source.Get("restart_deployment")
-	if agent.IsDeferredTool(original) {
+	if agent.IsDeferredTool(original.Metadata) {
 		t.Error("the source's own tool was mutated with the deferred marker")
 	}
 }

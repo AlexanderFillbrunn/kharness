@@ -147,12 +147,8 @@ func TestRunCarriesSessionMediaToTheModel(t *testing.T) {
 	}
 
 	llm := &mediaCapturingLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "a chart"}}}
-	ag, err := NewAgentLoop(&AgentConfig{}, NewToolRegistry())
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
 	models := &mediaCapturingModels{llm: llm}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(ag), inmeminfra.NoopLease{}, mediaProvider, models, nil)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: &AgentConfig{}}), inmeminfra.NoopLease{}, mediaProvider, models, nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

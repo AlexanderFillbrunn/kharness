@@ -72,17 +72,13 @@ func NewQueueWorkerPool(ctx context.Context, queue common.WorkQueue, store Store
 
 	// Every inner worker is built before any of them starts, so a worker
 	// that does not build leaves no goroutine behind. Each is
-	// general-purpose: its own loop, arc worker and compaction worker serve
-	// whatever item the queue hands it.
+	// general-purpose: its own arc worker and compaction worker serve
+	// whatever item the queue hands it, and its own loop is built from the
+	// shared spec at the first item it works.
 	arcWorkers := make([]*agent.ArcWorker, workers)
 	compactors := make([]*agent.CompactionWorker, workers)
-	agentOpts := specAgentOpts(spec, c.hooks)
 	for i := 0; i < workers; i++ {
-		ag, err := agent.NewAgentLoop(buildConfig(spec), spec.Tools, agentOpts...)
-		if err != nil {
-			return nil, err
-		}
-		arcWorkers[i], err = c.arcWorker(starter, agent.NewFixedResolver(ag), arcLease)
+		arcWorkers[i], err = c.arcWorker(starter, c.resolver, arcLease)
 		if err != nil {
 			return nil, err
 		}

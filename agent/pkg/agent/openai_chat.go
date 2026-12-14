@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"strings"
 
@@ -400,7 +401,7 @@ func (o *OpenAIChat) encodeTranscript(ctx context.Context, transcript *history.M
 
 // encodeChatTools renders the registry as the request's tools array, in the
 // order splitRequestTools produces for prefix-cache stability.
-func encodeChatTools(set ToolSet, caps Capabilities) []openai.ChatCompletionToolUnionParam {
+func encodeChatTools(set []*mcp.Tool, caps Capabilities) []openai.ChatCompletionToolUnionParam {
 	topLevel, deferred := splitRequestTools(set, caps)
 	tools := append(topLevel, deferred...)
 	out := make([]openai.ChatCompletionToolUnionParam, 0, len(tools))

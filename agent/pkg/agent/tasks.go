@@ -181,20 +181,20 @@ func provideInputAt(ctx context.Context, controller common.TaskController, name 
 // tools that address a task already running. The two are synthesized, since
 // they are the same tools whatever tasks exist.
 type taskToolSet struct {
-	meta common.TaskSet
+	tasks TaskSet
 }
 
 // All returns one tool per kind of task, plus the three that address a task
 // already running.
 func (s taskToolSet) All() []*mcp.Tool {
-	if s.meta == nil || len(s.meta.All()) == 0 {
+	if s.tasks == nil || len(s.tasks.All()) == 0 {
 		// With no tasks to start there is nothing to cancel, answer or poll.
 		return nil
 	}
-	kinds := s.meta.All()
+	kinds := s.tasks.All()
 	tools := make([]*mcp.Tool, 0, len(kinds)+3)
-	for _, meta := range kinds {
-		tools = append(tools, toolFor(meta))
+	for _, task := range kinds {
+		tools = append(tools, toolFor(task.Metadata))
 	}
 	return append(tools, cancelTaskTool(), provideTaskInputTool(), pollTaskStateTool())
 }
@@ -288,6 +288,19 @@ func pollTaskStateTool() *mcp.Tool {
 	}
 }
 
+// Task is one kind of async task: its metadata, how one run is started, and
+// the controller that reaches the runs of this kind once they are under way.
+type Task struct {
+	Metadata common.TaskMetadata
+
+	// Invoke starts one run of the kind, addressed at the runner that holds
+	// it. It returns as soon as the work is under way. Cancellation and input
+	// for running tasks go through the controller directly, addressed by
+	// task address — there is no Task object to get it from. See
+	// WithTaskController.
+	Invoke func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error)
+}
+
 // taskOperation is what a call turns out to be once its name has been looked
 // up.
 type taskOperation int
@@ -317,7 +330,7 @@ const (
 
 // classify says what a call by this name is. A name that is neither a task's
 // nor one of the operations is an ordinary tool.
-func classify(tasks common.TaskSet, name string) taskOperation {
+func classify(tasks TaskSet, name string) taskOperation {
 	if tasks == nil || len(tasks.All()) == 0 {
 		return opTool
 	}
@@ -681,10 +694,7 @@ func (a AgentLoop) controllerFor(state *agentState) common.TaskController {
 	if state.tasks != nil {
 		return state.tasks
 	}
-	if src, ok := a.tasks.(common.TaskController); ok {
-		return src
-	}
-	return nil
+	return a.taskController
 }
 
 // taskActor is the actor a task's events carry: the one whose message opened

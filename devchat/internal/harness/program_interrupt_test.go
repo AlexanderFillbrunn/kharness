@@ -76,18 +76,19 @@ func TestProgramAnswerFormSubmitSticks(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAIChat("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, registry, agent.WithInterrupts([]agent.InterruptSpec{{
-		Name:          "ask_user",
-		Description:   "Ask the user",
-		RequestSchema: map[string]any{"type": "object"},
-	}}))
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
-
 	relay := &sender{}
 	persistor := common.PublishEvents(common.MintIdentity(common.GuardCancellation(store, store)), screenEvents{relay: relay})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(agent.AgentSpec{
+		Config: &agent.AgentConfig{SystemPrompt: "be terse"},
+		Options: []agent.AgentOption{
+			agent.WithTools(regTools(t, registry)),
+			agent.WithInterrupts([]agent.InterruptSpec{{
+				Name:          "ask_user",
+				Description:   "Ask the user",
+				RequestSchema: map[string]any{"type": "object"},
+			}}),
+		},
+	}), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
 		agent.WithTokenSink(screenTokens{relay: relay}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

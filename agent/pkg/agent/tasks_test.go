@@ -84,6 +84,35 @@ func (s *fakeTaskSource) Get(name string) (common.TaskMetadata, bool) {
 	return meta, ok
 }
 
+// taskSlice adapts a task source to the []*Task WithTasks takes.
+func taskSlice(src TaskSource) TaskSet {
+	return NewTaskSet(taskSliceOf(src, src.All()))
+}
+
+func taskSliceOf(ctl common.TaskController, metas []common.TaskMetadata) []*Task {
+	var out []*Task
+	for _, m := range metas {
+		m := m
+		out = append(out, &Task{
+			Metadata: m,
+			Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
+				return ctl.Start(ctx, m.Name, ref, args)
+			},
+		})
+	}
+	return out
+}
+
+// registryTasks adapts any task set (registry or source) to the []*Task
+// WithTasks takes, with no controller attached.
+func registryTasks(r common.TaskSet) TaskSet {
+	var out []*Task
+	for _, m := range r.All() {
+		out = append(out, &Task{Metadata: m})
+	}
+	return NewTaskSet(out)
+}
+
 // taskSourceWith returns a source holding one kind of task per name given,
 // started and reached through the controller given.
 func taskSourceWith(t *testing.T, controller common.TaskController, names ...string) TaskSource {
@@ -110,7 +139,7 @@ func TestASourceOffersOneToolPerTaskPlusThree(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor", "migrator")
 
 	want := []string{"auditor", "migrator", events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName}
-	if got := toolNames(taskToolSet{tasks}.All()); !slices.Equal(got, want) {
+	if got := toolNames(taskToolSet{registryTasks(tasks)}.All()); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}
 }
@@ -118,7 +147,7 @@ func TestASourceOffersOneToolPerTaskPlusThree(t *testing.T) {
 // With nothing to start there is nothing to stop or answer, so an empty
 // source costs the model no tools at all.
 func TestAnEmptySourceOffersNothing(t *testing.T) {
-	if tools := (taskToolSet{taskSourceWith(t, &fakeController{})}).All(); len(tools) != 0 {
+	if tools := (taskToolSet{taskSlice(taskSourceWith(t, &fakeController{}))}).All(); len(tools) != 0 {
 		t.Errorf("tools = %v, want none", toolNames(tools))
 	}
 	if tools := (taskToolSet{nil}).All(); len(tools) != 0 {
@@ -139,7 +168,7 @@ func TestATaskCannotTakeTheNameOfTheToolsThatAddressTasks(t *testing.T) {
 // so the agent refuses it.
 func TestTasksNeedASource(t *testing.T) {
 	_ = &scriptedLLM{replies: nil}
-	if _, err := NewAgentLoop(nil, nil, WithTasks(nil)); err == nil {
+	if _, err := NewAgentLoop(nil, WithTasks(nil)); err == nil {
 		t.Fatal("an agent was built with no task source")
 	}
 }
@@ -151,7 +180,7 @@ func TestANameCannotBeBothAToolAndATask(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
 	_ = &scriptedLLM{replies: nil}
-	_, err := NewAgentLoop(nil, tools, WithTasks(tasks))
+	_, err := NewAgentLoop(nil, WithTools(regTools(t, tools)), WithTasks(registryTasks(tasks)))
 	if err == nil {
 		t.Fatal("an agent was built with one name registered as both")
 	}
@@ -164,13 +193,13 @@ func TestTheModelIsOfferedToolsAndTasksTogether(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
 	_ = &scriptedLLM{replies: nil}
-	agent, err := NewAgentLoop(nil, tools, WithTasks(tasks))
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, tools)), WithTasks(registryTasks(tasks)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	want := []string{"list_pods", "auditor", events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName}
-	if got := toolNames(CombineTools(agent.tools, taskToolSet{agent.tasks}).All()); !slices.Equal(got, want) {
+	if got := toolNames(agent.requestTools(&agentState{history: &history.History{}, arc: &history.Arc{ID: "a"}})); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}
 }
@@ -189,7 +218,7 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 		toolCallReply("call_1", "auditor", map[string]any{"scope": "cluster"}),
 		finalReply("cannot"),
 	}}
-	agent, err := NewAgentLoop(nil, NewToolRegistry(), WithTasks(tasks))
+	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -222,12 +251,12 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 func TestAnAgentWithoutTasksIsUnchanged(t *testing.T) {
 	tools := registryWith(t, "list_pods", nil)
 	_ = &scriptedLLM{replies: nil}
-	agent, err := NewAgentLoop(nil, tools)
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, tools)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
-	if got := toolNames(CombineTools(agent.tools, taskToolSet{agent.tasks}).All()); !slices.Equal(got, []string{"list_pods"}) {
+	if got := toolNames(agent.requestTools(&agentState{history: &history.History{}, arc: &history.Arc{ID: "a"}})); !slices.Equal(got, []string{"list_pods"}) {
 		t.Errorf("tools = %v, want the one registered tool", got)
 	}
 	if classify(agent.tasks, events.CancelTaskToolName) != opTool {
@@ -245,7 +274,7 @@ func TestClassifyNamesTheOperation(t *testing.T) {
 		events.PollTaskStateToolName:    opPoll,
 		"list_pods":                     opTool,
 	} {
-		if got := classify(tasks, name); got != want {
+		if got := classify(taskSlice(tasks), name); got != want {
 			t.Errorf("classify(%s) = %v, want %v", name, got, want)
 		}
 	}
@@ -305,7 +334,7 @@ func runCallInArcWithHooks(t *testing.T, h *history.History, arcID string, tasks
 	t.Helper()
 	persistor := &fakePersistor{next: 10}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{call}}, {ModelID: "gpt-5", Content: "done"}}}
-	agent, err := NewAgentLoop(nil, nil, WithTasks(tasks), WithHooks(hooks))
+	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks)), WithHooks(hooks))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -842,7 +871,7 @@ func TestAHandedOffLaunchIsNotRetried(t *testing.T) {
 	}
 
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("noted")}}
-	agent, err := NewAgentLoop(nil, nil, WithTasks(tasks))
+	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

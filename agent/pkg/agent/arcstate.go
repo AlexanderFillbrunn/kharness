@@ -102,6 +102,6 @@ func (a AgentLoop) knows(name string) bool {
 	if a.operation(name) != opTool {
 		return true
 	}
-	_, ok := a.tools.Get(name)
+	_, ok := a.getTool(name)
 	return ok
 }

@@ -62,7 +62,7 @@ func TestArcWorkerSavesASnapshotAtTheEndOfAWorkItem(t *testing.T) {
 
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "model-1", Content: "there are two"}}}
 	source := &countingSource{logStore: store}
-	worker, err := NewArcWorker(store, source, NewFixedResolver(mustAgent(t, llm)), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil,
+	worker, err := NewArcWorker(store, source, NewFixedResolver(AgentSpec{Config: &AgentConfig{}}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil,
 		WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -111,7 +111,7 @@ func TestArcWorkerWithoutThePolicyNeverTouchesSnapshots(t *testing.T) {
 
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "model-1", Content: "there are two"}}}
 	source := &countingSource{logStore: store}
-	worker, err := NewArcWorker(store, source, NewFixedResolver(mustAgent(t, llm)), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
+	worker, err := NewArcWorker(store, source, NewFixedResolver(AgentSpec{Config: &AgentConfig{}}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestSnapshotPolicyMinEventsThrottlesSaving(t *testing.T) {
 		{ModelID: "model-1", Content: "first answer"},
 		{ModelID: "model-1", Content: "second answer"},
 	}}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(mustAgent(t, llm)), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil,
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: &AgentConfig{}}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil,
 		WithSnapshotPolicy(SnapshotPolicy{Enabled: true, MinEvents: 1000}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -231,13 +231,4 @@ func TestSnapshotPolicyDueReadsTheInfo(t *testing.T) {
 	if (SnapshotPolicy{Enabled: true, MinInterval: time.Hour}).due(stored, 100, now.Add(-time.Minute)) {
 		t.Error("a minute-old snapshot under MinInterval an hour: not due")
 	}
-}
-
-func mustAgent(t *testing.T, llm LLM) *AgentLoop {
-	t.Helper()
-	agent, err := NewAgentLoop(nil, nil)
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
-	return agent
 }
