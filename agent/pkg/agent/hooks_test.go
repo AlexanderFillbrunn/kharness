@@ -1299,8 +1299,8 @@ func TestEveryHookFiresTheExpectedNumberOfTimes(t *testing.T) {
 	}}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{
 		Config:  &AgentConfig{},
-		Options: []AgentOption{WithTools(regTools(t, registry))},
-		Hooks:   hooks,
+		Tools: regTools(t, registry),
+		Hooks: hooks,
 	}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

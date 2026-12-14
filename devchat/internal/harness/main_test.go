@@ -79,7 +79,7 @@ func TestTurnWritesAWholeArc(t *testing.T) {
 	persistor := common.PublishEvents(common.MintIdentity(store), captureEvents{shown: shown})
 	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(agent.AgentSpec{
 		Config:  &agent.AgentConfig{SystemPrompt: "be terse"},
-		Options: []agent.AgentOption{agent.WithTools(regTools(t, registry))},
+		Tools: regTools(t, registry),
 	}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
 		agent.WithTokenSink(captureTokens{text: &tokens}))
 	if err != nil {
@@ -200,7 +200,7 @@ func TestSecondTurnReplaysTheFirst(t *testing.T) {
 	persistor := common.MintIdentity(store)
 	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(agent.AgentSpec{
 		Config:  &agent.AgentConfig{},
-		Options: []agent.AgentOption{agent.WithTools(regTools(t, registry))},
+		Tools: regTools(t, registry),
 	}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

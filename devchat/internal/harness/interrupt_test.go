@@ -388,14 +388,12 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 	persistor := common.MintIdentity(store)
 	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(agent.AgentSpec{
 		Config: &agent.AgentConfig{SystemPrompt: "be terse"},
-		Options: []agent.AgentOption{
-			agent.WithTools(regTools(t, registry)),
-			agent.WithInterrupts([]agent.InterruptSpec{{
-				Name:          "ask_user",
-				Description:   "Ask the user one or more questions",
-				RequestSchema: questionsContext()["questions"],
-			}}),
-		},
+		Tools: regTools(t, registry),
+		Interrupts: []agent.InterruptSpec{{
+			Name:          "ask_user",
+			Description:   "Ask the user one or more questions",
+			RequestSchema: questionsContext()["questions"],
+		}},
 	}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -650,6 +648,7 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 			return agent.NewOpenAIChat(credential, name, media, agent.WithBaseURL(recorder.URL)), nil
 		}},
 		nil, nil,
+		agent.AgentSpec{},
 	)
 	persistor := common.MintIdentity(store)
 	worker, err := agent.NewArcWorker(persistor, store, resolver, inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore, _ agent.Capabilities) (agent.LLM, error) {
@@ -734,14 +733,12 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 	persistor := common.PublishEvents(common.MintIdentity(common.GuardCancellation(store, store)), queueSink{msgs})
 	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(agent.AgentSpec{
 		Config: &agent.AgentConfig{SystemPrompt: "be terse"},
-		Options: []agent.AgentOption{
-			agent.WithTools(regTools(t, registry)),
-			agent.WithInterrupts([]agent.InterruptSpec{{
-				Name:          "ask_user",
-				Description:   "Ask the user",
-				RequestSchema: map[string]any{"type": "object"},
-			}}),
-		},
+		Tools: regTools(t, registry),
+		Interrupts: []agent.InterruptSpec{{
+			Name:          "ask_user",
+			Description:   "Ask the user",
+			RequestSchema: map[string]any{"type": "object"},
+		}},
 	}), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

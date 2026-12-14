@@ -99,7 +99,7 @@ func WithLogging(logger *slog.Logger) AgentOption {
 	}
 }
 
-// WithTasks gives an agent the set of task kinds its definition names: the
+// WithAgentTaskController gives an agent the set of task kinds its definition names: the
 // tool surface is built from it. Starting and reaching tasks is not the
 // agent's business — the worker hands each run a controller via
 // RunOptions.Controller (WithTaskController). A nil set is refused.

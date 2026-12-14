@@ -305,6 +305,41 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 	return true, runErr
 }
 
+// NewLoop builds the agent the spec describes. It lives here, on the worker
+// side of the package, because the mapping from spec fields to constructor
+// options is the worker's business: the spec is data and carries no options.
+func (s AgentSpec) NewLoop() (*AgentLoop, error) {
+	return NewAgentLoop(s.Config, loopOptions(s)...)
+}
+
+// loopOptions maps a spec's fields onto the loop constructor's WithX options,
+// in a fixed order. A nil field means "not set" and yields no option — except
+// Hooks, whose zero value is "no hooks" and is applied unconditionally,
+// where it changes nothing.
+func loopOptions(spec AgentSpec) []AgentOption {
+	var opts []AgentOption
+	if spec.Logger != nil {
+		opts = append(opts, WithLogging(spec.Logger))
+	}
+	if spec.TaskController != nil {
+		opts = append(opts, WithAgentTaskController(spec.TaskController))
+	}
+	if spec.Tools != nil {
+		opts = append(opts, WithTools(spec.Tools))
+	}
+	if spec.Skills != nil && len(spec.Skills.All()) > 0 {
+		opts = append(opts, WithSkills(spec.Skills))
+	}
+	if spec.Tasks != nil && len(spec.Tasks.All()) > 0 {
+		opts = append(opts, WithTasks(spec.Tasks))
+	}
+	if len(spec.Interrupts) > 0 {
+		opts = append(opts, WithInterrupts(spec.Interrupts))
+	}
+	opts = append(opts, WithHooks(spec.Hooks))
+	return opts
+}
+
 // fireTriggerHook fires the continuation hook for the one event a work item
 // names as its trigger: from the folded batch when the read carried the
 // event, otherwise from the fold itself. It reports whether the trigger was

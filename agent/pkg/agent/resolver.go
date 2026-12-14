@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
+	"log/slog"
 	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
@@ -31,28 +31,47 @@ type AgentResolver interface {
 	ResolveAgent(ctx context.Context, agentID string) (AgentSpec, error)
 }
 
-// AgentSpec is what an AgentResolver answers with: the config and options
-// NewAgentLoop takes, plus the revision the definition was read at, so the
-// worker can tell a changed definition from an unchanged one.
+// AgentSpec is what an AgentResolver answers with: the agent as data — the
+// config plus one nillable field per part the loop constructor takes as an
+// option — and the revision the definition was read at, so the worker can
+// tell a changed definition from an unchanged one.
+//
+// The spec carries no options. The worker maps the fields onto the
+// constructor's WithX options when it builds the loop (NewLoop, in
+// arcwork.go), and reads Hooks itself to fire a work item's trigger
+// continuation hooks (AfterTaskResult, AfterTaskEvent,
+// AfterInterruptResponse) without touching the built loop. Process-level
+// wiring that is not definition data — MCP/A2A servers, webhook dispatchers —
+// stays a NewAgentLoop option for direct construction and cannot ride a
+// spec.
 type AgentSpec struct {
 	Config   *AgentConfig
-	Options  []AgentOption
 	Revision time.Time
 
-	// Hooks are the agent's extension points, carried on the spec so the
-	// worker that builds the agent from it also fires a work item's trigger
-	// continuation hooks (AfterTaskResult, AfterTaskEvent,
-	// AfterInterruptResponse) from the same place — it never reads them off
-	// the built loop. NewLoop applies them after Options, so hooks belong
-	// here, not in a WithHooks option: a WithHooks in Options is overwritten
-	// by this field.
-	Hooks Hooks
-}
+	// Logger is the agent's own logger (WithLogging). Nil: the run takes the
+	// logger from its context — the worker's, when the run came through
+	// ArcWorker.Work.
+	Logger *slog.Logger
 
-// NewLoop builds the agent the spec describes: the config and the options,
-// with the hooks applied last, so spec.Hooks is what the loop runs.
-func (s AgentSpec) NewLoop() (*AgentLoop, error) {
-	return NewAgentLoop(s.Config, append(slices.Clone(s.Options), WithHooks(s.Hooks))...)
+	// TaskController reaches running tasks when a run brings none of its own
+	// (WithAgentTaskController). Nil: none.
+	TaskController common.TaskController
+
+	// Tools, Skills, Tasks are the agent's sets (WithTools, WithSkills,
+	// WithTasks). Nil means none.
+	Tools  ToolSet
+	Skills SkillSet
+	Tasks  TaskSet
+
+	// Interrupts are the configured interrupts (WithInterrupts). Nil or
+	// empty: none.
+	Interrupts []InterruptSpec
+
+	// Hooks are the agent's extension points (WithHooks). The zero value
+	// means no hooks and is valid: Hooks has func fields, so it cannot be
+	// nil-checked as a whole — the build applies it unconditionally, where
+	// the zero value changes nothing.
+	Hooks Hooks
 }
 
 // FixedResolver answers every id with the same spec. It is the resolver a

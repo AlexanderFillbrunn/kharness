@@ -234,7 +234,7 @@ func TestAnExplicitAgentLoggerWinsOverTheWorkers(t *testing.T) {
 	var agentBuf bytes.Buffer
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}
 	var workerBuf bytes.Buffer
-	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: &AgentConfig{}, Options: []AgentOption{WithLogging(bufferLogger(&agentBuf))}}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithLogger(bufferLogger(&workerBuf)))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: &AgentConfig{}, Logger: bufferLogger(&agentBuf)}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithLogger(bufferLogger(&workerBuf)))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

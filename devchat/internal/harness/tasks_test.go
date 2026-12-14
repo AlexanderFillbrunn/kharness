@@ -70,7 +70,7 @@ func newHarness(t *testing.T, replies ...*agent.LLMResponse) *harness {
 	cancels := inmeminfra.NewMemCancels()
 	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(agent.AgentSpec{
 		Config:  &agent.AgentConfig{},
-		Options: []agent.AgentOption{agent.WithTasks(taskResolverTasks(taskResolverOf(runner)))},
+		Tasks: taskResolverTasks(taskResolverOf(runner)),
 	}), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
 		agent.WithCancelWatcher(cancels),
 		agent.WithTaskController(runner))

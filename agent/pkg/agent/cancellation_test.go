@@ -263,7 +263,7 @@ func workerOver(t *testing.T, store *logStore, controller common.TaskController,
 	llm := &scriptedLLM{}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{
 		Config:  &AgentConfig{},
-		Options: []AgentOption{WithTasks(registryTasks(tasks))},
+		Tasks: registryTasks(tasks),
 	}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, append(options, WithTaskController(tasks))...)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -399,7 +399,7 @@ func TestTheWatcherStopsAToolAlreadyRunning(t *testing.T) {
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{{VendorID: "call_abc", ToolName: "wait"}}}}}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{
 		Config:  &AgentConfig{},
-		Options: []AgentOption{WithTools(regTools(t, registry))},
+		Tools: regTools(t, registry),
 	}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithCancelWatcher(cancels))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

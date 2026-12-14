@@ -94,7 +94,8 @@ type Hooks struct {
 }
 
 // WithHooks gives an agent its hooks. They are agent-level: a run cannot
-// replace them.
+// replace them. A resolved AgentSpec carries hooks in its Hooks field, and
+// the worker's build maps that field to this option (see AgentSpec.NewLoop).
 func WithHooks(hooks Hooks) AgentOption {
 	return func(a *AgentLoop) error {
 		a.hooks = hooks

@@ -35,7 +35,7 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 	if err := os.WriteFile(path, []byte(settingsJSON("first", "gpt-5")), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, nil, nil)
+	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, nil, nil, agent.AgentSpec{})
 
 	first, err := resolver.ResolveAgent(context.Background(), "anybody")
 	if err != nil {
@@ -132,7 +132,7 @@ func settingsJSON(prompt, model string) string {
 }
 
 func TestFileResolverFailsOnAMissingFile(t *testing.T) {
-	resolver := NewFileResolver(filepath.Join(t.TempDir(), "absent.json"), nil, nil, nil, scriptedModels, nil, nil)
+	resolver := NewFileResolver(filepath.Join(t.TempDir(), "absent.json"), nil, nil, nil, scriptedModels, nil, nil, agent.AgentSpec{})
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
 		t.Error("a settings file that is not there resolved")
 	}
@@ -145,7 +145,7 @@ func TestFileResolverRefusesSettingsNamingNoModel(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"system_prompt":"a prompt"}`), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, nil, nil)
+	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, nil, nil, agent.AgentSpec{})
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
 		t.Error("settings naming no model resolved")
 	}
@@ -242,7 +242,7 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewModelCatalog: %v", err)
 	}
-	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, wideCatalog, nil)
+	resolver := NewFileResolver(path, nil, nil, nil, scriptedModels, wideCatalog, nil, agent.AgentSpec{})
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestFileResolverResolvesTheCompactionBlock(t *testing.T) {
 	if err := os.WriteFile(plain, []byte(settingsJSON("p", "unknown-model")), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
-	resolver = NewFileResolver(plain, nil, nil, nil, scriptedModels, nil, nil)
+	resolver = NewFileResolver(plain, nil, nil, nil, scriptedModels, nil, nil, agent.AgentSpec{})
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
@@ -434,7 +434,7 @@ func TestFileResolverResolvesTheSkillsBlock(t *testing.T) {
 		"system_prompt": "a prompt",
 		"model": "test/gpt-5",
 		"skills": [{"source": "local", "name": "git-workflow"}]
-	}`), nil, skillSets, nil, scriptedModels, nil, nil)
+	}`), nil, skillSets, nil, scriptedModels, nil, nil, agent.AgentSpec{})
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
@@ -444,13 +444,13 @@ func TestFileResolverResolvesTheSkillsBlock(t *testing.T) {
 		"system_prompt": "a prompt",
 		"model": "test/gpt-5",
 		"skills": [{"source": "local", "name": "other"}]
-	}`), nil, skillSets, nil, scriptedModels, nil, nil)
+	}`), nil, skillSets, nil, scriptedModels, nil, nil, agent.AgentSpec{})
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
 		t.Error("settings naming a skill nothing holds resolved")
 	}
 
 	// No skills block: the agent builds with no skills.
-	resolver = NewFileResolver(write(t, settingsJSON("p", "gpt-5")), nil, skillSets, nil, scriptedModels, nil, nil)
+	resolver = NewFileResolver(write(t, settingsJSON("p", "gpt-5")), nil, skillSets, nil, scriptedModels, nil, nil, agent.AgentSpec{})
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent without a skills block: %v", err)
 	}
@@ -643,7 +643,7 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 		"system_prompt": "a prompt",
 		"model": "test/gpt-5",
 		"tasks": [{"source": "local", "name": "auditor"}]
-	}`), nil, nil, taskSources, scriptedModels, nil, nil)
+	}`), nil, nil, taskSources, scriptedModels, nil, nil, agent.AgentSpec{})
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
@@ -653,13 +653,13 @@ func TestFileResolverResolvesTheTasksBlock(t *testing.T) {
 		"system_prompt": "a prompt",
 		"model": "test/gpt-5",
 		"tasks": [{"source": "local", "name": "other"}]
-	}`), nil, nil, taskSources, scriptedModels, nil, nil)
+	}`), nil, nil, taskSources, scriptedModels, nil, nil, agent.AgentSpec{})
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err == nil {
 		t.Error("settings naming a task nothing holds resolved")
 	}
 
 	// No tasks block: the agent builds with no tasks.
-	resolver = NewFileResolver(write(t, settingsJSON("p", "gpt-5")), nil, nil, taskSources, scriptedModels, nil, nil)
+	resolver = NewFileResolver(write(t, settingsJSON("p", "gpt-5")), nil, nil, taskSources, scriptedModels, nil, nil, agent.AgentSpec{})
 	if _, err := resolver.ResolveAgent(context.Background(), testAgentID); err != nil {
 		t.Fatalf("ResolveAgent without a tasks block: %v", err)
 	}
@@ -690,7 +690,7 @@ func TestCatalogResolverBuildsFromDefinition(t *testing.T) {
 	if err := store.CreateAgent(ctx, AgentDefinition{Name: "helper", SystemPrompt: "be helpful", Model: "test/m1"}); err != nil {
 		t.Fatal(err)
 	}
-	r := NewCatalogResolver(store, nil, nil, nil, testModelResolver(), nil, nil)
+	r := NewCatalogResolver(store, nil, nil, nil, testModelResolver(), nil, nil, agent.AgentSpec{})
 	ag, err := r.ResolveAgent(ctx, "helper")
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)

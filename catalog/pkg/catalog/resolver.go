@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"sync"
 	"time"
 
@@ -30,7 +29,7 @@ type FileResolver struct {
 	models  agent.ModelResolver
 	catalog ModelLookup
 	secrets common.SecretStore
-	options []agent.AgentOption
+	base    agent.AgentSpec
 
 	mu      sync.Mutex
 	modTime time.Time
@@ -39,10 +38,12 @@ type FileResolver struct {
 
 // NewFileResolver reads an agent definition from the file at path, building
 // its agent from the tool sources, the skill sets, the task sources, the
-// model resolver, the model catalog, the secret store and the options given,
-// which are the parts a file cannot supply.
-func NewFileResolver(path string, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *FileResolver {
-	return &FileResolver{path: path, tools: tools, skills: skills, tasks: tasks, models: models, catalog: modelCatalog, secrets: secrets, options: options}
+// model resolver, the model catalog, the secret store and the base spec given.
+// The base carries the process-level fields a file cannot supply — Logger,
+// TaskController, Hooks — and is copied onto every spec built; the fields
+// the definition supplies are set over it.
+func NewFileResolver(path string, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, base agent.AgentSpec) *FileResolver {
+	return &FileResolver{path: path, tools: tools, skills: skills, tasks: tasks, models: models, catalog: modelCatalog, secrets: secrets, base: base}
 }
 
 // ResolveAgent returns the agent the settings file describes, reading it
@@ -64,7 +65,7 @@ func (f *FileResolver) ResolveAgent(ctx context.Context, _ string) (agent.AgentS
 		return agent.AgentSpec{}, err
 	}
 
-	spec, err := buildSpec(ctx, def, f.tools, f.skills, f.tasks, f.catalog, f.secrets, f.options...)
+	spec, err := buildSpec(ctx, def, f.tools, f.skills, f.tasks, f.catalog, f.secrets, f.base)
 	if err != nil {
 		return agent.AgentSpec{}, fmt.Errorf("the agent in %s does not build: %w", f.path, err)
 	}
@@ -108,9 +109,12 @@ func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, sessionM
 	return NewCompactor(ctx, def.Compaction, modelRef, ModelSource{Models: f.models, Catalog: f.catalog, Secrets: f.secrets}, sessionMedia)
 }
 
-// buildAgent turns a definition into the agent that runs it, using the
+// buildSpec turns a definition into the agent spec that runs it, using the
 // sources the process holds. Shared by FileResolver and CatalogResolver.
-func buildSpec(ctx context.Context, def AgentDefinition, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (agent.AgentSpec, error) {
+// The spec is data: the fields the definition supplies are set here over the
+// base's, and the base carries only the process-level parts a definition
+// cannot supply (Logger, TaskController, Hooks).
+func buildSpec(ctx context.Context, def AgentDefinition, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, modelCatalog ModelLookup, secrets common.SecretStore, base agent.AgentSpec) (agent.AgentSpec, error) {
 	if def.Model == "" {
 		return agent.AgentSpec{}, errors.New("the definition names no model to ask")
 	}
@@ -118,32 +122,37 @@ func buildSpec(ctx context.Context, def AgentDefinition, tools agent.ToolResolve
 	if err != nil {
 		return agent.AgentSpec{}, err
 	}
-	opts := append(slices.Clone(options), agent.WithTools(selectedTools))
+	spec := agent.AgentSpec{
+		Tools:          selectedTools,
+		Logger:         base.Logger,
+		TaskController: base.TaskController,
+		Hooks:          base.Hooks,
+	}
 	if len(def.Skills) > 0 {
 		selectedSkills, err := SelectSkills(ctx, def.Skills, skills)
 		if err != nil {
 			return agent.AgentSpec{}, err
 		}
-		opts = append(slices.Clone(opts), agent.WithSkills(selectedSkills))
+		spec.Skills = selectedSkills
 	}
 	if len(def.Tasks) > 0 {
 		selectedTasks, err := SelectTasks(ctx, def.Tasks, tasks)
 		if err != nil {
 			return agent.AgentSpec{}, err
 		}
-		opts = append(slices.Clone(opts), agent.WithTasks(selectedTasks))
+		spec.Tasks = selectedTasks
 	}
 	if len(def.Interrupts) > 0 {
-		opts = append(slices.Clone(opts), agent.WithInterrupts(def.Interrupts))
+		spec.Interrupts = def.Interrupts
 	}
-	config := enrichConfig(def, LookupModel(modelCatalog, def.Model))
+	spec.Config = enrichConfig(def, LookupModel(modelCatalog, def.Model))
 
 	// The model is not resolved here: the worker resolves one per run, with
 	// the run's actor and session (ResolveModel). The compactor the method
 	// names is not built here either: the agent only checks budgets and
 	// writes records, and ResolveCompaction equips the worker. The worker
 	// builds the agent from the returned spec and caches it.
-	return agent.AgentSpec{Config: config, Options: opts}, nil
+	return spec, nil
 }
 
 // enrichConfig resolves a definition into the enriched AgentConfig handed to

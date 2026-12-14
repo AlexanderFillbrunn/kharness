@@ -20,7 +20,7 @@ type CatalogResolver struct {
 	models       agent.ModelResolver
 	modelCatalog ModelLookup
 	secrets      common.SecretStore
-	options      []agent.AgentOption
+	base         agent.AgentSpec
 	cache        bool
 
 	mu sync.Mutex
@@ -28,8 +28,10 @@ type CatalogResolver struct {
 
 // NewCatalogResolver reads agent definitions from the store, building agents
 // from the tool sources, the skill sets, the task sources and the model
-// sources the process holds.
-func NewCatalogResolver(agents AgentStore, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *CatalogResolver {
+// sources the process holds. The base spec carries the process-level fields a
+// definition cannot supply — Logger, TaskController, Hooks — and is copied
+// onto every spec built; the fields the definition supplies are set over it.
+func NewCatalogResolver(agents AgentStore, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, base agent.AgentSpec) *CatalogResolver {
 	return &CatalogResolver{
 		cache:        true,
 		agents:       agents,
@@ -39,7 +41,7 @@ func NewCatalogResolver(agents AgentStore, tools agent.ToolResolver, skills agen
 		models:       models,
 		modelCatalog: modelCatalog,
 		secrets:      secrets,
-		options:      options,
+		base:         base,
 	}
 }
 
@@ -63,7 +65,7 @@ func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (age
 	if def.Model == "" {
 		return agent.AgentSpec{}, fmt.Errorf("the definition of agent %q names no model to ask", agentID)
 	}
-	spec, err := buildSpec(ctx, *def, c.tools, c.skills, c.tasks, c.modelCatalog, c.secrets, c.options...)
+	spec, err := buildSpec(ctx, *def, c.tools, c.skills, c.tasks, c.modelCatalog, c.secrets, c.base)
 	if err != nil {
 		return agent.AgentSpec{}, fmt.Errorf("the agent %q does not build: %w", agentID, err)
 	}
