@@ -85,6 +85,9 @@ type AgentLoop struct {
 	// the work item's session. Nil for an agent that offers no tasks.
 	tasks TaskSet
 
+	// taskController reaches running tasks when a run brings no controller of its own.
+	taskController common.TaskController
+
 	// interruptSpecs are the configured interrupts, in declaration order.
 	// Nil and empty for an agent with no interrupts configured, in which
 	// case no tool raises one.

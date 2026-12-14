@@ -494,13 +494,12 @@ func (l taskResolver) Resolve(_ context.Context, _, name string) (*agent.Task, e
 		Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
 			return l.src.Start(ctx, meta.Name, ref, args)
 		},
-		Controller: l.src,
 	}, nil
 }
 func (l taskResolver) All(_ context.Context) ([]*agent.Task, error) {
 	var out []*agent.Task
 	for _, m := range l.src.All() {
-		out = append(out, &agent.Task{Metadata: m, Controller: l.src})
+		out = append(out, &agent.Task{Metadata: m})
 	}
 	return out, nil
 }
@@ -617,7 +616,7 @@ func TestSelectedTasksRouteCancelToTheStartingSource(t *testing.T) {
 		t.Fatalf("Invoke: %v", err)
 	}
 	addr := common.TaskAddress{SessionID: "s", ExternalRef: "task-1"}
-	if err := tb.Controller.Cancel(context.Background(), addr, "done"); err != nil {
+	if err := b.Cancel(context.Background(), addr, "done"); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
 	if len(a.cancelled) != 0 || len(b.cancelled) != 1 {

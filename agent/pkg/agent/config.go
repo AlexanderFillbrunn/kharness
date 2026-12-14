@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -101,6 +102,16 @@ func WithLogging(logger *slog.Logger) AgentOption {
 // tool surface is built from it. Starting and reaching tasks is not the
 // agent's business — the worker hands each run a controller via
 // RunOptions.Controller (WithTaskController). A nil set is refused.
+// WithAgentTaskController gives an agent the controller that reaches running tasks
+// (cancel, provide input) when a run brings none of its own. Starting tasks
+// goes through the Task items; this is only for the running ones.
+func WithAgentTaskController(controller common.TaskController) AgentOption {
+	return func(a *AgentLoop) error {
+		a.taskController = controller
+		return nil
+	}
+}
+
 func WithTasks(tasks TaskSet) AgentOption {
 	return func(a *AgentLoop) error {
 		if tasks == nil || len(tasks.All()) == 0 {

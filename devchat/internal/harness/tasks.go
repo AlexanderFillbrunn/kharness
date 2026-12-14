@@ -351,7 +351,6 @@ func (l localTaskResolver) Resolve(_ context.Context, _, name string) (*agent.Ta
 		Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
 			return l.src.Start(ctx, name, ref, args)
 		},
-		Controller: l.src,
 	}, nil
 }
 func (l localTaskResolver) All(_ context.Context) ([]*agent.Task, error) {

@@ -438,7 +438,6 @@ func stubTasks(src *stubTaskSource) agent.TaskSet {
 			Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
 				return src.Start(ctx, m.Name, ref, args)
 			},
-			Controller: src,
 		})
 	}
 	return agent.NewTaskSet(out)

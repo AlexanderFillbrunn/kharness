@@ -98,7 +98,6 @@ func taskSliceOf(ctl common.TaskController, metas []common.TaskMetadata) []*Task
 			Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
 				return ctl.Start(ctx, m.Name, ref, args)
 			},
-			Controller: ctl,
 		})
 	}
 	return out

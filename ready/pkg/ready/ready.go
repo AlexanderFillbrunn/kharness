@@ -45,7 +45,8 @@ type Spec struct {
 	SystemPrompt string
 	Tools        agent.ToolSet  // nil: none
 	Skills       agent.SkillSet // nil: none
-	Tasks        agent.TaskSet  // nil: none — each task also carries the worker's controller and is the ingress source
+	Tasks          agent.TaskSet               // nil: none
+	TaskController common.TaskController      // reaches running tasks; nil: the run's controller only
 	Interrupts   []agent.InterruptSpec
 	Compaction   catalog.CompactionDefinition
 }
@@ -175,7 +176,7 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 		models:  models,
 		media:   media,
 		cancels: inmeminfra.NewMemCancels(),
-		tasks:   taskSetView{spec.Tasks},
+		tasks:        taskSetView{spec.Tasks, spec.TaskController},
 	}
 	c.watcher = c.cancels
 	c.arcLease = inmeminfra.NewMemArcLease()
@@ -326,7 +327,10 @@ func orDefault(value, fallback int) int {
 // taskSetView presents selected tasks as the TaskSet/TaskController the worker
 // and ingress expect: metadata by name, starts routed to the task's own
 // Invoke, running-task operations routed to its controller.
-type taskSetView struct{ set agent.TaskSet }
+type taskSetView struct {
+	set agent.TaskSet
+	ctl common.TaskController
+}
 
 func (s taskSetView) All() []common.TaskMetadata {
 	out := make([]common.TaskMetadata, 0, len(s.set.All()))
@@ -351,12 +355,7 @@ func (s taskSetView) Start(ctx context.Context, name string, ref common.TaskRef,
 }
 
 func (s taskSetView) controller() common.TaskController {
-	for _, t := range s.set.All() {
-		if t.Controller != nil {
-			return t.Controller
-		}
-	}
-	return nil
+	return s.ctl
 }
 
 func (s taskSetView) Cancel(ctx context.Context, addr common.TaskAddress, reason string) error {

@@ -249,14 +249,9 @@ func TestWithA2ACancelAndInputUseVendorID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	var controller common.TaskController
-	for _, task := range agent.tasks.All() {
-		if task.Controller != nil {
-			controller = task.Controller
-		}
-	}
+	controller := agent.taskController
 	if controller == nil {
-		t.Fatal("the agent's tasks hold no controller")
+		t.Fatal("the agent holds no task controller")
 	}
 
 	ref := common.TaskRef{SessionID: testSessionID, ID: "task-1"}

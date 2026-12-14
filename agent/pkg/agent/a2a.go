@@ -84,7 +84,7 @@ func WithA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) Age
 		if cfg.Logger == nil {
 			cfg.Logger = a.logger
 		}
-		src, err := connectA2A(ctx, secrets, cfg)
+		src, controller, err := connectA2A(ctx, secrets, cfg)
 		if err != nil {
 			return err
 		}
@@ -93,23 +93,24 @@ func WithA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) Age
 			all = a.tasks.All()
 		}
 		a.tasks = NewTaskSet(append(all, src...))
+		a.taskController = controller
 		return nil
 	}
 }
 
 // connectA2A resolves the card and builds the task source over an a2a-go
 // client speaking JSON-RPC.
-func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) ([]*Task, error) {
+func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) ([]*Task, common.TaskController, error) {
 	// The build-time gate as in connectMCP: the card fetch runs under the
 	// building actor's token; each RPC resolves the calling actor's.
 	if _, err := resolveAuth(ctx, secrets, cfg.AuthKey); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if cfg.Name == "" {
-		return nil, errors.New("an A2A agent needs a name")
+		return nil, nil, errors.New("an A2A agent needs a name")
 	}
 	if cfg.BaseURL == "" {
-		return nil, fmt.Errorf("A2A agent %s names no base URL", cfg.Name)
+		return nil, nil, fmt.Errorf("A2A agent %s names no base URL", cfg.Name)
 	}
 	logger := resolveLogger(cfg.Logger).With("component", "a2a", "agent", cfg.Name)
 
@@ -137,7 +138,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 		card, err = resolver.Resolve(ctx, baseURL, agentcard.WithPath("/.well-known/agent.json"))
 	}
 	if err != nil {
-		return nil, fmt.Errorf("fetch card of A2A agent %s: %w", cfg.Name, err)
+		return nil, nil, fmt.Errorf("fetch card of A2A agent %s: %w", cfg.Name, err)
 	}
 	if card.URL == "" {
 		card.URL = baseURL
@@ -164,7 +165,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 			Description: description,
 			InputSchema: a2aLaunchSchema(),
 		}); err != nil {
-			return nil, fmt.Errorf("A2A agent %s: %w", cfg.Name, err)
+			return nil, nil, fmt.Errorf("A2A agent %s: %w", cfg.Name, err)
 		}
 	}
 
@@ -175,7 +176,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 		a2aclient.WithJSONRPCTransport(httpClient),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("connect to A2A agent %s at %s: %w", cfg.Name, card.URL, err)
+		return nil, nil, fmt.Errorf("connect to A2A agent %s at %s: %w", cfg.Name, card.URL, err)
 	}
 	logger.InfoContext(ctx, "A2A agent card loaded", "skills", len(card.Skills), "endpoint", card.URL)
 
@@ -188,10 +189,9 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 			Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
 				return controller.Start(ctx, meta.Name, ref, args)
 			},
-			Controller: controller,
 		})
 	}
-	return tasks, nil
+	return tasks, controller, nil
 }
 
 // a2aLaunchSchema is the model-facing args schema of an A2A skill: an

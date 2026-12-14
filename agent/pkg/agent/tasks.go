@@ -294,13 +294,11 @@ type Task struct {
 	Metadata common.TaskMetadata
 
 	// Invoke starts one run of the kind, addressed at the runner that holds
-	// it. It returns as soon as the work is under way.
+	// it. It returns as soon as the work is under way. Cancellation and input
+	// for running tasks go through the controller directly, addressed by
+	// task address — there is no Task object to get it from. See
+	// WithTaskController.
 	Invoke func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error)
-
-	// Controller reaches the running tasks of this kind: cancel, provide
-	// input. The source is for finding and starting tasks; interacting with
-	// running ones is the controller's job.
-	Controller common.TaskController
 }
 
 // taskOperation is what a call turns out to be once its name has been looked
@@ -696,15 +694,7 @@ func (a AgentLoop) controllerFor(state *agentState) common.TaskController {
 	if state.tasks != nil {
 		return state.tasks
 	}
-	if a.tasks == nil {
-		return nil
-	}
-	for _, t := range a.tasks.All() {
-		if t.Controller != nil {
-			return t.Controller
-		}
-	}
-	return nil
+	return a.taskController
 }
 
 // taskActor is the actor a task's events carry: the one whose message opened
