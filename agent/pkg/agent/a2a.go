@@ -325,19 +325,29 @@ func (c *webhookController) Start(ctx context.Context, name string, ref common.T
 	if task, ok := res.(*a2a.Task); ok && task.ID != "" {
 		externalRef = string(task.ID)
 	}
-	if c.pushURL != "" {
-		// Best-effort: a server without push support still runs the task,
-		// it just never notifies. The vendor task ID is what notifications
-		// come back naming.
-		if _, err := c.client.SetTaskPushConfig(ctx, &a2a.TaskPushConfig{
-			TaskID: a2a.TaskID(externalRef),
-			Config: a2a.PushConfig{URL: c.pushURL},
-		}); err != nil {
-			c.logger.WarnContext(ctx, "could not register push notifications; the task runs without them", "task", externalRef, "error", err)
-		}
-	}
 	c.logger.DebugContext(ctx, "A2A task started", "task", ref.ID, "external_ref", externalRef)
 	return &common.TaskLaunch{ExternalRef: externalRef, Response: res}, nil
+}
+
+// RegisterPush registers the push URL for a launched task. The loop calls it
+// only after the launch result is persisted, so the external ref is already
+// in the log when the server starts pushing — a notification naming the
+// server's task ID then resolves even if it arrives the instant the config
+// is set. Best-effort: a server without push support still runs the task, it
+// just never notifies. No-op when no push URL is configured (stream mode).
+func (c *webhookController) RegisterPush(ctx context.Context, addr common.TaskAddress) error {
+	if c.pushURL == "" || addr.ExternalRef == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	if _, err := c.client.SetTaskPushConfig(ctx, &a2a.TaskPushConfig{
+		TaskID: a2a.TaskID(addr.ExternalRef),
+		Config: a2a.PushConfig{URL: c.pushURL},
+	}); err != nil {
+		c.logger.WarnContext(ctx, "could not register push notifications; the task runs without them", "task", addr.ExternalRef, "error", err)
+	}
+	return nil
 }
 
 // Cancel asks the remote task to stop, addressed by the vendor task ID the

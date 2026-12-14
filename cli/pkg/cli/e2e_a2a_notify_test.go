@@ -79,9 +79,12 @@ func newMockA2APush(t *testing.T) *mockA2APush {
 			m.setCalls = append(m.setCalls, pushURL)
 			taskID := m.taskID
 			m.mu.Unlock()
-			// Push the completion now, naming the task as the client did.
+			// Push the completion immediately, naming the task by the
+			// server's own ID — the hard case: the push lands before Start
+			// returns, so only the launch-result external ref (persisted
+			// before the config is set) can resolve it.
 			note := map[string]any{
-				"kind": "task", "id": taskID,
+				"kind": "task", "id": "srv-task-1",
 				"status": map[string]any{
 					"state":   "completed",
 					"message": map[string]any{"role": "agent", "parts": []any{map[string]any{"kind": "text", "text": "research done: 42 findings"}}},
