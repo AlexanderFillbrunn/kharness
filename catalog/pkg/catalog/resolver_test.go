@@ -337,7 +337,9 @@ func (l skillResolver) All(_ context.Context) ([]*agent.Skill, error) {
 	}
 	return out, nil
 }
-func (l skillResolver) ResolveFrom(ctx context.Context, _ string) ([]*agent.Skill, error) { return l.All(ctx) }
+func (l skillResolver) ResolveFrom(ctx context.Context, _ string) ([]*agent.Skill, error) {
+	return l.All(ctx)
+}
 
 func (s fakeSkillSet) Get(name string) (agent.Skill, bool) {
 	skill, ok := s[name]
@@ -387,9 +389,9 @@ func TestSelectSkillsOffersTheNamedSkillsFromTheirSets(t *testing.T) {
 func TestSelectSkillsRefusesWhatItCannotResolve(t *testing.T) {
 	sets := agent.MapSkillResolvers{"local": skillResolver{testSkillSet()}}
 	for name, refs := range map[string][]SkillBinding{
-		"an unknown source":    {{Source: "nowhere", Name: "deploy"}},
-		"an unknown skill":     {{Source: "local", Name: "other"}},
-		"a skill named twice":  {{Source: "local", Name: "deploy"}, {Source: "local", Name: "deploy"}},
+		"an unknown source":   {{Source: "nowhere", Name: "deploy"}},
+		"an unknown skill":    {{Source: "local", Name: "other"}},
+		"a skill named twice": {{Source: "local", Name: "deploy"}, {Source: "local", Name: "deploy"}},
 	} {
 		if _, err := SelectSkills(context.Background(), refs, sets); err == nil {
 			t.Errorf("%s was accepted", name)
@@ -488,10 +490,12 @@ func (l taskResolver) Resolve(_ context.Context, _, name string) (*agent.Task, e
 		return nil, fmt.Errorf("task %s not held", name)
 	}
 	return &agent.Task{
-			Metadata:   meta,
-			Invoke:     func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) { return l.src.Start(ctx, meta.Name, ref, args) },
-			Controller: l.src,
-		}, nil
+		Metadata: meta,
+		Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
+			return l.src.Start(ctx, meta.Name, ref, args)
+		},
+		Controller: l.src,
+	}, nil
 }
 func (l taskResolver) All(_ context.Context) ([]*agent.Task, error) {
 	var out []*agent.Task
@@ -500,7 +504,9 @@ func (l taskResolver) All(_ context.Context) ([]*agent.Task, error) {
 	}
 	return out, nil
 }
-func (l taskResolver) ResolveFrom(ctx context.Context, _ string) ([]*agent.Task, error) { return l.All(ctx) }
+func (l taskResolver) ResolveFrom(ctx context.Context, _ string) ([]*agent.Task, error) {
+	return l.All(ctx)
+}
 
 // fakeTaskSource is one task source: the kinds it holds, and the controller
 // that starts and reaches them.

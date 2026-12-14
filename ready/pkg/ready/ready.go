@@ -10,9 +10,9 @@
 package ready
 
 import (
-	"fmt"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
@@ -43,9 +43,9 @@ const (
 type Spec struct {
 	Model        string // "<source>/<name>": the resolution key for ModelResolver + secrets
 	SystemPrompt string
-	Tools        agent.ToolSet      // nil: none
-	Skills       agent.SkillSet     // nil: none
-	Tasks        agent.TaskSet      // nil: none — each task also carries the worker's controller and is the ingress source
+	Tools        agent.ToolSet  // nil: none
+	Skills       agent.SkillSet // nil: none
+	Tasks        agent.TaskSet  // nil: none — each task also carries the worker's controller and is the ingress source
 	Interrupts   []agent.InterruptSpec
 	Compaction   catalog.CompactionDefinition
 }

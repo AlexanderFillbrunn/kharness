@@ -347,8 +347,10 @@ func (l localTaskResolver) Resolve(_ context.Context, _, name string) (*agent.Ta
 		return nil, fmt.Errorf("task %s not held by local", name)
 	}
 	return &agent.Task{
-		Metadata:   meta,
-		Invoke:     func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) { return l.src.Start(ctx, name, ref, args) },
+		Metadata: meta,
+		Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
+			return l.src.Start(ctx, name, ref, args)
+		},
 		Controller: l.src,
 	}, nil
 }
@@ -363,7 +365,9 @@ func (l localTaskResolver) All(_ context.Context) ([]*agent.Task, error) {
 	}
 	return out, nil
 }
-func (l localTaskResolver) ResolveFrom(ctx context.Context, _ string) ([]*agent.Task, error) { return l.All(ctx) }
+func (l localTaskResolver) ResolveFrom(ctx context.Context, _ string) ([]*agent.Task, error) {
+	return l.All(ctx)
+}
 
 // taskResolverTasks returns the tasks a localTaskResolver holds.
 func taskResolverTasks(l agent.TaskResolver) agent.TaskSet {

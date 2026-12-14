@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
@@ -29,9 +28,9 @@ type FileResolver struct {
 	skills  agent.SkillResolver
 	tasks   agent.TaskResolver
 	models  agent.ModelResolver
-	catalog     ModelLookup
-	secrets     common.SecretStore
-	options     []agent.AgentOption
+	catalog ModelLookup
+	secrets common.SecretStore
+	options []agent.AgentOption
 
 	mu      sync.Mutex
 	modTime time.Time
@@ -254,4 +253,3 @@ func SelectTasks(ctx context.Context, bindings []TaskBinding, resolver agent.Tas
 	}
 	return agent.NewTaskSet(out), nil
 }
-
