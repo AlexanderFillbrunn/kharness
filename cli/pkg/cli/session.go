@@ -180,8 +180,13 @@ func runSession(ctx context.Context, cfg *effective, o *options, stdout, stderr 
 	var agentOpts []agent.AgentOption
 	secrets := common.SecretStore(common.EnvSecretStore{})
 	for _, s := range cfg.cliFile.MCPServers {
+		transport, err := mcpTransport(s)
+		if err != nil {
+			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+			return ExitUsage
+		}
 		agentOpts = append(agentOpts, agent.WithMCP(ctx, secrets, agent.MCPServerConfig{
-			Name: s.Name, Endpoint: s.URL, Prefix: s.Prefix, AuthKey: s.AuthKey, Headers: s.Headers,
+			Name: s.Name, Endpoint: s.URL, Transport: transport, Prefix: s.Prefix, AuthKey: s.AuthKey, Headers: s.Headers,
 		}))
 	}
 	for _, a := range cfg.cliFile.A2AAgents {
