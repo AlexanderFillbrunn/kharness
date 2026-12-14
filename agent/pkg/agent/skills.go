@@ -36,13 +36,6 @@ type SkillSet interface {
 	Get(name string) (Skill, bool)
 }
 
-// SkillSource is one source of skills: what the process holds, resolved by
-// name, the way a ToolProvider is. A definition can pick its skills but never
-// invent them.
-type SkillSource interface {
-	Get(name string) (Skill, bool)
-}
-
 // loadSkillProvider offers the load_skill tool over a skill set and answers
 // calls to it. NewAgentLoop folds it into the agent's tools, so a call by that
 // name is offered, routed and classified like any other tool.
@@ -132,17 +125,13 @@ func skillNames(skills []Skill) []string {
 	return names
 }
 
-// skillsCatalog appends the catalog of available skills to the system prompt,
-// in the format the AgentLoop Skills standard recommends: an <available_skills>
-// block with one <skill> per entry, carrying the name and description from the
-// skill's metadata. The bodies are not here — the model loads them with
-// load_skill, which is what keeps the catalog at a few dozen tokens a skill.
-func skillsCatalog(prompt string, skills SkillSet) string {
+// skillsSection renders the catalog of available skills, in the format the
+// AgentLoop Skills standard recommends: an <available_skills> block with one
+// <skill> per entry, carrying the name and description from the skill's
+// metadata. The bodies are not here — the model loads them with load_skill,
+// which is what keeps the catalog at a few dozen tokens a skill.
+func skillsSection(skills SkillSet) string {
 	var b strings.Builder
-	b.WriteString(prompt)
-	if prompt != "" {
-		b.WriteString("\n\n")
-	}
 	b.WriteString("<available_skills>\n")
 	for _, skill := range skills.All() {
 		b.WriteString("  <skill>\n    <name>")

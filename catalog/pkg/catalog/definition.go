@@ -39,10 +39,12 @@ type ToolBinding struct {
 	Deferred bool   `json:"deferred,omitempty" yaml:"deferred,omitempty"`
 }
 
-// SkillBinding names one skill a definition wants, like a tool binding.
+// SkillBinding names one skill a definition wants, like a tool binding: the
+// set it comes from, held by the process, and the skill's name in it. An
+// empty name takes every skill the set holds.
 type SkillBinding struct {
 	Source string `json:"source" yaml:"source"`
-	Name   string `json:"name" yaml:"name"`
+	Name   string `json:"name,omitempty" yaml:"name,omitempty"`
 }
 
 // TaskBinding names one kind of task a definition wants, like a tool
