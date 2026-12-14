@@ -288,6 +288,21 @@ func pollTaskStateTool() *mcp.Tool {
 	}
 }
 
+// Task is one kind of async task: its metadata, how one run is started, and
+// the controller that reaches the runs of this kind once they are under way.
+type Task struct {
+	Metadata common.TaskMetadata
+
+	// Invoke starts one run of the kind, addressed at the runner that holds
+	// it. It returns as soon as the work is under way.
+	Invoke func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error)
+
+	// Controller reaches the running tasks of this kind: cancel, provide
+	// input. The source is for finding and starting tasks; interacting with
+	// running ones is the controller's job.
+	Controller common.TaskController
+}
+
 // taskOperation is what a call turns out to be once its name has been looked
 // up.
 type taskOperation int
