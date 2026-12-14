@@ -36,13 +36,6 @@ type SkillSet interface {
 	Get(name string) (Skill, bool)
 }
 
-// SkillSource is one source of skills: what the process holds, resolved by
-// name, the way a ToolProvider is. A definition can pick its skills but never
-// invent them.
-type SkillSource interface {
-	Get(name string) (Skill, bool)
-}
-
 // loadSkillProvider offers the load_skill tool over a skill set and answers
 // calls to it. NewAgentLoop folds it into the agent's tools, so a call by that
 // name is offered, routed and classified like any other tool.
