@@ -30,24 +30,28 @@ type Token struct {
 	End bool `json:"end,omitempty"`
 }
 
+// toolsOrNil returns the agent's tools, or nil where it has none.
+func (a *AgentLoop) toolsOrNil() []*Tool {
+	if a.tools == nil {
+		return nil
+	}
+	return a.tools.All()
+}
+
 // getTool returns one of the agent's tools by name.
 func (a *AgentLoop) getTool(name string) (*Tool, bool) {
-	for _, t := range a.tools {
-		if t.Metadata.Name == name {
-			return t, true
-		}
+	if a.tools == nil {
+		return nil, false
 	}
-	return nil, false
+	return a.tools.Get(name)
 }
 
 // getTask returns one of the agent's task kinds by name.
 func (a *AgentLoop) getTask(name string) (*Task, bool) {
-	for _, t := range a.tasks {
-		if t.Metadata.Name == name {
-			return t, true
-		}
+	if a.tasks == nil {
+		return nil, false
 	}
-	return nil, false
+	return a.tasks.Get(name)
 }
 
 // invokeTool runs one of the agent's tools by name.
@@ -61,7 +65,7 @@ func (a *AgentLoop) invokeTool(ctx context.Context, name string, args any) (Tool
 
 type AgentLoop struct {
 	config *AgentConfig
-	tools  []*Tool
+	tools  ToolSet
 
 	// The model is not held here: it is resolved per run by the worker, with
 	// the run's actor and session, and arrives as RunOptions.LLM. An agent
@@ -73,13 +77,13 @@ type AgentLoop struct {
 
 	// skills is the set the load_skill tool answers from. Nil for an agent
 	// configured with no skills, in which case the tool is not offered.
-	skills []*Skill
+	skills SkillSet
 
 	// tasks is the set of task kinds the agent's definition names: what the
 	// tool surface is built from. Runs never start tasks through it — a
 	// run's controller is RunOptions.Controller, which the worker binds to
 	// the work item's session. Nil for an agent that offers no tasks.
-	tasks []*Task
+	tasks TaskSet
 
 	// interruptSpecs are the configured interrupts, in declaration order.
 	// Nil and empty for an agent with no interrupts configured, in which

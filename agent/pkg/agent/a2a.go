@@ -88,7 +88,11 @@ func WithA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) Age
 		if err != nil {
 			return err
 		}
-		a.tasks = append(a.tasks, src...)
+		var all []*Task
+		if a.tasks != nil {
+			all = a.tasks.All()
+		}
+		a.tasks = NewTaskSet(append(all, src...))
 		return nil
 	}
 }

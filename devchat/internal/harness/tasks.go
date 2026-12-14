@@ -335,13 +335,13 @@ func (l *localTasks) report(ref common.TaskRef, report ingress.TaskReport) {
 	file(report)
 }
 
-// taskLoaderOf adapts the local task runner (a TaskSource: registry plus
-// controller) to agent.TaskLoader as the single "local" source.
-func taskLoaderOf(src agent.TaskSource) agent.TaskLoader { return localTaskLoader{src} }
+// taskResolverOf adapts the local task runner (a TaskSource: registry plus
+// controller) to agent.TaskResolver as the single "local" source.
+func taskResolverOf(src agent.TaskSource) agent.TaskResolver { return localTaskResolver{src} }
 
-type localTaskLoader struct{ src agent.TaskSource }
+type localTaskResolver struct{ src agent.TaskSource }
 
-func (l localTaskLoader) Resolve(_ context.Context, _, name string) (*agent.Task, error) {
+func (l localTaskResolver) Resolve(_ context.Context, _, name string) (*agent.Task, error) {
 	meta, ok := l.src.Get(name)
 	if !ok {
 		return nil, fmt.Errorf("task %s not held by local", name)
@@ -352,7 +352,7 @@ func (l localTaskLoader) Resolve(_ context.Context, _, name string) (*agent.Task
 		Controller: l.src,
 	}, nil
 }
-func (l localTaskLoader) All(_ context.Context) ([]*agent.Task, error) {
+func (l localTaskResolver) All(_ context.Context) ([]*agent.Task, error) {
 	var out []*agent.Task
 	for _, m := range l.src.All() {
 		t, err := l.Resolve(context.Background(), "", m.Name)
@@ -363,13 +363,13 @@ func (l localTaskLoader) All(_ context.Context) ([]*agent.Task, error) {
 	}
 	return out, nil
 }
-func (l localTaskLoader) AllFrom(ctx context.Context, _ string) ([]*agent.Task, error) { return l.All(ctx) }
+func (l localTaskResolver) ResolveFrom(ctx context.Context, _ string) ([]*agent.Task, error) { return l.All(ctx) }
 
-// taskLoaderTasks returns the tasks a localTaskLoader holds.
-func taskLoaderTasks(l agent.TaskLoader) []*agent.Task {
+// taskResolverTasks returns the tasks a localTaskResolver holds.
+func taskResolverTasks(l agent.TaskResolver) agent.TaskSet {
 	tasks, err := l.All(context.Background())
 	if err != nil {
 		return nil
 	}
-	return tasks
+	return agent.NewTaskSet(tasks)
 }

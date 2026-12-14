@@ -28,7 +28,7 @@ func deferredTestLoop(t *testing.T, deferred ...string) AgentLoop {
 	if err != nil {
 		t.Fatalf("registry.All: %v", err)
 	}
-	return AgentLoop{tools: tools}
+	return AgentLoop{tools: NewToolSet(tools)}
 }
 
 func toolNamesOf(tools []*mcp.Tool) []string {
@@ -48,13 +48,13 @@ func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
 			t.Fatalf("register %s: %v", name, err)
 		}
 	}
-	wrapped := DeferredTools(regTools(t, registry))
+	wrapped := DeferredTools(regTools(t, registry).All())
 	for _, tool := range wrapped {
 		if !IsDeferredTool(tool.Metadata) {
 			t.Errorf("tool %s carries no deferred marker", tool.Metadata.Name)
 		}
 	}
-	for _, tool := range regTools(t, registry) {
+	for _, tool := range regTools(t, registry).All() {
 		if IsDeferredTool(tool.Metadata) {
 			t.Errorf("the wrapped registry's own tool %s was mutated", tool.Metadata.Name)
 		}
@@ -68,7 +68,7 @@ func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
 	// Wrapping feeds requestTools: the whole set is deferred, so the request
 	// offers search_tools and remove_tools but none of the wrapped tools until
 	// activated.
-	loop := AgentLoop{tools: wrapped}
+	loop := AgentLoop{tools: NewToolSet(wrapped)}
 	state := &agentState{history: &history.History{}, arc: &history.Arc{ID: "arc-1"}}
 	got := toolNamesOf(loop.requestTools(state))
 	want := []string{events.SearchToolsToolName, events.RemoveToolsToolName}

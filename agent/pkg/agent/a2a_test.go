@@ -124,7 +124,7 @@ func TestWithA2AStartsRemoteTasks(t *testing.T) {
 		t.Fatalf("task tools = %v, want the card's research skill", names)
 	}
 	var meta common.TaskMetadata
-	for _, task := range agent.tasks {
+	for _, task := range agent.tasks.All() {
 		if task.Metadata.Name == "research" {
 			meta = task.Metadata
 		}
@@ -250,7 +250,7 @@ func TestWithA2ACancelAndInputUseVendorID(t *testing.T) {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	var controller common.TaskController
-	for _, task := range agent.tasks {
+	for _, task := range agent.tasks.All() {
 		if task.Controller != nil {
 			controller = task.Controller
 		}

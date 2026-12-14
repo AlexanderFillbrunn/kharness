@@ -101,9 +101,9 @@ func WithLogging(logger *slog.Logger) AgentOption {
 // tool surface is built from it. Starting and reaching tasks is not the
 // agent's business — the worker hands each run a controller via
 // RunOptions.Controller (WithTaskController). A nil set is refused.
-func WithTasks(tasks []*Task) AgentOption {
+func WithTasks(tasks TaskSet) AgentOption {
 	return func(a *AgentLoop) error {
-		if tasks == nil {
+		if tasks == nil || len(tasks.All()) == 0 {
 			return errors.New("tasks need a set with metadata to offer")
 		}
 		a.tasks = tasks
@@ -115,9 +115,9 @@ func WithTasks(tasks []*Task) AgentOption {
 // halves are derived once at NewAgentLoop: the catalog in the assembled system
 // prompt, and the load_skill tool, which NewAgentLoop folds into the tool
 // set. A nil or empty set means no skills and changes nothing.
-func WithSkills(skills []*Skill) AgentOption {
+func WithSkills(skills SkillSet) AgentOption {
 	return func(a *AgentLoop) error {
-		if len(skills) == 0 {
+		if skills == nil || len(skills.All()) == 0 {
 			return nil
 		}
 		a.skills = skills
@@ -130,7 +130,7 @@ func WithSkills(skills []*Skill) AgentOption {
 // model: the worker resolves one per run — the credential for the run's
 // actor, the run's session media store built in — and hands it over as
 // RunOptions.LLM.
-func NewAgentLoop(config *AgentConfig, tools []*Tool, options ...AgentOption) (*AgentLoop, error) {
+func NewAgentLoop(config *AgentConfig, tools ToolSet, options ...AgentOption) (*AgentLoop, error) {
 	if config == nil {
 		config = &AgentConfig{}
 	}
@@ -159,18 +159,22 @@ func NewAgentLoop(config *AgentConfig, tools []*Tool, options ...AgentOption) (*
 	// registered under that name collides with it the way two tools with one
 	// name do.
 	if agent.skills != nil {
-		for _, t := range tools {
+		for _, t := range agent.toolsOrNil() {
 			if t.Metadata.Name == LoadSkillToolName {
 				return nil, fmt.Errorf("%s is registered as a tool and is the tool skills are loaded with", LoadSkillToolName)
 			}
 		}
-		agent.tools = append(agent.tools, loadSkillTool(agent.skills))
+		var all []*Tool
+		if agent.tools != nil {
+			all = agent.tools.All()
+		}
+		agent.tools = NewToolSet(append(all, loadSkillTool(agent.skills)))
 	}
 
 	// The model picks by name and the agent routes by name, so one name
 	// registered twice is a call that reaches whichever is checked first.
 	toolNames := map[string]bool{}
-	for _, t := range agent.tools {
+	for _, t := range agent.toolsOrNil() {
 		if toolNames[t.Metadata.Name] {
 			return nil, fmt.Errorf("%s is registered as a tool twice, by two sources", t.Metadata.Name)
 		}
@@ -178,7 +182,7 @@ func NewAgentLoop(config *AgentConfig, tools []*Tool, options ...AgentOption) (*
 	}
 	if agent.tasks != nil {
 		seen := map[string]bool{}
-		for _, task := range agent.tasks {
+		for _, task := range agent.tasks.All() {
 			if seen[task.Metadata.Name] {
 				return nil, fmt.Errorf("%s is offered by two task sources", task.Metadata.Name)
 			}
@@ -200,7 +204,7 @@ func NewAgentLoop(config *AgentConfig, tools []*Tool, options ...AgentOption) (*
 			return nil, fmt.Errorf("%s is registered as a tool and is configured as an interrupt", spec.Name)
 		}
 		if agent.tasks != nil {
-			for _, task := range agent.tasks {
+			for _, task := range agent.tasks.All() {
 				if task.Metadata.Name == spec.Name {
 					return nil, fmt.Errorf("%s is registered as a task and is configured as an interrupt", spec.Name)
 				}

@@ -372,7 +372,7 @@ func TestWavesChunkReadRunsInOrder(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	for _, tool := range regTools(t, registry) {
+	for _, tool := range regTools(t, registry).All() {
 		if err := registry2.RegisterTool(tool.Metadata, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) { return nil, nil }); err != nil {
 			t.Fatalf("register: %v", err)
 		}

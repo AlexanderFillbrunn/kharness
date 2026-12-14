@@ -31,13 +31,13 @@ func (s fakeSkillSet) Get(name string) (Skill, bool) {
 }
 
 // skillSlice adapts the fake set to the []*Skill WithSkills takes.
-func skillSlice(s fakeSkillSet) []*Skill {
+func skillSlice(s fakeSkillSet) SkillSet {
 	var out []*Skill
 	for _, sk := range s.All() {
 		sk := sk
 		out = append(out, &sk)
 	}
-	return out
+	return NewSkillSet(out)
 }
 
 func testSkillSet() fakeSkillSet {

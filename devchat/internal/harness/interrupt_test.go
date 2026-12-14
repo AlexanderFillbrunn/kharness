@@ -646,7 +646,7 @@ func TestSettingsFilePutsAskUserOnTheWire(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	resolver := catalog.NewFileResolver(settingsPath,
-		agent.MapToolLoaders{"local": registry},
+		agent.MapToolResolvers{"local": registry},
 		nil, nil,
 		agent.MapModelResolvers{"test": func(ctx context.Context, name, credential string, media common.MediaStore, _ agent.Capabilities) (agent.LLM, error) {
 			return agent.NewOpenAIChat(credential, name, media, agent.WithBaseURL(recorder.URL)), nil

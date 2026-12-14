@@ -25,9 +25,9 @@ import (
 // watching the file.
 type FileResolver struct {
 	path    string
-	tools   agent.ToolLoader
-	skills  agent.SkillLoader
-	tasks   agent.TaskLoader
+	tools   agent.ToolResolver
+	skills  agent.SkillResolver
+	tasks   agent.TaskResolver
 	models  agent.ModelResolver
 	catalog     ModelLookup
 	secrets     common.SecretStore
@@ -42,7 +42,7 @@ type FileResolver struct {
 // its agent from the tool sources, the skill sets, the task sources, the
 // model resolver, the model catalog, the secret store and the options given,
 // which are the parts a file cannot supply.
-func NewFileResolver(path string, tools agent.ToolLoader, skills agent.SkillLoader, tasks agent.TaskLoader, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *FileResolver {
+func NewFileResolver(path string, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *FileResolver {
 	return &FileResolver{path: path, tools: tools, skills: skills, tasks: tasks, models: models, catalog: modelCatalog, secrets: secrets, options: options}
 }
 
@@ -110,7 +110,7 @@ func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, sessionM
 
 // buildAgent turns a definition into the agent that runs it, using the
 // sources the process holds. Shared by FileResolver and CatalogResolver.
-func buildAgent(ctx context.Context, def AgentDefinition, tools agent.ToolLoader, skills agent.SkillLoader, tasks agent.TaskLoader, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (*agent.AgentLoop, error) {
+func buildAgent(ctx context.Context, def AgentDefinition, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (*agent.AgentLoop, error) {
 	if def.Model == "" {
 		return nil, errors.New("the definition names no model to ask")
 	}
@@ -177,11 +177,11 @@ func enrichConfig(def AgentDefinition, model agent.Model) *agent.AgentConfig {
 // exist. The same goes for a tool named twice, since the model picks by name
 // and the agent routes by name, so one name must mean one tool. A deferred
 // binding marks the tool on a copy, leaving the source's own tool untouched.
-func SelectTools(ctx context.Context, bindings []ToolBinding, loader agent.ToolLoader) ([]*agent.Tool, error) {
+func SelectTools(ctx context.Context, bindings []ToolBinding, resolver agent.ToolResolver) (agent.ToolSet, error) {
 	var out []*agent.Tool
 	seen := map[string]bool{}
 	for _, ref := range bindings {
-		tool, err := loader.Resolve(ctx, ref.Source, ref.Name)
+		tool, err := resolver.Resolve(ctx, ref.Source, ref.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -197,21 +197,21 @@ func SelectTools(ctx context.Context, bindings []ToolBinding, loader agent.ToolL
 		}
 		out = append(out, tool)
 	}
-	return out, nil
+	return agent.NewToolSet(out), nil
 }
 
 // SelectSkills resolves the skills a definition names through the loader. An
 // empty binding name takes every skill of its source (AllFrom). Unknown
 // sources, unknown skills and duplicate names are refused, for the same
 // reasons SelectTools refuses them.
-func SelectSkills(ctx context.Context, bindings []SkillBinding, loader agent.SkillLoader) ([]*agent.Skill, error) {
+func SelectSkills(ctx context.Context, bindings []SkillBinding, resolver agent.SkillResolver) (agent.SkillSet, error) {
 	var out []*agent.Skill
 	seen := map[string]bool{}
 	for _, ref := range bindings {
 		var skills []*agent.Skill
 		if ref.Name == "" {
 			var err error
-			skills, err = loader.AllFrom(ctx, ref.Source)
+			skills, err = resolver.ResolveFrom(ctx, ref.Source)
 			if err != nil {
 				return nil, err
 			}
@@ -219,7 +219,7 @@ func SelectSkills(ctx context.Context, bindings []SkillBinding, loader agent.Ski
 				return nil, fmt.Errorf("no skill source %s is held by this process", ref.Source)
 			}
 		} else {
-			skill, err := loader.Resolve(ctx, ref.Source, ref.Name)
+			skill, err := resolver.Resolve(ctx, ref.Source, ref.Name)
 			if err != nil {
 				return nil, err
 			}
@@ -233,16 +233,16 @@ func SelectSkills(ctx context.Context, bindings []SkillBinding, loader agent.Ski
 			out = append(out, skill)
 		}
 	}
-	return out, nil
+	return agent.NewSkillSet(out), nil
 }
 
 // SelectTasks resolves the task kinds a definition names through the loader,
 // with the same refusal rules as SelectTools.
-func SelectTasks(ctx context.Context, bindings []TaskBinding, loader agent.TaskLoader) ([]*agent.Task, error) {
+func SelectTasks(ctx context.Context, bindings []TaskBinding, resolver agent.TaskResolver) (agent.TaskSet, error) {
 	var out []*agent.Task
 	seen := map[string]bool{}
 	for _, ref := range bindings {
-		task, err := loader.Resolve(ctx, ref.Source, ref.Name)
+		task, err := resolver.Resolve(ctx, ref.Source, ref.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -252,6 +252,6 @@ func SelectTasks(ctx context.Context, bindings []TaskBinding, loader agent.TaskL
 		seen[task.Metadata.Name] = true
 		out = append(out, task)
 	}
-	return out, nil
+	return agent.NewTaskSet(out), nil
 }
 

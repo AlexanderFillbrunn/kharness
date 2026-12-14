@@ -23,21 +23,22 @@ func TestSelectToolsMarksDeferredBindings(t *testing.T) {
 	selected, err := SelectTools(context.Background(), []ToolBinding{
 		{Source: "src", Name: "list_pods"},
 		{Source: "src", Name: "restart_deployment", Deferred: true},
-	}, agent.MapToolLoaders{"src": source})
+	}, agent.MapToolResolvers{"src": source})
 	if err != nil {
 		t.Fatalf("SelectTools: %v", err)
 	}
 
-	if len(selected) != 2 {
-		t.Fatalf("offered %d tools, want 2", len(selected))
+	all := selected.All()
+	if len(all) != 2 {
+		t.Fatalf("offered %d tools, want 2", len(all))
 	}
-	if agent.IsDeferredTool(selected[0].Metadata) {
+	if agent.IsDeferredTool(all[0].Metadata) {
 		t.Errorf("list_pods carries a deferred marker, want none")
 	}
-	if !agent.IsDeferredTool(selected[1].Metadata) {
+	if !agent.IsDeferredTool(all[1].Metadata) {
 		t.Fatalf("restart_deployment carries no deferred marker")
 	}
-	if value := selected[1].Metadata.Meta[agent.DeferredToolMetaKey]; value != agent.DeferredMetaBinding {
+	if value := all[1].Metadata.Meta[agent.DeferredToolMetaKey]; value != agent.DeferredMetaBinding {
 		t.Errorf("marker = %v, want %q", value, agent.DeferredMetaBinding)
 	}
 

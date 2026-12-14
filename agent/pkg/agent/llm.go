@@ -1,10 +1,10 @@
 package agent
 
 import (
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"context"
 	"errors"
 	"fmt"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"log/slog"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"

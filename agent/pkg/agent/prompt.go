@@ -19,10 +19,10 @@ func toolingPromptEnabled(c *AgentConfig) bool {
 // catalog, which is the discovery surface for load_skill.
 func assembleSystemPrompt(base string, a *AgentLoop) string {
 	var sections []string
-	if len(a.skills) > 0 {
+	if a.skills != nil && len(a.skills.All()) > 0 {
 		sections = append(sections, skillsSection(a.skills))
 	}
-	if len(a.tasks) > 0 {
+	if a.tasks != nil && len(a.tasks.All()) > 0 {
 		sections = append(sections, tasksSection())
 	}
 	if len(a.interruptSpecs) > 0 {

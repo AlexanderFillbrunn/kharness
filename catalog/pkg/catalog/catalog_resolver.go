@@ -15,9 +15,9 @@ import (
 // consistent agent, and a changed definition takes effect on the next arc.
 type CatalogResolver struct {
 	agents       AgentStore
-	tools        agent.ToolLoader
-	skills       agent.SkillLoader
-	tasks        agent.TaskLoader
+	tools        agent.ToolResolver
+	skills       agent.SkillResolver
+	tasks        agent.TaskResolver
 	models       agent.ModelResolver
 	modelCatalog ModelLookup
 	secrets      common.SecretStore
@@ -32,7 +32,7 @@ type CatalogResolver struct {
 // NewCatalogResolver reads agent definitions from the store, building agents
 // from the tool sources, the skill sets, the task sources and the model
 // sources the process holds.
-func NewCatalogResolver(agents AgentStore, tools agent.ToolLoader, skills agent.SkillLoader, tasks agent.TaskLoader, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *CatalogResolver {
+func NewCatalogResolver(agents AgentStore, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *CatalogResolver {
 	return &CatalogResolver{
 		cache:        true,
 		agents:       agents,

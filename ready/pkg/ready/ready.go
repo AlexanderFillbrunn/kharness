@@ -43,9 +43,9 @@ const (
 type Spec struct {
 	Model        string // "<source>/<name>": the resolution key for ModelResolver + secrets
 	SystemPrompt string
-	Tools        []*agent.Tool      // nil: none
-	Skills       []*agent.Skill     // nil: none
-	Tasks        []*agent.Task      // nil: none — each task also carries the worker's controller and is the ingress source
+	Tools        agent.ToolSet      // nil: none
+	Skills       agent.SkillSet     // nil: none
+	Tasks        agent.TaskSet      // nil: none — each task also carries the worker's controller and is the ingress source
 	Interrupts   []agent.InterruptSpec
 	Compaction   catalog.CompactionDefinition
 }
@@ -175,7 +175,7 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 		models:  models,
 		media:   media,
 		cancels: inmeminfra.NewMemCancels(),
-		tasks:   taskSetView(spec.Tasks),
+		tasks:   taskSetView{spec.Tasks},
 	}
 	c.watcher = c.cancels
 	c.arcLease = inmeminfra.NewMemArcLease()
@@ -208,10 +208,10 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 // and interrupts, plus the hooks the caller gave.
 func specAgentOpts(spec Spec, hooks agent.Hooks) []agent.AgentOption {
 	agentOpts := []agent.AgentOption{}
-	if len(spec.Skills) > 0 {
+	if spec.Skills != nil && len(spec.Skills.All()) > 0 {
 		agentOpts = append(agentOpts, agent.WithSkills(spec.Skills))
 	}
-	if len(spec.Tasks) > 0 {
+	if spec.Tasks != nil && len(spec.Tasks.All()) > 0 {
 		agentOpts = append(agentOpts, agent.WithTasks(spec.Tasks))
 	}
 	if len(spec.Interrupts) > 0 {
@@ -326,36 +326,32 @@ func orDefault(value, fallback int) int {
 // taskSetView presents selected tasks as the TaskSet/TaskController the worker
 // and ingress expect: metadata by name, starts routed to the task's own
 // Invoke, running-task operations routed to its controller.
-type taskSetView []*agent.Task
+type taskSetView struct{ set agent.TaskSet }
 
 func (s taskSetView) All() []common.TaskMetadata {
-	out := make([]common.TaskMetadata, 0, len(s))
-	for _, t := range s {
+	out := make([]common.TaskMetadata, 0, len(s.set.All()))
+	for _, t := range s.set.All() {
 		out = append(out, t.Metadata)
 	}
 	return out
 }
 
 func (s taskSetView) Get(name string) (common.TaskMetadata, bool) {
-	for _, t := range s {
-		if t.Metadata.Name == name {
-			return t.Metadata, true
-		}
+	if t, ok := s.set.Get(name); ok {
+		return t.Metadata, true
 	}
 	return common.TaskMetadata{}, false
 }
 
 func (s taskSetView) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
-	for _, t := range s {
-		if t.Metadata.Name == name {
-			return t.Invoke(ctx, ref, args)
-		}
+	if t, ok := s.set.Get(name); ok {
+		return t.Invoke(ctx, ref, args)
 	}
 	return nil, fmt.Errorf("task not selected: %s", name)
 }
 
 func (s taskSetView) controller() common.TaskController {
-	for _, t := range s {
+	for _, t := range s.set.All() {
 		if t.Controller != nil {
 			return t.Controller
 		}

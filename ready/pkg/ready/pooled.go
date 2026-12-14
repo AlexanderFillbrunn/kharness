@@ -72,12 +72,12 @@ func NewPooledAgent(ctx context.Context, store Store, spec Spec, models agent.Mo
 	// The task ingress is built here rather than handed in: the queue it
 	// enqueues onto is the pool's own, and a caller wires a task runner by
 	// attaching to Reports, not by reaching the queue.
-	if len(spec.Tasks) > 0 {
+	if spec.Tasks != nil && len(spec.Tasks.All()) > 0 {
 		reportsOpts := []ingress.ReportsOption{}
 		if c.logger != nil {
 			reportsOpts = append(reportsOpts, ingress.WithReportsLogger(c.logger))
 		}
-		reports, err := ingress.NewTaskReports(c.persistor, c.store, taskSetView(spec.Tasks), p.queue, reportsOpts...)
+		reports, err := ingress.NewTaskReports(c.persistor, c.store, taskSetView{spec.Tasks}, p.queue, reportsOpts...)
 		if err != nil {
 			return nil, fmt.Errorf("the task reports do not build: %w", err)
 		}

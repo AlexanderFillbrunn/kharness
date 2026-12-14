@@ -17,8 +17,8 @@ import (
 
 // ToolRegistry is one in-process source of tools: each registered tool is a
 // Tool carrying its metadata and its handler as Invoke. It answers as a
-// single-source ToolLoader — the source argument is the key it is registered
-// under in a MapToolLoaders, and is ignored here.
+// single-source ToolResolver — the source argument is the key it is registered
+// under in a MapToolResolvers, and is ignored here.
 type ToolRegistry struct {
 	tools map[string]*Tool
 }
@@ -61,7 +61,7 @@ func (r *ToolRegistry) All(ctx context.Context) ([]*Tool, error) {
 	return tools, nil
 }
 
-// Resolve implements ToolLoader for this registry as a single source: the
+// Resolve implements ToolResolver for this registry as a single source: the
 // source argument is ignored, the map dispatches on it.
 func (r *ToolRegistry) Resolve(ctx context.Context, _, name string) (*Tool, error) {
 	t, ok := r.tools[name]
@@ -71,9 +71,9 @@ func (r *ToolRegistry) Resolve(ctx context.Context, _, name string) (*Tool, erro
 	return t, nil
 }
 
-// AllFrom implements ToolLoader: this registry is one source, so it returns
-// all of its tools whatever the source argument.
-func (r *ToolRegistry) AllFrom(ctx context.Context, _ string) ([]*Tool, error) {
+// ResolveFrom implements ToolResolver: this registry is one source, so it
+// returns all of its tools whatever the source argument.
+func (r *ToolRegistry) ResolveFrom(ctx context.Context, _ string) ([]*Tool, error) {
 	return r.All(ctx)
 }
 

@@ -31,9 +31,10 @@ type Skill struct {
 // loadSkillTool builds the load_skill tool over the selected skills. NewAgentLoop
 // appends it to the agent's tools, so a call by that name is offered, routed and
 // classified like any other tool.
-func loadSkillTool(skills []*Skill) *Tool {
-	names := make([]any, 0, len(skills))
-	for _, skill := range skills {
+func loadSkillTool(skills SkillSet) *Tool {
+	all := skills.All()
+	names := make([]any, 0, len(all))
+	for _, skill := range all {
 		names = append(names, skill.Name)
 	}
 	meta := &mcp.Tool{
@@ -60,8 +61,8 @@ func loadSkillTool(skills []*Skill) *Tool {
 			"required": []any{"name"},
 		},
 	}
-	byName := make(map[string]*Skill, len(skills))
-	for _, sk := range skills {
+	byName := make(map[string]*Skill, len(all))
+	for _, sk := range all {
 		byName[sk.Name] = sk
 	}
 	return &Tool{
@@ -74,7 +75,7 @@ func loadSkillTool(skills []*Skill) *Tool {
 			skill, ok := byName[skillName]
 			if !ok {
 				return ToolOutcome{Result: fmt.Sprintf("no skill named %q. Available skills: %s",
-					skillName, strings.Join(skillNames(skills), ", ")), IsError: true}, nil
+					skillName, strings.Join(skillNames(all), ", ")), IsError: true}, nil
 			}
 			path, _ := stringArg(args, "path")
 			content, err := skill.Load(ctx, path)
@@ -99,10 +100,10 @@ func skillNames(skills []*Skill) []string {
 // <skill> per entry, carrying the name and description from the skill's
 // metadata. The bodies are not here — the model loads them with load_skill,
 // which is what keeps the catalog at a few dozen tokens a skill.
-func skillsSection(skills []*Skill) string {
+func skillsSection(skills SkillSet) string {
 	var b strings.Builder
 	b.WriteString("<available_skills>\n")
-	for _, skill := range skills {
+	for _, skill := range skills.All() {
 		b.WriteString("  <skill>\n    <name>")
 		b.WriteString(xmlEscape(skill.Name))
 		b.WriteString("</name>\n    <description>")

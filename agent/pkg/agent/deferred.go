@@ -119,7 +119,7 @@ func removeToolsTool() *mcp.Tool {
 // provider's fixed order.
 func (a AgentLoop) deferredTools() []*mcp.Tool {
 	var deferred []*mcp.Tool
-	for _, tool := range a.tools {
+	for _, tool := range a.toolsOrNil() {
 		if IsDeferredTool(tool.Metadata) {
 			deferred = append(deferred, tool.Metadata)
 		}
@@ -134,7 +134,7 @@ func (a AgentLoop) deferredTools() []*mcp.Tool {
 // activate; only the appended tail grows.
 func (a AgentLoop) requestTools(state *agentState) []*mcp.Tool {
 	var all []*mcp.Tool
-	for _, t := range a.tools {
+	for _, t := range a.toolsOrNil() {
 		all = append(all, t.Metadata)
 	}
 	all = append(all, taskToolSet{a.tasks}.All()...)

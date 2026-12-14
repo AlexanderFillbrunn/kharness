@@ -17,25 +17,25 @@ type Tool struct {
 	Invoke   func(ctx context.Context, args any) (ToolOutcome, error)
 }
 
-// ToolLoader resolves tools by source and name. Sources are the keys the
+// ToolResolver resolves tools by source and name. Sources are the keys the
 // process registered — "local", an MCP server's name, … — and name is the
 // tool's name within that source.
-type ToolLoader interface {
+type ToolResolver interface {
 	// Resolve returns one tool, or an error where the source or the name is
 	// unknown — a definition that names a tool nothing holds must fail, not
 	// silently offer fewer tools than it asked for.
 	Resolve(ctx context.Context, source, name string) (*Tool, error)
 	// All returns every tool of every source, in a fixed order.
 	All(ctx context.Context) ([]*Tool, error)
-	// AllFrom returns every tool of one source; an unknown source yields nil.
-	AllFrom(ctx context.Context, source string) ([]*Tool, error)
+	// ResolveFrom returns every tool of one source; an unknown source yields nil.
+	ResolveFrom(ctx context.Context, source string) ([]*Tool, error)
 }
 
-// MapToolLoaders is the default ToolLoader: each entry serves the source it
+// MapToolResolvers is the default ToolResolver: each entry serves the source it
 // is keyed by, and dispatches on the source argument of Resolve.
-type MapToolLoaders map[string]ToolLoader
+type MapToolResolvers map[string]ToolResolver
 
-func (m MapToolLoaders) Resolve(ctx context.Context, source, name string) (*Tool, error) {
+func (m MapToolResolvers) Resolve(ctx context.Context, source, name string) (*Tool, error) {
 	l, ok := m[source]
 	if !ok {
 		return nil, fmt.Errorf("no tool source %q is held by this process", source)
@@ -43,7 +43,7 @@ func (m MapToolLoaders) Resolve(ctx context.Context, source, name string) (*Tool
 	return l.Resolve(ctx, source, name)
 }
 
-func (m MapToolLoaders) All(ctx context.Context) ([]*Tool, error) {
+func (m MapToolResolvers) All(ctx context.Context) ([]*Tool, error) {
 	var all []*Tool
 	for _, l := range m {
 		tools, err := l.All(ctx)
@@ -55,7 +55,7 @@ func (m MapToolLoaders) All(ctx context.Context) ([]*Tool, error) {
 	return all, nil
 }
 
-func (m MapToolLoaders) AllFrom(ctx context.Context, source string) ([]*Tool, error) {
+func (m MapToolResolvers) ResolveFrom(ctx context.Context, source string) ([]*Tool, error) {
 	l, ok := m[source]
 	if !ok {
 		return nil, nil
@@ -63,17 +63,17 @@ func (m MapToolLoaders) AllFrom(ctx context.Context, source string) ([]*Tool, er
 	return l.All(ctx)
 }
 
-// SkillLoader resolves skills by source and name, the way ToolLoader does.
-type SkillLoader interface {
+// SkillResolver resolves skills by source and name, the way ToolResolver does.
+type SkillResolver interface {
 	Resolve(ctx context.Context, source, name string) (*Skill, error)
 	All(ctx context.Context) ([]*Skill, error)
-	AllFrom(ctx context.Context, source string) ([]*Skill, error)
+	ResolveFrom(ctx context.Context, source string) ([]*Skill, error)
 }
 
-// MapSkillLoaders is the default SkillLoader, dispatching on the source key.
-type MapSkillLoaders map[string]SkillLoader
+// MapSkillResolvers is the default SkillResolver, dispatching on the source key.
+type MapSkillResolvers map[string]SkillResolver
 
-func (m MapSkillLoaders) Resolve(ctx context.Context, source, name string) (*Skill, error) {
+func (m MapSkillResolvers) Resolve(ctx context.Context, source, name string) (*Skill, error) {
 	l, ok := m[source]
 	if !ok {
 		return nil, fmt.Errorf("no skill source %q is held by this process", source)
@@ -81,7 +81,7 @@ func (m MapSkillLoaders) Resolve(ctx context.Context, source, name string) (*Ski
 	return l.Resolve(ctx, source, name)
 }
 
-func (m MapSkillLoaders) All(ctx context.Context) ([]*Skill, error) {
+func (m MapSkillResolvers) All(ctx context.Context) ([]*Skill, error) {
 	var all []*Skill
 	for _, l := range m {
 		skills, err := l.All(ctx)
@@ -93,7 +93,7 @@ func (m MapSkillLoaders) All(ctx context.Context) ([]*Skill, error) {
 	return all, nil
 }
 
-func (m MapSkillLoaders) AllFrom(ctx context.Context, source string) ([]*Skill, error) {
+func (m MapSkillResolvers) ResolveFrom(ctx context.Context, source string) ([]*Skill, error) {
 	l, ok := m[source]
 	if !ok {
 		return nil, nil
@@ -116,17 +116,17 @@ type Task struct {
 	Controller common.TaskController
 }
 
-// TaskLoader resolves task kinds by source and name, the way ToolLoader does.
-type TaskLoader interface {
+// TaskResolver resolves task kinds by source and name, the way ToolResolver does.
+type TaskResolver interface {
 	Resolve(ctx context.Context, source, name string) (*Task, error)
 	All(ctx context.Context) ([]*Task, error)
-	AllFrom(ctx context.Context, source string) ([]*Task, error)
+	ResolveFrom(ctx context.Context, source string) ([]*Task, error)
 }
 
-// MapTaskLoaders is the default TaskLoader, dispatching on the source key.
-type MapTaskLoaders map[string]TaskLoader
+// MapTaskResolvers is the default TaskResolver, dispatching on the source key.
+type MapTaskResolvers map[string]TaskResolver
 
-func (m MapTaskLoaders) Resolve(ctx context.Context, source, name string) (*Task, error) {
+func (m MapTaskResolvers) Resolve(ctx context.Context, source, name string) (*Task, error) {
 	l, ok := m[source]
 	if !ok {
 		return nil, fmt.Errorf("no task source %q is held by this process", source)
@@ -134,7 +134,7 @@ func (m MapTaskLoaders) Resolve(ctx context.Context, source, name string) (*Task
 	return l.Resolve(ctx, source, name)
 }
 
-func (m MapTaskLoaders) All(ctx context.Context) ([]*Task, error) {
+func (m MapTaskResolvers) All(ctx context.Context) ([]*Task, error) {
 	var all []*Task
 	for _, l := range m {
 		tasks, err := l.All(ctx)
@@ -146,7 +146,7 @@ func (m MapTaskLoaders) All(ctx context.Context) ([]*Task, error) {
 	return all, nil
 }
 
-func (m MapTaskLoaders) AllFrom(ctx context.Context, source string) ([]*Task, error) {
+func (m MapTaskResolvers) ResolveFrom(ctx context.Context, source string) ([]*Task, error) {
 	l, ok := m[source]
 	if !ok {
 		return nil, nil

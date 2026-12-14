@@ -81,7 +81,11 @@ func WithMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfi
 		if err != nil {
 			return err
 		}
-		a.tools = append(a.tools, tools...)
+		var all []*Tool
+		if a.tools != nil {
+			all = a.tools.All()
+		}
+		a.tools = NewToolSet(append(all, tools...))
 		return nil
 	}
 }

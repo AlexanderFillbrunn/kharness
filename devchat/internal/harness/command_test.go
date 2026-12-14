@@ -312,11 +312,11 @@ func TestHelpListsEveryCommand(t *testing.T) {
 }
 
 // regTools returns a registry's tools as the slice NewAgentLoop takes.
-func regTools(t *testing.T, r *agent.ToolRegistry) []*agent.Tool {
+func regTools(t *testing.T, r *agent.ToolRegistry) agent.ToolSet {
 	t.Helper()
 	tools, err := r.All(context.Background())
 	if err != nil {
 		t.Fatalf("registry.All: %v", err)
 	}
-	return tools
+	return agent.NewToolSet(tools)
 }

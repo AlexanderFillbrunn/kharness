@@ -40,10 +40,10 @@ See references/branching.md for how branches are named.
 
 // A skill resolves by name, with its description from the SKILL.md frontmatter
 // — a folded scalar joined into one line.
-func TestFileSkillLoaderResolvesFrontmatter(t *testing.T) {
+func TestFileSkillResolverResolvesFrontmatter(t *testing.T) {
 	root := t.TempDir()
 	writeTestSkill(t, root)
-	source := NewFileSkillLoader(root)
+	source := NewFileSkillResolver(root)
 
 	skill, ok := source.get("git-workflow")
 	if !ok {
@@ -66,10 +66,10 @@ func TestFileSkillLoaderResolvesFrontmatter(t *testing.T) {
 
 // Loading reads the body where no path is given, and a reference file inside
 // the skill where one is — both fresh from disk on every call.
-func TestFileSkillLoaderLoadsBodyAndReferences(t *testing.T) {
+func TestFileSkillResolverLoadsBodyAndReferences(t *testing.T) {
 	root := t.TempDir()
 	writeTestSkill(t, root)
-	source := NewFileSkillLoader(root)
+	source := NewFileSkillResolver(root)
 	skill, _ := source.get("git-workflow")
 
 	body, err := skill.Load(context.Background(), "")
@@ -100,7 +100,7 @@ func TestFileSkillLoaderLoadsBodyAndReferences(t *testing.T) {
 
 // A path argument never reaches outside the skill: absolute paths and ..
 // escapes are refused, and so is a symlink that resolves out of the skill.
-func TestFileSkillLoaderConfinesThePath(t *testing.T) {
+func TestFileSkillResolverConfinesThePath(t *testing.T) {
 	root := t.TempDir()
 	writeTestSkill(t, root)
 	secret := filepath.Join(t.TempDir(), "secret.md")
@@ -110,7 +110,7 @@ func TestFileSkillLoaderConfinesThePath(t *testing.T) {
 	if err := os.Symlink(secret, filepath.Join(root, "git-workflow", "references", "leak.md")); err != nil {
 		t.Fatalf("symlink: %v", err)
 	}
-	source := NewFileSkillLoader(root)
+	source := NewFileSkillResolver(root)
 	skill, _ := source.get("git-workflow")
 
 	for _, path := range []string{
@@ -144,7 +144,7 @@ func TestParseFrontmatter(t *testing.T) {
 
 // All lists every skill folder under the root, so a definition can bind the
 // whole set with an empty skill name. A non-skill entry is skipped.
-func TestFileSkillLoaderAllListsTheRoot(t *testing.T) {
+func TestFileSkillResolverAllListsTheRoot(t *testing.T) {
 	root := t.TempDir()
 	writeTestSkill(t, root)
 	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
@@ -153,17 +153,17 @@ func TestFileSkillLoaderAllListsTheRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "stray.md"), []byte("not a skill"), 0o644); err != nil {
 		t.Fatalf("write stray: %v", err)
 	}
-	source := NewFileSkillLoader(root)
+	source := NewFileSkillResolver(root)
 	all := mustAll(t, source)
 	if len(all) != 1 || all[0].Name != "git-workflow" {
 		t.Errorf("All() = %v, want only git-workflow", all)
 	}
-	if got := mustAll(t, NewFileSkillLoader(filepath.Join(root, "missing"))); got != nil {
+	if got := mustAll(t, NewFileSkillResolver(filepath.Join(root, "missing"))); got != nil {
 		t.Errorf("All() on a missing root = %v, want nil", got)
 	}
 }
 
-func mustAll(t *testing.T, s *FileSkillLoader) []*agent.Skill {
+func mustAll(t *testing.T, s *FileSkillResolver) []*agent.Skill {
 	t.Helper()
 	all, err := s.All(context.Background())
 	if err != nil {

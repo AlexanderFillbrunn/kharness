@@ -14,7 +14,7 @@ import (
 // mcpTools returns a registry's tools' metadata, as the wire takes it.
 func mcpTools(t *testing.T, r *ToolRegistry) []*mcp.Tool {
 	t.Helper()
-	tools := regTools(t, r)
+	tools := regTools(t, r).All()
 	out := make([]*mcp.Tool, 0, len(tools))
 	for _, tool := range tools {
 		out = append(out, tool.Metadata)
@@ -33,13 +33,13 @@ func invokeReg(t *testing.T, r *ToolRegistry, name string, args any) (ToolOutcom
 }
 
 // regTools returns a registry's tools as the slice NewAgentLoop takes.
-func regTools(t *testing.T, r *ToolRegistry) []*Tool {
+func regTools(t *testing.T, r *ToolRegistry) ToolSet {
 	t.Helper()
 	tools, err := r.All(context.Background())
 	if err != nil {
 		t.Fatalf("registry.All: %v", err)
 	}
-	return tools
+	return NewToolSet(tools)
 }
 
 func registryWith(t *testing.T, name string, handler mcp.ToolHandler) *ToolRegistry {

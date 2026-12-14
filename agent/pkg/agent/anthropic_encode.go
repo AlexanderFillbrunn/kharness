@@ -1,10 +1,10 @@
 package agent
 
 import (
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"context"
 	"encoding/base64"
 	"fmt"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"strings"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
