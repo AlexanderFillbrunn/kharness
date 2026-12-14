@@ -532,20 +532,13 @@ func (a AgentLoop) launchTask(ctx context.Context, task *history.AsyncTask, stat
 	// log before the server can be told where to push, so an early push
 	// naming the runner's task ID always resolves.
 	if launch != nil && out.launched {
-		if pr, ok := controller.(pushRegistrar); ok {
+		if pr, ok := controller.(common.PushRegistrar); ok {
 			if err := pr.RegisterPush(ctx, common.TaskAddress{ExternalRef: launch.ExternalRef}); err != nil {
 				state.logger.WarnContext(ctx, "push registration failed", "task", task.ID, "error", err)
 			}
 		}
 	}
 	return nil
-}
-
-// pushRegistrar is implemented by task controllers that register a callback
-// URL for a launched task (the A2A webhook controller). The loop calls it
-// after the launch result is persisted, never before.
-type pushRegistrar interface {
-	RegisterPush(ctx context.Context, addr common.TaskAddress) error
 }
 
 // launchOutcome is what one launch produced: the verdict, and — when the

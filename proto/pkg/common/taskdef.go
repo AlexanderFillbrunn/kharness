@@ -89,6 +89,10 @@ type TaskLaunch struct {
 //
 // Cancel and ProvideInput may be called for a task that has already finished.
 // An implementation that cannot find the task returns an error.
+//
+// A controller may additionally implement PushRegistrar: the loop calls
+// RegisterPush right after a successful launch's launch-result event is
+// persisted, never before.
 type TaskController interface {
 	// Start launches one kind of task, named as the model named it, and
 	// returns as soon as the work is under way. It is handed the reference
@@ -114,6 +118,19 @@ type TaskController interface {
 	// replay taken before it called, and two callers holding an answer to the
 	// same question both read that the task was waiting.
 	ProvideInput(ctx context.Context, addr TaskAddress, requestID, input string) error
+}
+
+// PushRegistrar is an optional capability of a TaskController: a controller that
+// wants a callback URL registered for a launched task implements this, and
+// the loop calls RegisterPush immediately after the launch-result event
+// naming the task is persisted — so the external ref is already in the log
+// when the runner can first be told where to call back, and a callback
+// arriving at that instant still resolves against the log. The controller
+// holds its own callback URL; the address carries the external ref the
+// launch recorded. Registration is best-effort: an error is logged, the task
+// is not failed.
+type PushRegistrar interface {
+	RegisterPush(ctx context.Context, addr TaskAddress) error
 }
 
 // NotificationClass is the declaration of one named class of notification a

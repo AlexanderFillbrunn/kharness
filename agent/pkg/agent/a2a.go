@@ -329,12 +329,12 @@ func (c *webhookController) Start(ctx context.Context, name string, ref common.T
 	return &common.TaskLaunch{ExternalRef: externalRef, Response: res}, nil
 }
 
-// RegisterPush registers the push URL for a launched task. The loop calls it
-// only after the launch result is persisted, so the external ref is already
-// in the log when the server starts pushing — a notification naming the
-// server's task ID then resolves even if it arrives the instant the config
-// is set. Best-effort: a server without push support still runs the task, it
-// just never notifies. No-op when no push URL is configured (stream mode).
+// RegisterPush implements common.PushRegistrar: the loop calls it only after the
+// launch result is persisted, so the external ref is already in the log when
+// the server starts pushing — a notification naming the server's task ID
+// then resolves even if it arrives the instant the config is set.
+// Best-effort: a server without push support still runs the task, it just
+// never notifies. No-op when no push URL is configured (stream mode).
 func (c *webhookController) RegisterPush(ctx context.Context, addr common.TaskAddress) error {
 	if c.pushURL == "" || addr.ExternalRef == "" {
 		return nil
