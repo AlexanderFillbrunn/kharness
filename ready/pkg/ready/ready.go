@@ -20,6 +20,7 @@ import (
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
+	"fillbrunn.ai/kube-agent/ready/pkg/builtin"
 )
 
 // Store is the log an agent runs on: write, read, and the cancel checks the
@@ -373,4 +374,11 @@ func (s taskSetView) Cancel(ctx context.Context, addr common.TaskAddress, reason
 
 func (s taskSetView) ProvideInput(ctx context.Context, addr common.TaskAddress, requestID, input string) error {
 	return s.controller().ProvideInput(ctx, addr, requestID, input)
+}
+
+// BuiltinResolver returns the builtin tool set (read/write/edit/bash/grep/find/ls,
+// mirroring Pi) as one tool source, rooted at cwd. Register it in a
+// MapToolResolvers under builtin.SourceName alongside any local tools.
+func BuiltinResolver(cwd string) agent.ToolResolver {
+	return builtin.Resolver(cwd)
 }

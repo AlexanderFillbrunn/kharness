@@ -504,6 +504,7 @@ func taskEventView(ev *events.Event) (TaskEventView, bool) {
 	}
 	return view, true
 }
+
 // arcActor returns the actor that opened the arc, for per-actor resolution:
 // the credential and the media store of a run belong to whoever asked. A
 // task-opened arc carries the task event's actor; an arc with none resolves
