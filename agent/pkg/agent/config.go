@@ -2,9 +2,10 @@ package agent
 
 import (
 	"errors"
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"log/slog"
+
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )

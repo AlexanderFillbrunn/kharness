@@ -64,7 +64,7 @@ func (f *FileResolver) ResolveAgent(ctx context.Context, _ string) (agent.AgentS
 		return agent.AgentSpec{}, err
 	}
 
-	spec, err := buildSpec(ctx, def, f.tools, f.skills, f.tasks, f.models, f.catalog, f.secrets, f.options...)
+	spec, err := buildSpec(ctx, def, f.tools, f.skills, f.tasks, f.catalog, f.secrets, f.options...)
 	if err != nil {
 		return agent.AgentSpec{}, fmt.Errorf("the agent in %s does not build: %w", f.path, err)
 	}
@@ -110,7 +110,7 @@ func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, sessionM
 
 // buildAgent turns a definition into the agent that runs it, using the
 // sources the process holds. Shared by FileResolver and CatalogResolver.
-func buildSpec(ctx context.Context, def AgentDefinition, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (agent.AgentSpec, error) {
+func buildSpec(ctx context.Context, def AgentDefinition, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (agent.AgentSpec, error) {
 	if def.Model == "" {
 		return agent.AgentSpec{}, errors.New("the definition names no model to ask")
 	}

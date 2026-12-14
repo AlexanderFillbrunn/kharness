@@ -68,6 +68,8 @@ func (a *AgentLoop) invokeTool(ctx context.Context, name string, args any) (Tool
 
 type AgentLoop struct {
 	config *AgentConfig
+
+	// tools is the set of tools the agent can execute.
 	tools  ToolSet
 
 	// The model is not held here: it is resolved per run by the worker, with
@@ -82,10 +84,7 @@ type AgentLoop struct {
 	// configured with no skills, in which case the tool is not offered.
 	skills SkillSet
 
-	// tasks is the set of task kinds the agent's definition names: what the
-	// tool surface is built from. Runs never start tasks through it — a
-	// run's controller is RunOptions.Controller, which the worker binds to
-	// the work item's session. Nil for an agent that offers no tasks.
+	// tasks is the set of task kinds the agent can invoke.
 	tasks TaskSet
 
 	// taskController reaches running tasks when a run brings no controller of its own.

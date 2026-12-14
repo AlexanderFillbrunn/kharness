@@ -196,9 +196,9 @@ type builtAgent struct {
 	revision time.Time
 }
 
-// agentFor returns the cached agent for id, building it from the spec when
+// loopFor returns the cached agent for id, building it from the spec when
 // there is none yet or the spec's revision moved past the cached one.
-func (w *ArcWorker) agentFor(ctx context.Context, id string, spec AgentSpec) (*AgentLoop, error) {
+func (w *ArcWorker) loopFor(id string, spec AgentSpec) (*AgentLoop, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if b, ok := w.agents[id]; ok && !spec.Revision.After(b.revision) {
@@ -264,7 +264,7 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 		log.ErrorContext(ctx, "could not resolve the agent", "error", err)
 		return false, fmt.Errorf("resolve agent %s for arc %s: %w", agentID, ref, err)
 	}
-	agent, err := w.agentFor(ctx, agentID, spec)
+	loop, err := w.loopFor(agentID, spec)
 	if err != nil {
 		log.ErrorContext(ctx, "could not build the agent", "error", err)
 		return false, fmt.Errorf("build agent %s for arc %s: %w", agentID, ref, err)
@@ -273,12 +273,12 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 	// the batch when this read carried it, from the fold when a snapshot
 	// already covered it. A trigger a snapshot swallowed without its fold
 	// carrying it gets one full read.
-	if triggerSeq > 0 && !agent.FireTriggerHook(ctx, h, folded, triggerSeq) {
+	if triggerSeq > 0 && !loop.FireTriggerHook(ctx, h, folded, triggerSeq) {
 		h, snapInfo, folded, err = w.arcHistoryWith(ctx, ref, common.ReadOptions{After: -1})
 		if err != nil {
 			return false, err
 		}
-		agent.FireTriggerHook(ctx, h, folded, triggerSeq)
+		loop.FireTriggerHook(ctx, h, folded, triggerSeq)
 	}
 	// The session the work item names is stamped onto everything the run
 	// writes and every task ref it hands out, here where the session is
@@ -309,7 +309,7 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 		History:      h,
 		ArcID:        ref.ArcID,
 		Modes:        w.modes,
-		Tokens:       w.tokenSink(ctx, ref),
+		Tokens:       w.tokenSink(ref),
 		SessionMedia: sessionMedia,
 		LLM:          runLLM,
 		OnCompactionDue: func(notifyCtx context.Context, requestID string) {
@@ -319,7 +319,7 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 	if w.tasks != nil {
 		runOpts.Controller = common.InSession(ref.SessionID, w.tasks)
 	}
-	runErr := agent.Run(ctx, runOpts)
+	runErr := loop.Run(ctx, runOpts)
 	log.DebugContext(ctx, "work item done", "error", runErr)
 	// The save point of a work item: once the run is over, never inside it.
 	// The run folded into h as it went, so h is at the log's head now. A save
@@ -399,7 +399,7 @@ func (w *ArcWorker) watchForCancel(ctx context.Context, ref common.ArcRef) (cont
 //
 // It is nil for a worker nobody is watching, which is what stops the agent
 // paying for a sink that discards.
-func (w *ArcWorker) tokenSink(ctx context.Context, ref common.ArcRef) common.Sink[Token] {
+func (w *ArcWorker) tokenSink(ref common.ArcRef) common.Sink[Token] {
 	if w.tokens == nil {
 		return nil
 	}
