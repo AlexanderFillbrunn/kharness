@@ -207,12 +207,8 @@ func TestAnAgentInheritsTheWorkersLogger(t *testing.T) {
 	seedWorkedArc(t, store)
 
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}
-	ag, err := NewAgentLoop(nil)
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
 	var buf bytes.Buffer
-	worker, err := NewArcWorker(store, store, NewFixedResolverFromLoop(ag), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithLogger(bufferLogger(&buf)))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: &AgentConfig{}}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithLogger(bufferLogger(&buf)))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -237,12 +233,8 @@ func TestAnExplicitAgentLoggerWinsOverTheWorkers(t *testing.T) {
 
 	var agentBuf bytes.Buffer
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}
-	ag, err := NewAgentLoop(nil, WithLogging(bufferLogger(&agentBuf)))
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
 	var workerBuf bytes.Buffer
-	worker, err := NewArcWorker(store, store, NewFixedResolverFromLoop(ag), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithLogger(bufferLogger(&workerBuf)))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: &AgentConfig{}, Options: []AgentOption{WithLogging(bufferLogger(&agentBuf))}}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithLogger(bufferLogger(&workerBuf)))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

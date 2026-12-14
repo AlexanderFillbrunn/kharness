@@ -50,25 +50,6 @@ func NewFixedResolver(spec AgentSpec) *FixedResolver {
 	return &FixedResolver{spec: spec}
 }
 
-// NewFixedResolverFromLoop answers every id with a spec built from an already
-// built agent, for callers that hold the loop rather than its parts.
-func NewFixedResolverFromLoop(loop *AgentLoop) *FixedResolver {
-	opts := []AgentOption{WithTools(loop.tools), WithHooks(loop.hooks)}
-	if loop.logger != nil {
-		opts = append(opts, WithLogging(loop.logger))
-	}
-	if loop.skills != nil {
-		opts = append(opts, WithSkills(loop.skills))
-	}
-	if loop.tasks != nil {
-		opts = append(opts, WithTasks(loop.tasks))
-	}
-	if len(loop.interruptSpecs) > 0 {
-		opts = append(opts, WithInterrupts(loop.interruptSpecs))
-	}
-	return &FixedResolver{spec: AgentSpec{Config: loop.Config(), Options: opts}}
-}
-
 // ResolveAgent returns the spec, whatever the id.
 func (f *FixedResolver) ResolveAgent(_ context.Context, _ string) (AgentSpec, error) {
 	if f.spec.Config == nil {

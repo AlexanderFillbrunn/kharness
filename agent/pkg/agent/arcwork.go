@@ -41,8 +41,7 @@ type ArcWorker struct {
 
 	// agents is the worker's cache of built agents, keyed by the id the work
 	// item named, with the revision each was built from — a changed
-	// definition rebuilds, an unchanged one is reused. Owning the cache here
-	// (not in a resolver) keeps one arc on one consistent agent.
+	// definition rebuilds, an unchanged one is reused.
 	mu     sync.Mutex
 	agents map[string]builtAgent
 

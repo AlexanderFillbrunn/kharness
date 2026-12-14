@@ -38,9 +38,6 @@ func (a *AgentLoop) toolsOrNil() []*Tool {
 	return a.tools.All()
 }
 
-// Config returns the agent's config.
-func (a *AgentLoop) Config() *AgentConfig { return a.config }
-
 // getTool returns one of the agent's tools by name.
 func (a *AgentLoop) getTool(name string) (*Tool, bool) {
 	if a.tools == nil {
@@ -70,7 +67,7 @@ type AgentLoop struct {
 	config *AgentConfig
 
 	// tools is the set of tools the agent can execute.
-	tools  ToolSet
+	tools ToolSet
 
 	// The model is not held here: it is resolved per run by the worker, with
 	// the run's actor and session, and arrives as RunOptions.LLM. An agent

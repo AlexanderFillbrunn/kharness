@@ -185,11 +185,15 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 		opt(c)
 	}
 
-	ag, err := agent.NewAgentLoop(buildConfig(spec), append([]agent.AgentOption{agent.WithTools(spec.Tools)}, specAgentOpts(spec, c.hooks)...)...)
-	if err != nil {
+	// The agent is built from the config and options the spec resolves to, so
+	// the resolver answers with them directly; the loop is built once here to
+	// refuse a spec no agent can run, and per work item by the worker.
+	cfg := buildConfig(spec)
+	agentOpts := append([]agent.AgentOption{agent.WithTools(spec.Tools)}, specAgentOpts(spec, c.hooks)...)
+	if _, err := agent.NewAgentLoop(cfg, agentOpts...); err != nil {
 		return nil, err
 	}
-	c.resolver = agent.NewFixedResolverFromLoop(ag)
+	c.resolver = agent.NewFixedResolver(agent.AgentSpec{Config: cfg, Options: agentOpts})
 	if spec.Compaction.Method != "" {
 		c.compactor = specCompactionResolver{spec: spec, models: models, secrets: c.secrets}
 	}

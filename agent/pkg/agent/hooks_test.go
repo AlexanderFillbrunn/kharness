@@ -1297,11 +1297,10 @@ func TestEveryHookFiresTheExpectedNumberOfTimes(t *testing.T) {
 		toolCallReply("call_x", "read_a", map[string]any{"x": 2}),
 		finalReply("done"),
 	}}
-	agent, err := NewAgentLoop(nil, WithTools(regTools(t, registry)), WithHooks(hooks))
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
-	worker, err := NewArcWorker(store, store, NewFixedResolverFromLoop(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{
+		Config:  &AgentConfig{},
+		Options: []AgentOption{WithTools(regTools(t, registry)), WithHooks(hooks)},
+	}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1380,11 +1379,7 @@ func TestTriggerHookFiresForTheNamedEventNotTheTail(t *testing.T) {
 		AfterTaskEvent:         func(_ context.Context, v TaskEventView) { taskEvents = append(taskEvents, v) },
 	}
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done"), finalReply("done")}}
-	agent, err := NewAgentLoop(nil, WithHooks(hooks))
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
-	worker, err := NewArcWorker(store, store, NewFixedResolverFromLoop(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: &AgentConfig{}, Options: []AgentOption{WithHooks(hooks)}}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1442,11 +1437,7 @@ func TestTriggerHookResolvesFromTheFoldUnderASnapshot(t *testing.T) {
 		AfterInterruptResponse: func(_ context.Context, v InterruptResponseView) { responses = append(responses, v) },
 	}
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("done")}}
-	agent, err := NewAgentLoop(nil, WithHooks(hooks))
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
-	worker, err := NewArcWorker(store, store, NewFixedResolverFromLoop(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: &AgentConfig{}, Options: []AgentOption{WithHooks(hooks)}}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -1524,11 +1515,7 @@ func TestTriggerSwallowedByAnotherArcsSnapshotGetsAFullRead(t *testing.T) {
 	var responses []InterruptResponseView
 	hooks := Hooks{AfterInterruptResponse: func(_ context.Context, v InterruptResponseView) { responses = append(responses, v) }}
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("two done"), finalReply("one done")}}
-	agent, err := NewAgentLoop(nil, WithHooks(hooks))
-	if err != nil {
-		t.Fatalf("NewAgentLoop: %v", err)
-	}
-	worker, err := NewArcWorker(store, store, NewFixedResolverFromLoop(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
+	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{Config: &AgentConfig{}, Options: []AgentOption{WithHooks(hooks)}}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, WithSnapshotPolicy(SnapshotPolicy{Enabled: true}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
