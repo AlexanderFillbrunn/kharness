@@ -94,8 +94,10 @@ func taskSliceOf(ctl common.TaskController, metas []common.TaskMetadata) []*Task
 	for _, m := range metas {
 		m := m
 		out = append(out, &Task{
-			Metadata:   m,
-			Invoke:     func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) { return ctl.Start(ctx, m.Name, ref, args) },
+			Metadata: m,
+			Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
+				return ctl.Start(ctx, m.Name, ref, args)
+			},
 			Controller: ctl,
 		})
 	}
