@@ -127,7 +127,7 @@ func TestReadOnlyCallsRunInOneParallelWave(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	llm := scriptedCalls(calls)
-	agent, err := NewAgentLoop(&AgentConfig{}, regTools(t, parallelRegistry(t, true, tools)))
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTools(regTools(t, parallelRegistry(t, true, tools))))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -233,7 +233,7 @@ func TestWritesStaySequentialAroundReadWaves(t *testing.T) {
 	}
 	persistor := &fakePersistor{next: 1}
 	llm := scriptedCalls(calls)
-	agent, err := NewAgentLoop(&AgentConfig{}, regTools(t, registry))
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTools(regTools(t, registry)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestWaveCapChunksAReadRun(t *testing.T) {
 		calls = append(calls, LLMToolCall{VendorID: fmt.Sprintf("call_%d", i), ToolName: fmt.Sprintf("read_%d", i)})
 	}
 	llm := scriptedCalls(calls)
-	agent, err := NewAgentLoop(&AgentConfig{MaxParallelToolCalls: 2}, regTools(t, parallelRegistry(t, true, tools)))
+	agent, err := NewAgentLoop(&AgentConfig{MaxParallelToolCalls: 2}, WithTools(regTools(t, parallelRegistry(t, true, tools))))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestAParallelWaveSurvivesOneCallFailing(t *testing.T) {
 		{VendorID: "call_2", ToolName: "read_bad"},
 	}
 	llm := scriptedCalls(calls)
-	agent, err := NewAgentLoop(&AgentConfig{}, regTools(t, parallelRegistry(t, true, tools)))
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTools(regTools(t, parallelRegistry(t, true, tools))))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -416,7 +416,7 @@ func TestConcurrentSettlementsFoldInSeqOrder(t *testing.T) {
 		calls = append(calls, LLMToolCall{VendorID: fmt.Sprintf("call_%d", i), ToolName: fmt.Sprintf("read_%d", i)})
 	}
 	llm := scriptedCalls(calls)
-	agent, err := NewAgentLoop(&AgentConfig{MaxParallelToolCalls: -1}, regTools(t, parallelRegistry(t, true, tools)))
+	agent, err := NewAgentLoop(&AgentConfig{MaxParallelToolCalls: -1}, WithTools(regTools(t, parallelRegistry(t, true, tools))))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

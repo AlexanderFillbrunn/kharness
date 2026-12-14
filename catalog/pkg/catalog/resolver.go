@@ -34,7 +34,7 @@ type FileResolver struct {
 
 	mu      sync.Mutex
 	modTime time.Time
-	agent   *agent.AgentLoop
+	spec    *agent.AgentSpec
 }
 
 // NewFileResolver reads an agent definition from the file at path, building
@@ -47,30 +47,31 @@ func NewFileResolver(path string, tools agent.ToolResolver, skills agent.SkillRe
 
 // ResolveAgent returns the agent the settings file describes, reading it
 // again only if it changed since the last read.
-func (f *FileResolver) ResolveAgent(ctx context.Context, _ string) (*agent.AgentLoop, error) {
+func (f *FileResolver) ResolveAgent(ctx context.Context, _ string) (agent.AgentSpec, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	info, err := os.Stat(f.path)
 	if err != nil {
-		return nil, fmt.Errorf("read agent definition %s: %w", f.path, err)
+		return agent.AgentSpec{}, fmt.Errorf("read agent definition %s: %w", f.path, err)
 	}
-	if f.agent != nil && !info.ModTime().After(f.modTime) {
-		return f.agent, nil
+	if f.spec != nil && !info.ModTime().After(f.modTime) {
+		return *f.spec, nil
 	}
 
 	def, err := f.loadDefinition()
 	if err != nil {
-		return nil, err
+		return agent.AgentSpec{}, err
 	}
 
-	agentLoop, err := buildAgent(ctx, def, f.tools, f.skills, f.tasks, f.models, f.catalog, f.secrets, f.options...)
+	spec, err := buildSpec(ctx, def, f.tools, f.skills, f.tasks, f.models, f.catalog, f.secrets, f.options...)
 	if err != nil {
-		return nil, fmt.Errorf("the agent in %s does not build: %w", f.path, err)
+		return agent.AgentSpec{}, fmt.Errorf("the agent in %s does not build: %w", f.path, err)
 	}
+	spec.Revision = info.ModTime()
 	f.modTime = info.ModTime()
-	f.agent = agentLoop
-	return agentLoop, nil
+	f.spec = &spec
+	return spec, nil
 }
 
 // loadDefinition reads and parses the settings file. The caller holds f.mu.
@@ -109,26 +110,26 @@ func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, sessionM
 
 // buildAgent turns a definition into the agent that runs it, using the
 // sources the process holds. Shared by FileResolver and CatalogResolver.
-func buildAgent(ctx context.Context, def AgentDefinition, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (*agent.AgentLoop, error) {
+func buildSpec(ctx context.Context, def AgentDefinition, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (agent.AgentSpec, error) {
 	if def.Model == "" {
-		return nil, errors.New("the definition names no model to ask")
+		return agent.AgentSpec{}, errors.New("the definition names no model to ask")
 	}
 	selectedTools, err := SelectTools(ctx, def.Tools, tools)
 	if err != nil {
-		return nil, err
+		return agent.AgentSpec{}, err
 	}
-	opts := options
+	opts := append(slices.Clone(options), agent.WithTools(selectedTools))
 	if len(def.Skills) > 0 {
 		selectedSkills, err := SelectSkills(ctx, def.Skills, skills)
 		if err != nil {
-			return nil, err
+			return agent.AgentSpec{}, err
 		}
 		opts = append(slices.Clone(opts), agent.WithSkills(selectedSkills))
 	}
 	if len(def.Tasks) > 0 {
 		selectedTasks, err := SelectTasks(ctx, def.Tasks, tasks)
 		if err != nil {
-			return nil, err
+			return agent.AgentSpec{}, err
 		}
 		opts = append(slices.Clone(opts), agent.WithTasks(selectedTasks))
 	}
@@ -140,8 +141,9 @@ func buildAgent(ctx context.Context, def AgentDefinition, tools agent.ToolResolv
 	// The model is not resolved here: the worker resolves one per run, with
 	// the run's actor and session (ResolveModel). The compactor the method
 	// names is not built here either: the agent only checks budgets and
-	// writes records, and ResolveCompaction equips the worker.
-	return agent.NewAgentLoop(config, selectedTools, opts...)
+	// writes records, and ResolveCompaction equips the worker. The worker
+	// builds the agent from the returned spec and caches it.
+	return agent.AgentSpec{Config: config, Options: opts}, nil
 }
 
 // enrichConfig resolves a definition into the enriched AgentConfig handed to

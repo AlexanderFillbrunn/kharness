@@ -385,7 +385,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(model.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, regTools(t, registry), agent.WithInterrupts([]agent.InterruptSpec{{
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, agent.WithTools(regTools(t, registry)), agent.WithInterrupts([]agent.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user one or more questions",
 		RequestSchema: questionsContext()["questions"],
@@ -394,7 +394,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolverFromLoop(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -559,11 +559,11 @@ func TestPlainTextWithFormPendingAndControlCase(t *testing.T) {
 	// A turn needs a worker; the stub model answers one reply.
 	server := stubModel(t, sse(`data: {"id":"c1","model":"gpt-5","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`))
 	llm := agent.NewOpenAIChat("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{}, nil)
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{})
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolver(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(m.session.persistor, store, agent.NewFixedResolverFromLoop(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -732,7 +732,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAIChat("k", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(server.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, regTools(t, registry), agent.WithInterrupts([]agent.InterruptSpec{{
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, agent.WithTools(regTools(t, registry)), agent.WithInterrupts([]agent.InterruptSpec{{
 		Name:          "ask_user",
 		Description:   "Ask the user",
 		RequestSchema: map[string]any{"type": "object"},
@@ -743,7 +743,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 
 	msgs := make(chan tea.Msg, 1000)
 	persistor := common.PublishEvents(common.MintIdentity(common.GuardCancellation(store, store)), queueSink{msgs})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolverFromLoop(chat), inmeminfra.NewMemArcLease(), inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

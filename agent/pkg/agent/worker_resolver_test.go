@@ -13,12 +13,12 @@ import (
 
 func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
 	llm := &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	lease := inmeminfra.NewMemArcLease()
-	worker, err := NewArcWorker(&logStore{}, &logStore{}, NewFixedResolver(agent), lease, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
+	worker, err := NewArcWorker(&logStore{}, &logStore{}, NewFixedResolverFromLoop(agent), lease, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -40,11 +40,11 @@ func TestWorkRefusesAnItemNamingNoAgent(t *testing.T) {
 func TestARunStampsItsEventsWithTheWorkItemsAgent(t *testing.T) {
 	store := runningTaskStore(t)
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	worker, err := NewArcWorker(store, store, NewFixedResolver(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
+	worker, err := NewArcWorker(store, store, NewFixedResolverFromLoop(agent), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}
@@ -73,8 +73,8 @@ func (r refusingResolver) ResolveModel(context.Context, string, users.Actor, com
 	return nil, r.err
 }
 
-func (r refusingResolver) ResolveAgent(context.Context, string) (*AgentLoop, error) {
-	return nil, r.err
+func (r refusingResolver) ResolveAgent(context.Context, string) (AgentSpec, error) {
+	return AgentSpec{}, r.err
 }
 
 func TestAnUnresolvableAgentFailsTheWork(t *testing.T) {
@@ -91,13 +91,13 @@ func TestAnUnresolvableAgentFailsTheWork(t *testing.T) {
 // was resolved under, so a test can see whose arc the worker put on the
 // context.
 type actorRecordingResolver struct {
-	agent *AgentLoop
-	got   users.Actor
+	spec AgentSpec
+	got  users.Actor
 }
 
-func (r *actorRecordingResolver) ResolveAgent(ctx context.Context, _ string) (*AgentLoop, error) {
+func (r *actorRecordingResolver) ResolveAgent(ctx context.Context, _ string) (AgentSpec, error) {
 	r.got = users.ActorFrom(ctx)
-	return r.agent, nil
+	return r.spec, nil
 }
 
 // The worker derives the arc's actor from the log — a queued item's context
@@ -113,11 +113,11 @@ func TestWorkPutsTheArcsActorOnTheContextForTheResolver(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("persist: %v", err)
 	}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	resolver := &actorRecordingResolver{agent: agent}
+	resolver := &actorRecordingResolver{spec: AgentSpec{Config: agent.Config()}}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
 	worker, err := NewArcWorker(store, store, resolver, inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil)
 	if err != nil {
@@ -136,28 +136,28 @@ func TestWorkPutsTheArcsActorOnTheContextForTheResolver(t *testing.T) {
 func TestNewArcWorkerRefusesANilLease(t *testing.T) {
 	store := &logStore{}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
-	ag, err := NewAgentLoop(nil, nil)
+	ag, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
-	if _, err := NewArcWorker(store, store, NewFixedResolver(ag), nil, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil); err == nil {
+	if _, err := NewArcWorker(store, store, NewFixedResolverFromLoop(ag), nil, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil); err == nil {
 		t.Fatal("NewArcWorker with a nil lease succeeded, want a refusal")
 	}
 }
 
 // recordingSecrets records the actor and key of every Get, so a test can see
 func TestChainResolversFirstHitWins(t *testing.T) {
-	ag, err := NewAgentLoop(nil, nil)
+	ag, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 	// The first resolver has no agent and errors; the second's agent wins.
-	chain := ChainResolvers(NewFixedResolver(nil), NewFixedResolver(ag))
+	chain := ChainResolvers(NewFixedResolver(AgentSpec{}), NewFixedResolverFromLoop(ag))
 	got, err := chain.ResolveAgent(context.Background(), "any")
-	if err != nil || got != ag {
-		t.Fatalf("chain = %v, %v; want the second resolver's agent", got, err)
+	if err != nil || got.Config != ag.Config() {
+		t.Fatalf("chain = %v, %v; want the second resolver's spec", got, err)
 	}
-	if _, err := ChainResolvers(NewFixedResolver(nil)).ResolveAgent(context.Background(), "any"); err == nil {
+	if _, err := ChainResolvers(NewFixedResolver(AgentSpec{})).ResolveAgent(context.Background(), "any"); err == nil {
 		t.Error("a chain whose resolvers all fail was not an error")
 	}
 }

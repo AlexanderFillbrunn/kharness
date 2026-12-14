@@ -76,13 +76,13 @@ func TestTurnWritesAWholeArc(t *testing.T) {
 	shown := newTranscript()
 	var tokens strings.Builder
 	llm := agent.NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(model.URL))
-	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, regTools(t, registry))
+	chat, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: "be terse"}, agent.WithTools(regTools(t, registry)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := common.PublishEvents(common.MintIdentity(store), captureEvents{shown: shown})
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolverFromLoop(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil,
 		agent.WithTokenSink(captureTokens{text: &tokens}))
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
@@ -199,13 +199,13 @@ func TestSecondTurnReplaysTheFirst(t *testing.T) {
 		t.Fatalf("registerFakeTools: %v", err)
 	}
 	llm := agent.NewOpenAIChat("test-key", "gpt-5", inmeminfra.NewMemMediaStore(), agent.WithBaseURL(recorder.URL))
-	chat, err := agent.NewAgentLoop(nil, regTools(t, registry))
+	chat, err := agent.NewAgentLoop(nil, agent.WithTools(regTools(t, registry)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
 	persistor := common.MintIdentity(store)
-	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolverFromLoop(chat), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)
 	}

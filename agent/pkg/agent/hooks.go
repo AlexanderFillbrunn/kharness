@@ -959,12 +959,16 @@ type TaskEventView struct {
 	Seq        int
 }
 
-// fireTriggerHook fires the continuation hook for the one event a work item
+// FireTriggerHook fires the continuation hook for the one event a work item
 // names as its trigger: from the folded batch when the read carried the
 // event, otherwise from the fold itself. It reports whether the trigger was
 // found at all, so the caller can fall back to a full read when a snapshot
 // covered the event without its fold carrying it.
-func fireTriggerHook(ctx context.Context, hooks Hooks, h *history.History, evs []*events.Event, seq int) bool {
+//
+// Whether the event was already processed is the caller's business — the
+// worker keeps the trigger seq it last fired for — this method only fires.
+func (a *AgentLoop) FireTriggerHook(ctx context.Context, h *history.History, evs []*events.Event, seq int) bool {
+	hooks := a.hooks
 	if hooks.AfterTaskResult == nil && hooks.AfterTaskEvent == nil && hooks.AfterInterruptResponse == nil {
 		return true
 	}

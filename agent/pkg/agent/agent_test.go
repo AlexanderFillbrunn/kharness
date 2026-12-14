@@ -71,7 +71,7 @@ func TestRecordResponseNamesThePersistedMessage(t *testing.T) {
 	h := userArcHistory(t)
 	persistor := &fakePersistor{next: 1}
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestRunCallsToolsAndClosesTheArc(t *testing.T) {
 	}}
 
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgentLoop(&AgentConfig{}, regTools(t, registry))
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTools(regTools(t, registry)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestRunSettlesABrokenToolAsFailed(t *testing.T) {
 	}}
 
 	persistor := &fakePersistor{next: 1}
-	agent, err := NewAgentLoop(nil, regTools(t, registry))
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, registry)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -253,7 +253,7 @@ func TestRunSettlesABrokenToolAsFailed(t *testing.T) {
 func TestNewAgentBuildsWithoutAModel(t *testing.T) {
 	// The model is resolved per run (RunOptions.LLM), so an agent builds
 	// without one.
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestNewAgentBuildsWithoutAModel(t *testing.T) {
 // everything it decided would be lost the moment it decided it.
 func TestRunRequiresAPersistor(t *testing.T) {
 	llm := &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -284,7 +284,7 @@ func runFailing(t *testing.T, failure error) *history.History {
 	t.Helper()
 	persistor := &fakePersistor{next: 1}
 	llm := &scriptedLLM{failure: failure}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -361,7 +361,7 @@ func TestALaterTurnIsToldTheArcFailed(t *testing.T) {
 func TestACancelledRunRecordsNothing(t *testing.T) {
 	persistor := &fakePersistor{next: 1}
 	llm := &scriptedLLM{failure: fmt.Errorf("calling the model: %w", context.Canceled)}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -396,7 +396,7 @@ func TestAnUnrecordableFailureKeepsItsCause(t *testing.T) {
 	failure := errors.New("model not found")
 	persistor := &brokenPersistor{fakePersistor: fakePersistor{next: 1}}
 	llm := &scriptedLLM{failure: failure}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -432,7 +432,7 @@ func TestAHandlerThatReturnsUnderCancellationIsStillRecorded(t *testing.T) {
 
 	persistor := &fakePersistor{next: 1}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{{VendorID: "call_abc", ToolName: "restart_deployment"}}}}}
-	agent, err := NewAgentLoop(nil, regTools(t, registry))
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, registry)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -478,7 +478,7 @@ func TestAToolResultIsWrittenAfterTheContextIsCancelled(t *testing.T) {
 
 	persistor := &contextPersistor{fakePersistor: fakePersistor{next: 1}}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{{VendorID: "call_abc", ToolName: "restart_deployment"}}}}}
-	agent, err := NewAgentLoop(nil, regTools(t, registry))
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, registry)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -511,7 +511,7 @@ func (p *batchPersistor) Persist(ctx context.Context, evs ...*events.Event) ([]*
 func TestAReplyAndItsCallsAreOneWrite(t *testing.T) {
 	persistor := &batchPersistor{fakePersistor: fakePersistor{next: 1}}
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -584,7 +584,7 @@ func TestAReplyKeepsItsCallsWhenTheRunIsCancelled(t *testing.T) {
 	})
 
 	persistor := &contextPersistor{fakePersistor: fakePersistor{next: 1}}
-	agent, err := NewAgentLoop(nil, regTools(t, registry))
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, registry)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -641,7 +641,7 @@ func recoverAbandoned(t *testing.T, annotations *mcp.ToolAnnotations) (*history.
 	}
 
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "done"}}}
-	agent, err := NewAgentLoop(nil, regTools(t, registry))
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, registry)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -766,7 +766,7 @@ func TestATaskResultAfterTheLastReplyClosesTheOriginArc(t *testing.T) {
 	h := awaitedTaskArc(t, 5)
 	persistor := &fakePersistor{next: 10}
 	llm := &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -791,7 +791,7 @@ func TestAResultOpenedArcGetsTheModelATurn(t *testing.T) {
 	h := awaitedTaskArc(t, 6)
 	persistor := &fakePersistor{next: 10}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "the audit found 3 things"}}}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -855,7 +855,7 @@ func TestAnAskOpenedArcGetsTheModelATurn(t *testing.T) {
 	h := waitingTaskArc(t, 5, false)
 	persistor := &fakePersistor{next: 10}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", Content: "which namespace should I audit?"}}}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -880,7 +880,7 @@ func TestAnAskDoesNotHoldTheOriginArcOpen(t *testing.T) {
 	h := waitingTaskArc(t, 5, true)
 	persistor := &fakePersistor{next: 10}
 	llm := &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, nil)
+	agent, err := NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

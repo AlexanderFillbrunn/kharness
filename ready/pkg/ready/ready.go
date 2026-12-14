@@ -185,11 +185,11 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 		opt(c)
 	}
 
-	ag, err := agent.NewAgentLoop(buildConfig(spec), spec.Tools, specAgentOpts(spec, c.hooks)...)
+	ag, err := agent.NewAgentLoop(buildConfig(spec), append([]agent.AgentOption{agent.WithTools(spec.Tools)}, specAgentOpts(spec, c.hooks)...)...)
 	if err != nil {
 		return nil, err
 	}
-	c.resolver = agent.NewFixedResolver(ag)
+	c.resolver = agent.NewFixedResolverFromLoop(ag)
 	if spec.Compaction.Method != "" {
 		c.compactor = specCompactionResolver{spec: spec, models: models, secrets: c.secrets}
 	}

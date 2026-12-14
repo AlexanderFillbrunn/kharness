@@ -38,6 +38,9 @@ func (a *AgentLoop) toolsOrNil() []*Tool {
 	return a.tools.All()
 }
 
+// Config returns the agent's config.
+func (a *AgentLoop) Config() *AgentConfig { return a.config }
+
 // getTool returns one of the agent's tools by name.
 func (a *AgentLoop) getTool(name string) (*Tool, bool) {
 	if a.tools == nil {

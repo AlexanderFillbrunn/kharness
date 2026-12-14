@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
@@ -19,30 +20,61 @@ import (
 // a run that changed model or tools halfway through would be two agents
 // wearing one log.
 type AgentResolver interface {
-	// ResolveAgent returns the agent that works an arc. The id is the one the
-	// work item named; an implementation that cannot tell its agents apart is
-	// free to ignore it, and one that can must refuse an id it does not know
-	// rather than guess.
-	ResolveAgent(ctx context.Context, agentID string) (*AgentLoop, error)
+	// ResolveAgent returns the spec the agent that works an arc is built from.
+	// The id is the one the work item named; an implementation that cannot
+	// tell its agents apart is free to ignore it, and one that can must refuse
+	// an id it does not know rather than guess. The worker builds the agent
+	// from the spec and caches it — see ArcWorker — so one arc sees one
+	// consistent agent, since a run that changed model or tools halfway
+	// through would be two agents wearing one log.
+	ResolveAgent(ctx context.Context, agentID string) (AgentSpec, error)
 }
 
-// FixedResolver answers every id with the same agent. It is the resolver a
-// process with one agent already built has, and the one tests run under.
+// AgentSpec is what an AgentResolver answers with: the config and options
+// NewAgentLoop takes, plus the revision the definition was read at, so the
+// worker can tell a changed definition from an unchanged one.
+type AgentSpec struct {
+	Config   *AgentConfig
+	Options  []AgentOption
+	Revision time.Time
+}
+
+// FixedResolver answers every id with the same spec. It is the resolver a
+// process with one agent shape has, and the one tests run under.
 type FixedResolver struct {
-	agent *AgentLoop
+	spec AgentSpec
 }
 
-// NewFixedResolver answers every id with the agent given.
-func NewFixedResolver(agent *AgentLoop) *FixedResolver {
-	return &FixedResolver{agent: agent}
+// NewFixedResolver answers every id with the spec given.
+func NewFixedResolver(spec AgentSpec) *FixedResolver {
+	return &FixedResolver{spec: spec}
 }
 
-// ResolveAgent returns the agent, whatever the id.
-func (f *FixedResolver) ResolveAgent(_ context.Context, _ string) (*AgentLoop, error) {
-	if f.agent == nil {
-		return nil, errors.New("no agent was given to resolve")
+// NewFixedResolverFromLoop answers every id with a spec built from an already
+// built agent, for callers that hold the loop rather than its parts.
+func NewFixedResolverFromLoop(loop *AgentLoop) *FixedResolver {
+	opts := []AgentOption{WithTools(loop.tools), WithHooks(loop.hooks)}
+	if loop.logger != nil {
+		opts = append(opts, WithLogging(loop.logger))
 	}
-	return f.agent, nil
+	if loop.skills != nil {
+		opts = append(opts, WithSkills(loop.skills))
+	}
+	if loop.tasks != nil {
+		opts = append(opts, WithTasks(loop.tasks))
+	}
+	if len(loop.interruptSpecs) > 0 {
+		opts = append(opts, WithInterrupts(loop.interruptSpecs))
+	}
+	return &FixedResolver{spec: AgentSpec{Config: loop.Config(), Options: opts}}
+}
+
+// ResolveAgent returns the spec, whatever the id.
+func (f *FixedResolver) ResolveAgent(_ context.Context, _ string) (AgentSpec, error) {
+	if f.spec.Config == nil {
+		return AgentSpec{}, errors.New("no agent was given to resolve")
+	}
+	return f.spec, nil
 }
 
 // fixedLLMResolver answers every model ref with the one model given: the
@@ -72,19 +104,19 @@ func ChainResolvers(resolvers ...AgentResolver) AgentResolver {
 
 type chainResolver []AgentResolver
 
-func (c chainResolver) ResolveAgent(ctx context.Context, agentID string) (*AgentLoop, error) {
+func (c chainResolver) ResolveAgent(ctx context.Context, agentID string) (AgentSpec, error) {
 	var errs []error
 	for _, r := range c {
 		if r == nil {
 			continue
 		}
-		ag, err := r.ResolveAgent(ctx, agentID)
+		spec, err := r.ResolveAgent(ctx, agentID)
 		if err == nil {
-			return ag, nil
+			return spec, nil
 		}
 		errs = append(errs, err)
 	}
-	return nil, fmt.Errorf("no resolver resolved agent %q: %w", agentID, errors.Join(errs...))
+	return AgentSpec{}, fmt.Errorf("no resolver resolved agent %q: %w", agentID, errors.Join(errs...))
 }
 
 // FixedCompactionResolver answers every id with the same compaction. It is

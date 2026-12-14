@@ -78,11 +78,11 @@ func NewQueueWorkerPool(ctx context.Context, queue common.WorkQueue, store Store
 	compactors := make([]*agent.CompactionWorker, workers)
 	agentOpts := specAgentOpts(spec, c.hooks)
 	for i := 0; i < workers; i++ {
-		ag, err := agent.NewAgentLoop(buildConfig(spec), spec.Tools, agentOpts...)
+		ag, err := agent.NewAgentLoop(buildConfig(spec), append([]agent.AgentOption{agent.WithTools(spec.Tools)}, agentOpts...)...)
 		if err != nil {
 			return nil, err
 		}
-		arcWorkers[i], err = c.arcWorker(starter, agent.NewFixedResolver(ag), arcLease)
+		arcWorkers[i], err = c.arcWorker(starter, agent.NewFixedResolverFromLoop(ag), arcLease)
 		if err != nil {
 			return nil, err
 		}

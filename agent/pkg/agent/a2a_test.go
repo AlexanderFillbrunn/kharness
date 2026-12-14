@@ -106,7 +106,7 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 func TestWithA2AStartsRemoteTasks(t *testing.T) {
 	fx := newA2AFixture(t)
 	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
-	agent, err := NewAgentLoop(nil, nil, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
+	agent, err := NewAgentLoop(nil, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestWithA2AResolvesAuthPerCallActor(t *testing.T) {
 	alice := users.Actor{UserID: "alice", TenantID: "acme"}
 	bob := users.Actor{UserID: "bob", TenantID: "acme"}
 	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
-	agent, err := NewAgentLoop(nil, nil, WithA2A(users.ContextWithActor(context.Background(), alice), secrets, A2AConfig{
+	agent, err := NewAgentLoop(nil, WithA2A(users.ContextWithActor(context.Background(), alice), secrets, A2AConfig{
 		Name: "remote", BaseURL: fx.server.URL, AuthKey: "a2a_token",
 	}))
 	if err != nil {
@@ -243,7 +243,7 @@ func TestWithA2AResolvesAuthPerCallActor(t *testing.T) {
 func TestWithA2ACancelAndInputUseVendorID(t *testing.T) {
 	fx := newA2AFixture(t)
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, nil, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
+	agent, err := NewAgentLoop(nil, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
 		Name: "remote", BaseURL: fx.server.URL, AuthKey: "a2a_token", Headers: map[string]string{"X-Tenant": "acme"},
 	}))
 	if err != nil {
@@ -308,7 +308,7 @@ func TestWithA2AUnreachableFailsBuild(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
 	_ = &scriptedLLM{}
-	_, err := NewAgentLoop(nil, nil, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
+	_, err := NewAgentLoop(nil, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
 		Name: "down", BaseURL: srv.URL,
 	}))
 	if err == nil || !strings.Contains(err.Error(), "fetch card") {
@@ -324,7 +324,7 @@ func TestWithA2ATaskNameCollisionFailsBuild(t *testing.T) {
 		t.Fatalf("RegisterTask: %v", err)
 	}
 	_ = &scriptedLLM{}
-	_, err := NewAgentLoop(nil, nil, WithTasks(registryTasks(local)), WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
+	_, err := NewAgentLoop(nil, WithTasks(registryTasks(local)), WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
 	if err == nil || !strings.Contains(err.Error(), "research") {
 		t.Errorf("NewAgentLoop error = %v, want the collision named", err)
 	}

@@ -141,12 +141,20 @@ func WithSkills(skills SkillSet) AgentOption {
 // model: the worker resolves one per run — the credential for the run's
 // actor, the run's session media store built in — and hands it over as
 // RunOptions.LLM.
-func NewAgentLoop(config *AgentConfig, tools ToolSet, options ...AgentOption) (*AgentLoop, error) {
+// WithTools gives an agent the tools its definition names. Nil means none.
+func WithTools(tools ToolSet) AgentOption {
+	return func(a *AgentLoop) error {
+		a.tools = tools
+		return nil
+	}
+}
+
+func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, error) {
 	if config == nil {
 		config = &AgentConfig{}
 	}
 
-	agent := &AgentLoop{config: config, tools: tools, systemPrompt: config.SystemPrompt}
+	agent := &AgentLoop{config: config, systemPrompt: config.SystemPrompt}
 	for _, option := range options {
 		if err := option(agent); err != nil {
 			return nil, err

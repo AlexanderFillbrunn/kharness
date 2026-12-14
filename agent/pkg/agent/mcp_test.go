@@ -63,7 +63,7 @@ func TestWithMCPBridgesRemoteTools(t *testing.T) {
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	agent, err := NewAgentLoop(nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name:      "test",
 		Transport: clientTransport,
 	}))
@@ -98,7 +98,7 @@ func TestWithMCPPrefix(t *testing.T) {
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	agent, err := NewAgentLoop(nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "test", Transport: clientTransport, Prefix: "fs_",
 	}))
 	if err != nil {
@@ -128,7 +128,7 @@ func TestWithMCPNameCollisionFailsBuild(t *testing.T) {
 		t.Fatalf("RegisterTool: %v", err)
 	}
 	_ = &scriptedLLM{}
-	_, err := NewAgentLoop(nil, regTools(t, local), WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	_, err := NewAgentLoop(nil, WithTools(regTools(t, local)), WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "test", Transport: clientTransport,
 	}))
 	if err == nil || !strings.Contains(err.Error(), "echo") {
@@ -151,7 +151,7 @@ func TestWithMCPAuthHeaders(t *testing.T) {
 	defer srv.Close()
 
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	agent, err := NewAgentLoop(nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "auth", Endpoint: srv.URL,
 		AuthKey: "fs_mcp_token", Headers: map[string]string{"X-Tenant": "acme"},
 	}))
@@ -190,7 +190,7 @@ func TestWithMCPResolvesAuthPerCallActor(t *testing.T) {
 	}
 	alice := users.Actor{UserID: "alice", TenantID: "acme"}
 	bob := users.Actor{UserID: "bob", TenantID: "acme"}
-	agent, err := NewAgentLoop(nil, nil, WithMCP(users.ContextWithActor(context.Background(), alice), secrets, MCPServerConfig{
+	agent, err := NewAgentLoop(nil, WithMCP(users.ContextWithActor(context.Background(), alice), secrets, MCPServerConfig{
 		Name: "auth", Endpoint: srv.URL, AuthKey: "fs_mcp_token",
 	}))
 	if err != nil {
@@ -222,7 +222,7 @@ func TestWithMCPUnreachableFailsBuild(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
 	_ = &scriptedLLM{}
-	_, err := NewAgentLoop(nil, nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	_, err := NewAgentLoop(nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "down", Endpoint: srv.URL, ConnectTimeout: 0,
 	}))
 	if err == nil {
@@ -250,7 +250,7 @@ func TestWithMCPCallCancellation(t *testing.T) {
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	agent, err := NewAgentLoop(nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "test", Transport: clientTransport,
 	}))
 	if err != nil {

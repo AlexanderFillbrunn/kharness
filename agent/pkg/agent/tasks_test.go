@@ -168,7 +168,7 @@ func TestATaskCannotTakeTheNameOfTheToolsThatAddressTasks(t *testing.T) {
 // so the agent refuses it.
 func TestTasksNeedASource(t *testing.T) {
 	_ = &scriptedLLM{replies: nil}
-	if _, err := NewAgentLoop(nil, nil, WithTasks(nil)); err == nil {
+	if _, err := NewAgentLoop(nil, WithTasks(nil)); err == nil {
 		t.Fatal("an agent was built with no task source")
 	}
 }
@@ -180,7 +180,7 @@ func TestANameCannotBeBothAToolAndATask(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
 	_ = &scriptedLLM{replies: nil}
-	_, err := NewAgentLoop(nil, regTools(t, tools), WithTasks(registryTasks(tasks)))
+	_, err := NewAgentLoop(nil, WithTools(regTools(t, tools)), WithTasks(registryTasks(tasks)))
 	if err == nil {
 		t.Fatal("an agent was built with one name registered as both")
 	}
@@ -193,7 +193,7 @@ func TestTheModelIsOfferedToolsAndTasksTogether(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
 	_ = &scriptedLLM{replies: nil}
-	agent, err := NewAgentLoop(nil, regTools(t, tools), WithTasks(registryTasks(tasks)))
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, tools)), WithTasks(registryTasks(tasks)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 		toolCallReply("call_1", "auditor", map[string]any{"scope": "cluster"}),
 		finalReply("cannot"),
 	}}
-	agent, err := NewAgentLoop(nil, nil, WithTasks(registryTasks(tasks)))
+	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 func TestAnAgentWithoutTasksIsUnchanged(t *testing.T) {
 	tools := registryWith(t, "list_pods", nil)
 	_ = &scriptedLLM{replies: nil}
-	agent, err := NewAgentLoop(nil, regTools(t, tools))
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, tools)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -334,7 +334,7 @@ func runCallInArcWithHooks(t *testing.T, h *history.History, arcID string, tasks
 	t.Helper()
 	persistor := &fakePersistor{next: 10}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{call}}, {ModelID: "gpt-5", Content: "done"}}}
-	agent, err := NewAgentLoop(nil, nil, WithTasks(registryTasks(tasks)), WithHooks(hooks))
+	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks)), WithHooks(hooks))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -871,7 +871,7 @@ func TestAHandedOffLaunchIsNotRetried(t *testing.T) {
 	}
 
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("noted")}}
-	agent, err := NewAgentLoop(nil, nil, WithTasks(registryTasks(tasks)))
+	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks)))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}

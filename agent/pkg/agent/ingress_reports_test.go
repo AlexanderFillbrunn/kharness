@@ -199,11 +199,11 @@ func reportsFor(t *testing.T, store *logStore, enqueuer *recordingEnqueuer, repl
 		enqueuer = &recordingEnqueuer{}
 	}
 	llm := &fakeLLM{replies: replies}
-	ag, err := agent.NewAgentLoop(nil, nil)
+	ag, err := agent.NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("agent.NewAgentLoop: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolverFromLoop(ag), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}
@@ -513,11 +513,11 @@ func (l refusingLease) Acquire(context.Context, common.ArcRef) (func(), bool, er
 func TestAWorkerReportsALeaseItCouldNotReach(t *testing.T) {
 	store := runningTaskStore(t)
 	llm := &fakeLLM{}
-	ag, err := agent.NewAgentLoop(nil, nil)
+	ag, err := agent.NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("agent.NewAgentLoop: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), refusingLease{err: errors.New("no route to the lock service")}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolverFromLoop(ag), refusingLease{err: errors.New("no route to the lock service")}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}
@@ -536,11 +536,11 @@ func TestAWorkerReportsALeaseItCouldNotReach(t *testing.T) {
 func TestAWorkerRefusesAnArcFromAnotherSession(t *testing.T) {
 	store := runningTaskStore(t)
 	llm := &fakeLLM{}
-	ag, err := agent.NewAgentLoop(nil, nil)
+	ag, err := agent.NewAgentLoop(nil)
 	if err != nil {
 		t.Fatalf("agent.NewAgentLoop: %v", err)
 	}
-	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolver(ag), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
+	worker, err := agent.NewArcWorker(store, store, agent.NewFixedResolverFromLoop(ag), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), agent.FixedLLMResolver(llm), nil)
 	if err != nil {
 		t.Fatalf("agent.NewArcWorker: %v", err)
 	}

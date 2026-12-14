@@ -47,8 +47,8 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if again != first {
-		t.Error("an unchanged file built a second agent")
+	if again.Revision != first.Revision || again.Config != first.Config {
+		t.Error("an unchanged file built a second spec")
 	}
 
 	// A changed file builds a fresh agent on the next arc, asking the model it
@@ -64,8 +64,8 @@ func TestFileResolverIgnoresTheAgentIDAndRereadsOnChange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if fresh == first {
-		t.Error("a changed file resolved to the same agent, want a fresh one")
+	if fresh.Revision == first.Revision {
+		t.Error("a changed file resolved to the same revision, want a fresh one")
 	}
 	freshLLM, err := resolveModelRef(context.Background(), "test/gpt-5-mini", ModelSource{Models: scriptedModels}, inmeminfra.NewMemMediaStore())
 	if err != nil {
@@ -695,8 +695,8 @@ func TestCatalogResolverBuildsFromDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
-	if ag == nil {
-		t.Fatal("nil agent")
+	if ag.Config == nil {
+		t.Fatal("no config resolved")
 	}
 	if _, err := r.ResolveAgent(ctx, "ghost"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown id = %v, want ErrNotFound", err)
