@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
-	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 
@@ -39,11 +37,10 @@ type ArcWorker struct {
 	// and is nil for a worker that leaves the request standing in the log.
 	compactions CompactionStarter
 
-	// agents is the worker's cache of built agents, keyed by the id the work
+	// cache is the worker's cache of built agents, keyed by the id the work
 	// item named, with the revision each was built from — a changed
 	// definition rebuilds, an unchanged one is reused.
-	mu     sync.Mutex
-	agents map[string]builtAgent
+	cache *Cache
 
 	// tasks is the process's task controller, the way persistor is the
 	// process's log: both are bound to the work item's session when the item
@@ -181,34 +178,12 @@ func NewArcWorker(persistor common.EventPersistor, source common.EventSource, re
 	if persistor == nil || source == nil || resolver == nil || lease == nil || media == nil || models == nil {
 		return nil, errors.New("an arc worker needs a persistor, a source, a resolver, a lease, a media store provider and a model resolver")
 	}
-	worker := &ArcWorker{persistor: persistor, source: source, resolver: resolver, lease: lease, media: media, models: models, secrets: secrets, modes: history.DefaultModes(), agents: map[string]builtAgent{}}
+	worker := &ArcWorker{persistor: persistor, source: source, resolver: resolver, lease: lease, media: media, models: models, secrets: secrets, modes: history.DefaultModes(), cache: newCache()}
 	for _, option := range options {
 		option(worker)
 	}
 	worker.logger = resolveLogger(worker.logger).With("component", "arc-worker")
 	return worker, nil
-}
-
-// builtAgent is one cached agent and the revision its spec was read at.
-type builtAgent struct {
-	agent    *AgentLoop
-	revision time.Time
-}
-
-// loopFor returns the cached agent for id, building it from the spec when
-// there is none yet or the spec's revision moved past the cached one.
-func (w *ArcWorker) loopFor(id string, spec AgentSpec) (*AgentLoop, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if b, ok := w.agents[id]; ok && !spec.Revision.After(b.revision) {
-		return b.agent, nil
-	}
-	loop, err := NewAgentLoop(spec.Config, spec.Options...)
-	if err != nil {
-		return nil, err
-	}
-	w.agents[id] = builtAgent{agent: loop, revision: spec.Revision}
-	return loop, nil
 }
 
 // Work replays an arc from the log and runs the agent over it. It returns
@@ -263,7 +238,7 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 		log.ErrorContext(ctx, "could not resolve the agent", "error", err)
 		return false, fmt.Errorf("resolve agent %s for arc %s: %w", agentID, ref, err)
 	}
-	loop, err := w.loopFor(agentID, spec)
+	loop, err := w.cache.loopFor(agentID, spec)
 	if err != nil {
 		log.ErrorContext(ctx, "could not build the agent", "error", err)
 		return false, fmt.Errorf("build agent %s for arc %s: %w", agentID, ref, err)
