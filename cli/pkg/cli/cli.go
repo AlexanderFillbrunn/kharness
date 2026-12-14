@@ -39,6 +39,7 @@ type options struct {
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts, err := parseFlags(args, stderr)
 	if err != nil {
+		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 		return ExitUsage
 	}
 	cfg, err := loadConfig(opts)

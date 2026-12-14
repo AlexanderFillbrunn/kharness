@@ -84,12 +84,25 @@ func runSession(ctx context.Context, cfg *effective, o *options, stdout, stderr 
 	if store != nil {
 		defer store.Close()
 	}
-	persistor := common.EventPersistor(memStore)
-	source := common.EventSource(memStore)
+	var base common.EventPersistor
+	var source common.EventSource
 	if store != nil {
-		persistor = store
+		base = store
 		source = store
+	} else {
+		base = memStore
+		source = memStore
 	}
+	// The run's events reach the persistor without session, agent, ID or
+	// timestamp: AsSession files them into this session's log (so the store's
+	// seq matches the fold's), AsAgent names the CLI as their author, and
+	// MintIdentity names and times them (the FileStore refuses an anonymous
+	// event). Input events already carry all of it and pass through unchanged.
+	agentID := cfg.agentFile.Name
+	if agentID == "" {
+		agentID = "kharness-cli"
+	}
+	persistor := common.AsSession(sessionID, common.AsAgent(agentID, common.MintIdentity(base)))
 
 	// The input: a positional prompt, -i lines, or a resumed session's new
 	// prompt. -i lines that parse as session-log events are taken as events,
@@ -115,21 +128,23 @@ func runSession(ctx context.Context, cfg *effective, o *options, stdout, stderr 
 		return ExitUsage
 	}
 
-	// Resume the session's history from the store, then append the new events.
-	var h *history.History
+	// Resume the session's history from the store; new input is persisted
+	// first so the persistor assigns its sequence numbers, then the whole log
+	// is replayed into the history the run works from.
 	var arcID string
-	if o.session != "" || outFile != nil {
-		_, existing, err := source.GetEventsForSession(ctx, sessionID, common.ReadOptions{After: -1})
+	_, existing, err := source.GetEventsForSession(ctx, sessionID, common.ReadOptions{After: -1})
+	if err != nil {
+		fmt.Fprintf(stderr, "kharness-cli: read session: %v\n", err)
+		return ExitRun
+	}
+	if len(existing) > 0 {
+		h0, err := history.Replay(existing)
 		if err != nil {
-			fmt.Fprintf(stderr, "kharness-cli: read session: %v\n", err)
-			return ExitRun
-		}
-		if h, err = history.Replay(existing); err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: replay session: %v\n", err)
 			return ExitRun
 		}
-		if len(h.Arcs) > 0 {
-			arcID = h.Arcs[len(h.Arcs)-1].ID
+		if len(h0.Arcs) > 0 {
+			arcID = h0.Arcs[len(h0.Arcs)-1].ID
 		}
 	}
 	if arcID == "" {
@@ -139,29 +154,23 @@ func runSession(ctx context.Context, cfg *effective, o *options, stdout, stderr 
 		ev.ID = common.NewEventID()
 		ev.SessionID = sessionID
 		ev.CorrelationID = &arcID
-		if ev.Seq == 0 {
-			ev.Seq = nextSeq(h)
-		}
 		ev.Timestamp = time.Now()
 	}
-	if h == nil {
-		var err error
-		h, err = history.Replay(inputEvents)
-		if err != nil {
-			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
-			return ExitRun
-		}
-	} else if len(inputEvents) > 0 {
+	if len(inputEvents) > 0 {
 		if _, err := persistor.Persist(ctx, inputEvents...); err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: append to session: %v\n", err)
 			return ExitRun
 		}
-		for _, ev := range inputEvents {
-			if err := h.Update(ev, nil); err != nil {
-				fmt.Fprintf(stderr, "kharness-cli: fold: %v\n", err)
-				return ExitRun
-			}
-		}
+	}
+	_, all, err := source.GetEventsForSession(ctx, sessionID, common.ReadOptions{After: -1})
+	if err != nil {
+		fmt.Fprintf(stderr, "kharness-cli: read session: %v\n", err)
+		return ExitRun
+	}
+	h, err := history.Replay(all)
+	if err != nil {
+		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+		return ExitRun
 	}
 
 	agentLoop, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: cfg.agentFile.SystemPrompt, Model: model})
@@ -186,7 +195,7 @@ func runSession(ctx context.Context, cfg *effective, o *options, stdout, stderr 
 	if o.session != "" {
 		return ExitOK
 	}
-	_, evs, err := source.GetEventsForArc(ctx, common.ArcRef{SessionID: sessionID, ArcID: arcID}, common.ReadOptions{})
+	_, evs, err := source.GetEventsForArc(ctx, common.ArcRef{SessionID: sessionID, ArcID: arcID}, common.ReadOptions{After: -1})
 	if err != nil {
 		fmt.Fprintf(stderr, "kharness-cli: read the run's log: %v\n", err)
 		return ExitRun
@@ -230,13 +239,6 @@ func userMessageEvent(id, text, user string) *events.Event {
 		ID: id, Typ: events.UserMessageEventType, Actor: actor,
 		Payload: events.UserMessagePayload{Content: []events.ContentPart{{Text: text}}, Actor: actor},
 	}
-}
-
-func nextSeq(h *history.History) int {
-	if h == nil || len(h.Arcs) == 0 {
-		return 0
-	}
-	return h.Arcs[len(h.Arcs)-1].Seq + 1
 }
 
 // lastAssistantText returns the last assistant message text in the events.
