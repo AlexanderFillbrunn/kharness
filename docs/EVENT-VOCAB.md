@@ -22,7 +22,7 @@ type:
     ID            the event's own ID; other events name it in their payloads
     Seq           the event's position in the session log, assigned on write
     Timestamp     when it was written
-    Typ           the EventType, one of the twenty below
+    Typ           the EventType, one of the twenty-two below
     CorrelationID the arc (or task) the event belongs to, where it has one
     Actor         who caused it, a users.Actor (UserID, TenantID, CalledBy)
     Payload       the typed payload for Typ
@@ -133,6 +133,16 @@ session the task belongs to). See that doc for the full lifecycle.
 - `CausationID string`, `Message string`.
 - The input the task was waiting for.
 
+`ASYNC_TASK_LAUNCH_RESULT` — `AsyncTaskLaunchResultPayload`
+- `CausationID string`, `ExternalRef string`, `Launched bool`,
+  `Response any`, `Error string`, `Result *TaskResult`,
+  `LaunchResult string`, `LLMVisibility LLMVisibility`.
+- Records what became of a task's launch: whether it was launched at all and
+  the reference the runner assigned it. Always written with `NONE`
+  visibility: the launch record is routing and replay metadata, never
+  model-facing. A launch that failed and was not answered by policy settles
+  the task as `FAILED`.
+
 Three tool names are part of this vocabulary: `cancel_task`,
 `provide_task_input` and `poll_task_state` (`events.CancelTaskToolName`,
 `events.ProvideTaskInputToolName`, `events.PollTaskStateToolName`) are the
@@ -187,6 +197,16 @@ The request, the pause, and the result of compacting a session. See
   ran (an LLM summary, pruning with a note, or a provider's compaction
   endpoint), `ModelID string`, `Usage *TokenUsage`.
 - Carries no `CorrelationID`; the cutoff rule gives it its scope.
+
+Deferred tool events
+--------------------
+
+`DEFERRED_TOOLS_DELTA` — `DeferredToolsDeltaPayload`
+- `Activated []string`, `Deactivated []string` — the tool names activated and
+  withdrawn by a `search_tools` or `remove_tools` call, either side possibly
+  empty.
+- Correlates to the arc the call ran in; the change itself is session-level
+  and stays in force for the arcs that follow.
 
 Visibility and status vocabulary
 --------------------

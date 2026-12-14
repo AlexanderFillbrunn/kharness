@@ -25,7 +25,7 @@ State before this spec (superseded)
 The baseline the desired state replaced, kept for reference; none of it is
 the code today.
 - An arc is opened only by `USER_MESSAGE`: `applyUserMessage`
-  (agent/pkg/history/history.go). The store's cutoff, `GetEventsForArc`
+  (proto/pkg/history/history.go). The store's cutoff, `GetEventsForArc`
   (devchat/internal/filestore/store.go), finds an arc by scanning for a
   `USER_MESSAGE` with the arc's correlation ID.
 - A task is nested in its origin arc: `Arc.AsyncTasks`, keyed by the invoke
@@ -35,7 +35,7 @@ the code today.
   proto/pkg/ingress/reports.go). Notifications are one undifferentiated class: the
   payload is an opaque `any`, and no task event carries an LLMVisibility
   field.
-- A running task holds its arc open: `deriveArcState` (agent/pkg/agent/agent.go)
+- A running task holds its arc open: `deriveArcState` (agent/pkg/agent/arcstate.go)
   refuses to close while any task has `FinishedSeq == nil`, and takes an
   LLM turn on `unreportedTaskNews`; `closeArc` then writes `ARC_CLOSED`
   (`KX`) naming the last response.
@@ -54,7 +54,7 @@ the code today.
 - Projection: fixed rule 4 of PROJECTION.md — a task is always two notes,
   at invocation and completion. Notifications and input asks are governed
   by the modes `async_events` / `async_input` (note | elide) in
-  `projectAsyncTasks` (agent/pkg/history/projection.go).
+  `projectAsyncTasks` (proto/pkg/history/projection.go).
 - Cancel is arc-scoped only: `applyCancel` settles pending calls and
   interrupts, and for tasks only records `TerminatedWork` — the task itself
   is not settled. The guard refuses writes that start work on a cancelled
@@ -63,7 +63,7 @@ the code today.
 - Actor: `events.Event.Actor` exists and `UserMessagePayload` duplicates it
   into the payload; `AsyncTaskInvokePayload` carries no actor. Reaching a
   running task needs its origin arc: `TaskRef{ArcRef, ID, Name}`.
-- Rendering: `RenderChat` (agent/pkg/history/chat.go) and devchat's transcript
+- Rendering: `RenderChat` (proto/pkg/history/chat.go) and devchat's transcript
   draw each arc as a user bubble plus replies; `Arc.Content` is the user's
   words.
 
@@ -198,7 +198,7 @@ Events — proto/pkg/events
   task-addressed: the event's correlation ID is the task ID and the fold
   settles the task, not an arc; unset, arc-addressed exactly as today.
 
-Fold — agent/pkg/history
+Fold — proto/pkg/history
 - R3  `History` gains a session-level task table: every task in the session,
   keyed by task ID, in log order. `FoldStateFromHistory` rebuilds it. The
   task record keeps status, events, actor, name (from
@@ -227,7 +227,7 @@ Fold — agent/pkg/history
   transcript. Implementation choice: load the whole log, or extend the arc
   query with task-correlated events.
 
-Store — EventSource, devchat/internal/filestore
+Store — EventSource (proto/pkg/common/persistence.go)
 - R8  `GetEventsForArc` finds an arc by its opening event — the earliest
   event correlated to the arc ID whose kind is opening (`USER_MESSAGE`,
   or a task event whose payload carries `AsMessage`), not only
@@ -281,12 +281,12 @@ Ingress — proto/pkg/ingress/reports.go
   `AsMessage`-class notification is demoted per the overflow policy and
   opens no arc.
 
-Agent loop — agent/pkg/agent/agent.go
+Agent loop — agent/pkg/agent/loop.go
 - R13 `deriveArcState` closes the arc when the last response requested no
   tool calls, whatever tasks are unfinished. `unreportedTaskNews` and the
   finished-sequence wait go. `closeArc` is unchanged.
 
-Guard and cancel — agent/pkg/agent/cancellation.go, agent/pkg/history
+Guard and cancel — proto/pkg/common/cancellation.go, proto/pkg/history
 - R14 A task-addressed cancel (correlation ID = task ID, R2) is folded by
   `applyCancel`: the task is validated against the session table and
   settled — status `CANCELLED`, `FinishedAt`/`FinishedSeq` from the event,
@@ -306,7 +306,7 @@ Guard and cancel — agent/pkg/agent/cancellation.go, agent/pkg/history
   gains a method answering a task ID (filestore scans the log for the
   `CANCEL` correlated to that task ID); the arc lookup is unchanged.
 
-Projection — agent/pkg/history/projection.go, docs/PROJECTION.md
+Projection — proto/pkg/history/projection.go, docs/PROJECTION.md
 - R16 Placement is decided from correlation and seq for every record, and
   the payload's `LLMVisibility` records the same decision explicitly (R6
   cross-checks the two). A task-correlated event appears in no arc's
@@ -322,7 +322,7 @@ Projection — agent/pkg/history/projection.go, docs/PROJECTION.md
   The message carries the last N of them, or all of them at -1 (D9; N per
   R9, with a global override in the agent config).
 
-Rendering — agent/pkg/history/chat.go, devchat
+Rendering — proto/pkg/history/chat.go, devchat
 - R19 `RenderChat` and devchat's transcript draw a session as a sequence of
   arcs; a task-triggered arc renders its `Content` as its opening bubble.
   `None` events render in the frontend only.
@@ -388,8 +388,8 @@ Tasks
 --------------------
 - T1  Events and payloads: R1, R2. proto/pkg/events. Depends: none.
 - T2  Fold: session task table, arc-opening kind, correlation routing,
-  validation: R3–R7. agent/pkg/history. Depends: T1.
-- T3  Store cutoff generalization: R8. devchat/internal/filestore, agent/pkg/agent
+  validation: R3–R7. proto/pkg/history. Depends: T1.
+- T3  Store cutoff generalization: R8. proto/pkg/common/persistence.go, agent/pkg/agent
   (EventSource doc). Depends: T2.
 - T4  Registry declarations: R9. proto/pkg/common/taskdef.go (metadata),
   agent/pkg/agent/tasks.go (starter, model-facing tool). Depends: none.
@@ -397,13 +397,13 @@ Tasks
   Depends: T2, T4.
 - T6  Coalescing in the controller: R12. agent/pkg/agent plus the harness
   controller. Depends: T4.
-- T7  Agent loop close rule: R13. agent/pkg/agent/agent.go. Depends: T2.
+- T7  Agent loop close rule: R13. agent/pkg/agent/loop.go. Depends: T2.
 - T8  In-arc asks: D7. agent/pkg/agent. Depends: T5, T7.
 - T9  Cancellation task axis: R14, R15, and the devchat command. Depends:
   T1, T2.
 - T10 Projection and rendering changes: R16–R19, PROJECTION.md amendments.
-  agent/pkg/history, docs/PROJECTION.md. Depends: T2.
+  proto/pkg/history, docs/PROJECTION.md. Depends: T2.
 - T11 devchat harness: R20–R22. devchat. Depends: T5, T7.
-- T12 Tests for AC1–AC13 across proto/pkg/events, agent/pkg/history, agent/pkg/agent,
+- T12 Tests for AC1–AC13 across proto/pkg/events, proto/pkg/history, agent/pkg/agent,
   devchat; proofread of the amended documents. Depends: T1–T11.
 

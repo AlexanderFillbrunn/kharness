@@ -3,8 +3,9 @@ Event sink
 
 Status
 --------------------
-Built. `EventSink`, `PublishEvents`, `TokenSink`, `ArcRef` and `RunOptions` are
-in `agent/pkg/agent`, and `devchat` is wired through them.
+Built. `EventSink`, `PublishEvents`, `ArcRef` are in `proto/pkg/common`,
+`TokenSink`/`StreamToken` in `proto/pkg/common/tokens.go`, and `RunOptions`
+in `agent/pkg/agent`; `devchat` is wired through them.
 
 The agent used to notify an interface directly: `AgentConfig.Observer` took
 every event it folded and `AgentConfig.Tokens` took the model's text as it
@@ -255,17 +256,17 @@ plausible.
 
 What this touched
 --------------------
-    agent/pkg/agent/agent.go          Observer and Tokens off AgentConfig; Run takes
+    agent/pkg/agent/loop.go           Observer and Tokens off AgentConfig; Run takes
                                 RunOptions; message ID minted in llmStep; the
                                 agent stamps the session on what it writes
-    agent/pkg/agent/persistence.go    EventSink, PublishEvents, MintIdentity,
+    proto/pkg/common/persistence.go    EventSink, PublishEvents, MintIdentity,
                                 EventSource takes ArcRef
     agent/pkg/agent/arcwork.go        ArcRef, TokenSink, StreamToken; Work takes a
                                 ref; Acquire takes a context and can fail
-    agent/pkg/agent/cancellation.go   CancelSource takes ArcRef; the cache is gone
-    agent/pkg/agent/tasks.go          TaskRef embeds ArcRef
-    proto/pkg/ingress/reports.go        Report routes by ArcRef
-    devchat/internal/filestore          both queries take ArcRef and scope by session
+    proto/pkg/common/cancellation.go  CancelSource takes ArcRef; the cache is gone
+    proto/pkg/common/refs.go          TaskRef carries SessionID and ID
+    proto/pkg/ingress/reports.go        Report routes by TaskRef
+    inmeminfra/pkg/inmeminfra          both queries take ArcRef and scope by session
     devchat                 one sink per stream, wired into the persistor
                                 and the worker rather than into the agent
 

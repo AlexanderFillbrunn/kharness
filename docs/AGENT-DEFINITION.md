@@ -113,11 +113,10 @@ type CompactionConfig struct {
 }
 
 type Model struct { // resolved model facts, from the model catalog
-	Ref             string // "<source>/<name>"
-	API             API
-	ContextWindow   int
-	Reasoning       bool
-	DefaultTaskRole string
+	Ref           string // "<source>/<name>"
+	API           API
+	ContextWindow int
+	Capabilities  Capabilities
 }
 
 type API string // wire protocol; one LLM implementation per value

@@ -18,14 +18,14 @@ import (
 // logKey names the list one session's log lives under. The filestore keeps a
 // session per file; this store keeps one per key, so it holds many.
 func logKey(sessionID string) string {
-	return "kube-agent:log:" + sessionID
+	return "kharness:log:" + sessionID
 }
 
 // snapshotKey names the string one session's latest fold snapshot lives
 // under. A snapshot never enters the log: it is a cache of the fold at one
 // seq, kept beside the log and replaced by the next save.
 func snapshotKey(sessionID string) string {
-	return "kube-agent:snapshot:" + sessionID
+	return "kharness:snapshot:" + sessionID
 }
 
 // saveSnapshotScript stores a snapshot only when it is newer than the one

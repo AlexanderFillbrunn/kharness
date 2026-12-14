@@ -32,7 +32,7 @@ import (
 // ID are both in the key, because nothing that locks by arc can be
 // partitioned by session without being told the session as well.
 func leaseKey(ref common.ArcRef) string {
-	return "kube-agent:lease:" + ref.SessionID + ":" + ref.ArcID
+	return "kharness:lease:" + ref.SessionID + ":" + ref.ArcID
 }
 
 // sessionLeaseKey names the key one session's compaction lease lives under.
@@ -40,7 +40,7 @@ func leaseKey(ref common.ArcRef) string {
 // because a compaction is a fact about the session's log, not about anything
 // a work item names.
 func sessionLeaseKey(sessionID string) string {
-	return "kube-agent:session-lease:" + sessionID
+	return "kharness:session-lease:" + sessionID
 }
 
 // releaseScript deletes the lease only while it still names the holder asking

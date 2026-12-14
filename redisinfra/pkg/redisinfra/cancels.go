@@ -22,7 +22,7 @@ const unsubscribeTimeout = 5 * time.Second
 // on. A watcher subscribes to exactly its arc's channel, so an announcement
 // for one arc reaches nobody watching another.
 func cancelChannel(ref common.ArcRef) string {
-	return "kube-agent:cancel:" + ref.SessionID + ":" + ref.ArcID
+	return "kharness:cancel:" + ref.SessionID + ":" + ref.ArcID
 }
 
 // RedisCancels is a CancelNotifier and a CancelWatcher for many processes.

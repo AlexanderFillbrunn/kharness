@@ -143,9 +143,9 @@ projection — truncated with a marker, or replaced by a synthesized
 harness's, never an `IsError` FAILED outcome — before every call; the log
 keeps the whole result. See Thinning tool results.
 
-*REQ-14* A user message over `MaxUserMessageChars` is rejected without a
-call: the admission check writes a fatal `Error` and refuses the arc. User
-messages are never thinned. See Overflow recovery.
+*REQ-14* (not yet implemented) A user message over `MaxUserMessageChars` is
+rejected without a call: the admission check writes a fatal `Error` and
+refuses the arc. User messages are never thinned. See Overflow recovery.
 
 Overflow recovery.
 
@@ -269,12 +269,11 @@ projects that arc itself (`h.Project(arcID, modes, opts)`) and hands the
 log — and the `Compactor` takes the same `ModelTranscript`, so both model
 calls have one input shape.
 
-*The context window is a lookup, not a field.* `ContextWindow(modelRef) int`
-over a catalog keyed by model ref in `pkg/agent`, with `DefaultContextWindow`
-= 32000 and per-model overrides in the settings file; `FileResolver.build`
-resolves it into `AgentConfig` when the agent is built. The settings schema
-(`AgentSettings`) is also the home for default timeouts and other
-cross-cutting defaults.
+*The context window is a lookup, not a field.* `LookupModel` over a catalog
+keyed by model ref in `catalog/pkg/catalog/model.go`, with
+`DefaultContextWindow` = 128000 and per-model overrides in the catalog; the
+resolver resolves it into `AgentConfig.Model.ContextWindow` when the agent is
+built.
 
 *Still to build, in dependency order:* the three event types and their
 codec cases; `LastCompaction`, `CompactionDue` and the suspension states in
@@ -783,8 +782,8 @@ Two budgets are configured on the agent: `AgentConfig` gains a lower budget
 and a higher budget, as token counts, alongside the compaction method. The
 lower budget triggers compaction and sits well below what the provider
 accepts; the higher budget suspends runs and sits close to the context
-window of the run's model — the `ContextWindow` lookup with a default of
-32000, see Implementation notes. The
+window of the run's model — the model catalog lookup with a default of
+128000, see Implementation notes. The
 lower is checked first on any round, so by the time a run threatens the
 higher budget, a compaction is already in flight or already landed. A run
 reaching the higher budget is expected for long arcs. A third value,
@@ -1222,11 +1221,11 @@ and the threshold test and the skeleton for a suspended arc — the
 synthesised from the task table for an unsettled task whose invoke is below
 the watermark. `Modes` gains nothing, because compaction has no mode.
 
-`pkg/agent` gains the `Compactor` interface with its three implementations,
-the method, the two budgets, `KeepRecentTokens`, `MaxToolResultChars` and
-`MaxUserMessageChars` on `AgentConfig`, the context-window lookup
-(`ContextWindow(modelRef)` over a catalog with `DefaultContextWindow` =
-32000, overridable in the settings file) resolved into `AgentConfig` at
+`agent/pkg/agent` gains the `Compactor` interface with its three implementations,
+the method, the two budgets, `KeepRecentTokens` and
+`MaxToolResultChars` on `AgentConfig`, the context-window lookup
+(`LookupModel` over a catalog with `DefaultContextWindow` =
+128000) resolved into `AgentConfig.Model.ContextWindow` at
 build, and with them the arc threshold the
 bound rule tests, the
 bound rule itself that computes the watermark from the open arcs and the

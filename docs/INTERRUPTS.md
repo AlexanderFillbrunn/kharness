@@ -26,9 +26,9 @@ carries no verdict — a rejection is refused by the fold — and is information
 that settles only the interrupt, the arc's own ask.
 
     proto/pkg/events/payloads.go      InterruptPayload, InterruptResponsePayload
-    agent/pkg/history/history.go      applyInterrupt, applyInterruptResponse
-    agent/pkg/history/history.go      ToolCallPhaseAwaitingApproval, ArcStatusInterrupted
-    agent/pkg/history/projection.go   projectInterrupt, the ask and approval notes
+    proto/pkg/history/history.go      applyInterrupt, applyInterruptResponse
+    proto/pkg/history/history.go      ToolCallPhaseAwaitingApproval, ArcStatusInterrupted
+    proto/pkg/history/projection.go   projectInterrupt, the ask and approval notes
 
 Two properties of the fold carry most of the design below.
 
@@ -168,10 +168,6 @@ exercised first.
 
     the model has two states, running and not. An arc that waits on a human is
     neither, and nothing stops a user from opening a new arc and stranding it
-
-    m.owed and the taskOwedMsg requeue are the in-process instance of the
-    queue in RE-ENTRY.md. They requeue with no delay, which is a hot loop
-    while a task goroutine holds the lease
 
 `DefaultModes` sets `Interrupt` to `TreatmentElide`, so the model is not told a
 human was asked. A session that gates calls should pass `TreatmentNote`, or an
