@@ -173,7 +173,23 @@ func runSession(ctx context.Context, cfg *effective, o *options, stdout, stderr 
 		return ExitRun
 	}
 
-	agentLoop, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: cfg.agentFile.SystemPrompt, Model: model})
+	// Remote surfaces from the CLI config: each MCP server's tools become
+	// the agent's tools, each A2A agent's skills its task kinds. Both are
+	// resolved while the agent is built, so an unreachable server fails here.
+	// Auth keys resolve from the environment per the W3 rule.
+	var agentOpts []agent.AgentOption
+	secrets := common.SecretStore(common.EnvSecretStore{})
+	for _, s := range cfg.cliFile.MCPServers {
+		agentOpts = append(agentOpts, agent.WithMCP(ctx, secrets, agent.MCPServerConfig{
+			Name: s.Name, Endpoint: s.URL, Prefix: s.Prefix, AuthKey: s.AuthKey, Headers: s.Headers,
+		}))
+	}
+	for _, a := range cfg.cliFile.A2AAgents {
+		agentOpts = append(agentOpts, agent.WithA2A(ctx, secrets, agent.A2AConfig{
+			Name: a.Name, BaseURL: a.BaseURL, AuthKey: a.AuthKey, Headers: a.Headers,
+		}))
+	}
+	agentLoop, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: cfg.agentFile.SystemPrompt, Model: model}, agentOpts...)
 	if err != nil {
 		fmt.Fprintf(stderr, "kharness-cli: build agent: %v\n", err)
 		return ExitRun

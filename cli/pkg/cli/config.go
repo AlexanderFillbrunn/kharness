@@ -7,7 +7,6 @@ package cli
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"gopkg.in/yaml.v3"
 )
@@ -41,23 +40,33 @@ type InterruptSpec struct {
 	RequestSchema map[string]any `yaml:"request_schema"`
 }
 
-// CLIFile is the CLI config file: MCP servers and extra model sources.
+// CLIFile is the CLI config file: MCP servers, remote A2A agents and extra
+// model sources.
 type CLIFile struct {
-	MCPServers   []MCPServer `yaml:"mcp_servers"`
-	ModelSources []byte      `yaml:"-"` // raw ModelCatalog document
+	MCPServers []MCPServer `yaml:"mcp_servers"`
+	A2AAgents  []A2AAgent  `yaml:"a2a_agents"`
 	// ModelSourcesRaw carries the raw model_sources document for
 	// catalog.ParseModelCatalog.
 	ModelSourcesRaw yaml.Node `yaml:"model_sources"`
 }
 
-// MCPServer mirrors the agent's MCPServerConfig file shape.
+// MCPServer mirrors the agent's MCPServerConfig file shape: one streamable
+// HTTP server whose tools the agent offers, optionally prefixed.
 type MCPServer struct {
 	Name    string            `yaml:"name"`
-	Command string            `yaml:"command"`
-	Args    []string          `yaml:"args"`
-	Env     map[string]string `yaml:"env"`
 	URL     string            `yaml:"url"`
-	AuthKey string            `yaml:"auth_key"`
+	Prefix  string            `yaml:"prefix,omitempty"`
+	AuthKey string            `yaml:"auth_key,omitempty"`
+	Headers map[string]string `yaml:"headers,omitempty"`
+}
+
+// A2AAgent mirrors the agent's A2AConfig file shape: one remote A2A agent
+// whose skills the agent offers as task kinds.
+type A2AAgent struct {
+	Name    string            `yaml:"name"`
+	BaseURL string            `yaml:"base_url"`
+	AuthKey string            `yaml:"auth_key,omitempty"`
+	Headers map[string]string `yaml:"headers,omitempty"`
 }
 
 // loadYAML reads path into v when the file exists; a missing default file is
@@ -107,5 +116,3 @@ func agentConfigPath(flag string) string {
 	}
 	return DefaultAgentConfigPath
 }
-
-var _ = filepath.Join // keep filepath for later splits
