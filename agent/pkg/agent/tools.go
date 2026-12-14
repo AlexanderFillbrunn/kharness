@@ -15,6 +15,14 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )
 
+// Tool is one callable tool: the wire metadata the model is offered, and how a
+// call to it runs. The metadata is the *mcp.Tool the SDKs send; Invoke is only
+// needed in this process, at the call site.
+type Tool struct {
+	Metadata *mcp.Tool
+	Invoke   func(ctx context.Context, args any) (ToolOutcome, error)
+}
+
 // ToolRegistry is one in-process source of tools: each registered tool is a
 // Tool carrying its metadata and its handler as Invoke. It answers as a
 // single-source ToolResolver — the source argument is the key it is registered

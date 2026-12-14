@@ -3,17 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-// Tool is one callable tool: the wire metadata the model is offered, and how a
-// call to it runs. The metadata is the *mcp.Tool the SDKs send; Invoke is only
-// needed in this process, at the call site.
-type Tool struct {
-	Metadata *mcp.Tool
-	Invoke   func(ctx context.Context, args any) (ToolOutcome, error)
-}
 
 // Resolver resolves items by source and name. Sources are the keys the
 // process registered — "local", an MCP server's name, … — and name is the

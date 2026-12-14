@@ -32,7 +32,7 @@ func (c *Cache) loopFor(id string, spec AgentSpec) (*AgentLoop, error) {
 	if b, ok := c.agents[id]; ok && !spec.Revision.After(b.revision) {
 		return b.agent, nil
 	}
-	loop, err := NewAgentLoop(spec.Config, spec.Options...)
+	loop, err := spec.NewLoop()
 	if err != nil {
 		return nil, err
 	}

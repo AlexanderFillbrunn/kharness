@@ -187,13 +187,16 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 
 	// The agent is built from the config and options the spec resolves to, so
 	// the resolver answers with them directly; the loop is built once here to
-	// refuse a spec no agent can run, and per work item by the worker.
+	// refuse a spec no agent can run, and per work item by the worker. The
+	// hooks ride on the spec's Hooks field: the worker fires a work item's
+	// trigger hook from them, and NewLoop applies them to the built agent.
 	cfg := buildConfig(spec)
-	agentOpts := append([]agent.AgentOption{agent.WithTools(spec.Tools)}, specAgentOpts(spec, c.hooks)...)
-	if _, err := agent.NewAgentLoop(cfg, agentOpts...); err != nil {
+	agentOpts := append([]agent.AgentOption{agent.WithTools(spec.Tools)}, specAgentOpts(spec)...)
+	agentSpec := agent.AgentSpec{Config: cfg, Options: agentOpts, Hooks: c.hooks}
+	if _, err := agentSpec.NewLoop(); err != nil {
 		return nil, err
 	}
-	c.resolver = agent.NewFixedResolver(agent.AgentSpec{Config: cfg, Options: agentOpts})
+	c.resolver = agent.NewFixedResolver(agentSpec)
 	if spec.Compaction.Method != "" {
 		c.compactor = specCompactionResolver{spec: spec, models: models, secrets: c.secrets}
 	}
@@ -210,8 +213,10 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 }
 
 // specAgentOpts collects the agent options the spec names: its skills, tasks
-// and interrupts, plus the hooks the caller gave.
-func specAgentOpts(spec Spec, hooks agent.Hooks) []agent.AgentOption {
+// and interrupts. The hooks are no option here: they ride on the AgentSpec's
+// Hooks field, which the worker reads to fire a work item's trigger hook and
+// NewLoop applies to the built agent.
+func specAgentOpts(spec Spec) []agent.AgentOption {
 	agentOpts := []agent.AgentOption{}
 	if spec.Skills != nil && len(spec.Skills.All()) > 0 {
 		agentOpts = append(agentOpts, agent.WithSkills(spec.Skills))
@@ -222,7 +227,7 @@ func specAgentOpts(spec Spec, hooks agent.Hooks) []agent.AgentOption {
 	if len(spec.Interrupts) > 0 {
 		agentOpts = append(agentOpts, agent.WithInterrupts(spec.Interrupts))
 	}
-	return append(agentOpts, agent.WithHooks(hooks))
+	return agentOpts
 }
 
 // buildConfig enriches a spec into the agent config the loop runs on:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
@@ -37,6 +38,21 @@ type AgentSpec struct {
 	Config   *AgentConfig
 	Options  []AgentOption
 	Revision time.Time
+
+	// Hooks are the agent's extension points, carried on the spec so the
+	// worker that builds the agent from it also fires a work item's trigger
+	// continuation hooks (AfterTaskResult, AfterTaskEvent,
+	// AfterInterruptResponse) from the same place — it never reads them off
+	// the built loop. NewLoop applies them after Options, so hooks belong
+	// here, not in a WithHooks option: a WithHooks in Options is overwritten
+	// by this field.
+	Hooks Hooks
+}
+
+// NewLoop builds the agent the spec describes: the config and the options,
+// with the hooks applied last, so spec.Hooks is what the loop runs.
+func (s AgentSpec) NewLoop() (*AgentLoop, error) {
+	return NewAgentLoop(s.Config, append(slices.Clone(s.Options), WithHooks(s.Hooks))...)
 }
 
 // FixedResolver answers every id with the same spec. It is the resolver a

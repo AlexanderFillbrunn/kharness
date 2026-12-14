@@ -246,13 +246,15 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 	// The event that caused this item fires its continuation hook — from
 	// the batch when this read carried it, from the fold when a snapshot
 	// already covered it. A trigger a snapshot swallowed without its fold
-	// carrying it gets one full read.
-	if triggerSeq > 0 && !loop.FireTriggerHook(ctx, h, folded, triggerSeq) {
+	// carrying it gets one full read. The hooks fired are the spec's — the
+	// same ones the agent below was built with — so the worker never reads
+	// them off the loop.
+	if triggerSeq > 0 && !fireTriggerHook(ctx, spec.Hooks, h, folded, triggerSeq) {
 		h, snapInfo, folded, err = w.arcHistoryWith(ctx, ref, common.ReadOptions{After: -1})
 		if err != nil {
 			return false, err
 		}
-		loop.FireTriggerHook(ctx, h, folded, triggerSeq)
+		fireTriggerHook(ctx, spec.Hooks, h, folded, triggerSeq)
 	}
 	// The session the work item names is stamped onto everything the run
 	// writes and every task ref it hands out, here where the session is
@@ -303,6 +305,205 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 	return true, runErr
 }
 
+// fireTriggerHook fires the continuation hook for the one event a work item
+// names as its trigger: from the folded batch when the read carried the
+// event, otherwise from the fold itself. It reports whether the trigger was
+// found at all, so the caller can fall back to a full read when a snapshot
+// covered the event without its fold carrying it.
+//
+// The hooks come in as a parameter — the spec's, the same ones the agent was
+// built with — so the loop needs no worker-facing trigger API. Whether the
+// event was already processed is the caller's business — the worker keeps the
+// trigger seq it last fired for — this function only fires.
+func fireTriggerHook(ctx context.Context, hooks Hooks, h *history.History, evs []*events.Event, seq int) bool {
+	if hooks.AfterTaskResult == nil && hooks.AfterTaskEvent == nil && hooks.AfterInterruptResponse == nil {
+		return true
+	}
+	for _, ev := range evs {
+		if ev.Seq == seq {
+			fireExternalEvent(ctx, hooks, h, ev)
+			return true
+		}
+	}
+	return fireTriggerFromFold(ctx, hooks, h, seq)
+}
+
+// fireExternalEvent fires the continuation hook for one folded event: a task
+// result or notification, or an interrupt response.
+func fireExternalEvent(ctx context.Context, hooks Hooks, h *history.History, ev *events.Event) {
+	switch ev.Typ {
+	case events.AsyncTaskResultEventType:
+		if hooks.AfterTaskResult == nil {
+			return
+		}
+		pl, ok := ev.Payload.(events.AsyncTaskResultPayload)
+		if !ok {
+			return
+		}
+		view := TaskResultView{
+			TaskID:  pl.CausationID,
+			Outcome: taskStatusOfOutcome(pl.Outcome),
+			Result:  pl.Result,
+			Seq:     ev.Seq,
+		}
+		if task, ok := h.Tasks[pl.CausationID]; ok {
+			view.TaskName = task.TaskName
+		}
+		hooks.AfterTaskResult(ctx, view)
+	case events.AsyncTaskEventEventType, events.AsyncTaskInputRequestedEventType, events.AsyncTaskInputProvidedEventType:
+		if hooks.AfterTaskEvent == nil {
+			return
+		}
+		if view, ok := taskEventView(ev); ok {
+			hooks.AfterTaskEvent(ctx, view)
+		}
+	case events.InterruptResponseEventType:
+		if hooks.AfterInterruptResponse == nil {
+			return
+		}
+		pl, ok := ev.Payload.(events.InterruptResponsePayload)
+		if !ok {
+			return
+		}
+		calls := interruptCallIDs(h)
+		view := InterruptResponseView{
+			InterruptID: pl.CausationID,
+			Response:    pl.Response,
+			IsRejected:  pl.IsRejected,
+			Actor:       pl.Actor,
+			CallID:      calls[pl.CausationID],
+			Seq:         ev.Seq,
+		}
+		if ev.CorrelationID != nil {
+			view.ArcID = *ev.CorrelationID
+		}
+		hooks.AfterInterruptResponse(ctx, view)
+	}
+}
+
+// fireTriggerFromFold resolves a trigger the fold already carries — one at
+// or below a snapshot's seq — to its hook view and fires it. The fold keys
+// every hooked event by seq: a settled task's FinishedSeq, a task transcript
+// entry's Seq, an answered interrupt's ResolvedSeq. It reports whether any
+// record matched the seq.
+func fireTriggerFromFold(ctx context.Context, hooks Hooks, h *history.History, seq int) bool {
+	for _, task := range h.Tasks {
+		if hooks.AfterTaskResult != nil && task.FinishedSeq != nil && *task.FinishedSeq == seq {
+			hooks.AfterTaskResult(ctx, TaskResultView{
+				TaskID:   task.ID,
+				TaskName: task.TaskName,
+				Outcome:  task.Status,
+				Result:   task.Result,
+				Seq:      seq,
+			})
+			return true
+		}
+		if hooks.AfterTaskEvent != nil {
+			for _, te := range task.Events {
+				if te.Seq == seq {
+					hooks.AfterTaskEvent(ctx, TaskEventView{
+						TaskID:     task.ID,
+						Type:       string(te.Type),
+						Class:      te.Class,
+						Payload:    te.Payload,
+						Visibility: string(te.Visibility),
+						Seq:        te.Seq,
+					})
+					return true
+				}
+			}
+		}
+	}
+	if hooks.AfterInterruptResponse != nil {
+		for _, arc := range h.Arcs {
+			interrupts := append([]*history.Interrupt{}, arc.Interrupts...)
+			for _, resp := range arc.Responses {
+				for _, call := range resp.ToolCalls {
+					if call.Interrupt != nil {
+						interrupts = append(interrupts, call.Interrupt)
+					}
+				}
+			}
+			for _, in := range interrupts {
+				if in.ResolvedSeq == nil || *in.ResolvedSeq != seq {
+					continue
+				}
+				view := InterruptResponseView{
+					InterruptID: in.ID,
+					ArcID:       in.CorrelationID,
+					CallID:      in.CausationID,
+					Response:    in.Response,
+					IsRejected:  in.Status == history.InterruptRejected,
+					Seq:         seq,
+				}
+				if in.Responder != nil {
+					view.Actor = *in.Responder
+				}
+				hooks.AfterInterruptResponse(ctx, view)
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// interruptCallIDs maps each interrupt in the folded history to the call it
+// holds, empty for arc-wide ones.
+func interruptCallIDs(h *history.History) map[string]string {
+	calls := map[string]string{}
+	for _, arc := range h.Arcs {
+		for _, in := range arc.Interrupts {
+			calls[in.ID] = in.CausationID
+		}
+		for _, resp := range arc.Responses {
+			for _, call := range resp.ToolCalls {
+				if call.Interrupt != nil {
+					calls[call.Interrupt.ID] = call.Interrupt.CausationID
+				}
+			}
+		}
+	}
+	return calls
+}
+
+// taskStatusOfOutcome maps a result's outcome onto the task status vocabulary
+// the views use.
+func taskStatusOfOutcome(o events.AsyncTaskOutcome) events.TaskStatus {
+	switch o {
+	case events.AsyncTaskOutcomeSuccess:
+		return events.TaskStatusSuccess
+	case events.AsyncTaskOutcomeFailed:
+		return events.TaskStatusFailed
+	case events.AsyncTaskOutcomeCancelled:
+		return events.TaskStatusCancelled
+	}
+	return ""
+}
+
+// taskEventView maps one persisted task event to its view.
+func taskEventView(ev *events.Event) (TaskEventView, bool) {
+	view := TaskEventView{Seq: ev.Seq}
+	switch pl := ev.Payload.(type) {
+	case events.AsyncTaskEventPayload:
+		view.Type = string(history.AsyncTaskEventNotification)
+		view.TaskID = pl.CausationID
+		view.Class = pl.Class
+		view.Payload = pl.Payload
+		view.Visibility = string(pl.LLMVisibility)
+	case events.AsyncTaskInputRequestedPayload:
+		view.Type = string(history.AsyncTaskEventInputRequested)
+		view.TaskID = pl.CausationID
+		view.Payload = pl.Message
+		view.Visibility = string(pl.LLMVisibility)
+	case events.AsyncTaskInputProvidedPayload:
+		view.Type = string(history.AsyncTaskEventInputProvided)
+		view.TaskID = pl.CausationID
+		view.Payload = pl.Message
+	default:
+		return TaskEventView{}, false
+	}
+	return view, true
+}
 // arcActor returns the actor that opened the arc, for per-actor resolution:
 // the credential and the media store of a run belong to whoever asked. A
 // task-opened arc carries the task event's actor; an arc with none resolves
