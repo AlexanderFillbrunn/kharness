@@ -82,7 +82,7 @@ type ArcWorkerOption func(*ArcWorker)
 // WithLogger gives a worker the logger its work items report to, and the
 // logger its resolved agents inherit: a run of an agent built without
 // WithLogging logs to the worker's logger, carried on the run's context.
-// Nil means slog.Default().
+// Nil means the logger of the Work call's context, else slog.Default().
 func WithLogger(logger *slog.Logger) ArcWorkerOption {
 	return func(w *ArcWorker) { w.logger = logger }
 }

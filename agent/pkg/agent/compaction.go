@@ -481,7 +481,7 @@ type CompactionWorker struct {
 type CompactionWorkerOption func(*CompactionWorker)
 
 // WithCompactionLogger gives a compaction worker the logger its work reports
-// to. Nil means slog.Default().
+// to. Nil means the logger of the Work call's context, else slog.Default().
 func WithCompactionLogger(logger *slog.Logger) CompactionWorkerOption {
 	return func(w *CompactionWorker) { w.logger = logger }
 }
