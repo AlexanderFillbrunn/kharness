@@ -30,7 +30,7 @@ import (
 // takes — a kind is never offered without the controller that can start it.
 type TaskSourceResult struct {
 	Prefix     string
-	Tasks      TaskSet
+	Tasks      common.TaskSet
 	Controller common.TaskController
 }
 
@@ -40,9 +40,9 @@ type TaskSourceResult struct {
 // unique, every kind name must start with its source's "prefix/", and two
 // sources producing the same full name is an error — with slash-containing
 // prefixes that ambiguity is real, not hypothetical.
-func CombineTaskSources(srcs ...TaskSourceResult) (TaskSet, common.TaskController, error) {
+func CombineTaskSources(srcs ...TaskSourceResult) (common.TaskSet, common.TaskController, error) {
 	byPrefix := map[string]common.TaskController{}
-	var all []*Task
+	var all []common.TaskMetadata
 	seen := map[string]bool{}
 	for _, src := range srcs {
 		if src.Prefix == "" {
@@ -52,28 +52,28 @@ func CombineTaskSources(srcs ...TaskSourceResult) (TaskSet, common.TaskControlle
 			return nil, nil, fmt.Errorf("task source prefix %q is registered twice", src.Prefix)
 		}
 		byPrefix[src.Prefix] = src.Controller
-		for _, t := range src.Tasks.All() {
-			if !strings.HasPrefix(t.Metadata.Name, src.Prefix+"/") {
+		for _, m := range src.Tasks.All() {
+			if !strings.HasPrefix(m.Name, src.Prefix+"/") {
 				continue
 			}
-			if seen[t.Metadata.Name] {
-				return nil, nil, fmt.Errorf("task name %s is produced by two sources", t.Metadata.Name)
+			if seen[m.Name] {
+				return nil, nil, fmt.Errorf("task name %s is produced by two sources", m.Name)
 			}
-			seen[t.Metadata.Name] = true
-			all = append(all, t)
+			seen[m.Name] = true
+			all = append(all, m)
 		}
 	}
 	if len(all) == 0 {
 		return nil, nil, nil
 	}
-	return NewTaskSet(all), common.CombineControllers(byPrefix), nil
+	return common.NewTaskSet(all), common.CombineControllers(byPrefix), nil
 }
 
 // taskToolSet offers a task metadata set's kinds to the model, plus the two
 // tools that address a task already running. The two are synthesized, since
 // they are the same tools whatever tasks exist.
 type taskToolSet struct {
-	tasks TaskSet
+	tasks common.TaskSet
 }
 
 // All returns one tool per kind of task, plus the three that address a task
@@ -86,7 +86,7 @@ func (s taskToolSet) All() []*mcp.Tool {
 	kinds := s.tasks.All()
 	tools := make([]*mcp.Tool, 0, len(kinds)+3)
 	for _, task := range kinds {
-		tools = append(tools, toolFor(task.Metadata))
+		tools = append(tools, toolFor(task))
 	}
 	return append(tools, cancelTaskTool(), provideTaskInputTool(), pollTaskStateTool())
 }
@@ -180,14 +180,6 @@ func pollTaskStateTool() *mcp.Tool {
 	}
 }
 
-// Task is one kind of async task: its metadata. Starting a run and reaching
-// a running one go through the task controller the agent was given (see
-// WithTasks), routed by the kind name — there is no Task object at the call
-// site for cancel or input, only the address from the log.
-type Task struct {
-	Metadata common.TaskMetadata
-}
-
 // taskOperation is what a call turns out to be once its name has been looked
 // up.
 type taskOperation int
@@ -217,7 +209,7 @@ const (
 
 // classify says what a call by this name is. A name that is neither a task's
 // nor one of the operations is an ordinary tool.
-func classify(tasks TaskSet, name string) taskOperation {
+func classify(tasks common.TaskSet, name string) taskOperation {
 	if tasks == nil || len(tasks.All()) == 0 {
 		return opTool
 	}

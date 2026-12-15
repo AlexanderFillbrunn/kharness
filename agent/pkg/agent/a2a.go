@@ -167,13 +167,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 	logger.InfoContext(ctx, "A2A agent card loaded", "skills", len(card.Skills), "endpoint", card.URL)
 
 	controller := &a2aController{client: client, timeout: timeout, logger: logger}
-	metas := registry.All()
-	tasks := make([]*Task, 0, len(metas))
-	for _, meta := range metas {
-		meta := meta
-		tasks = append(tasks, &Task{Metadata: meta})
-	}
-	return TaskSourceResult{Prefix: cfg.Name, Tasks: NewTaskSet(tasks), Controller: controller}, nil
+	return TaskSourceResult{Prefix: cfg.Name, Tasks: common.NewTaskSet(registry.All()), Controller: controller}, nil
 }
 
 // a2aLaunchSchema is the model-facing args schema of an A2A skill: an

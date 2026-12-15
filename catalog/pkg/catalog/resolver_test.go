@@ -486,21 +486,22 @@ func (c *fakeController) ProvideInput(context.Context, common.TaskAddress, strin
 // taskLoader adapts a fakeTaskSource to agent.TaskLoader as one source.
 type taskResolver struct{ src *fakeTaskSource }
 
-func (l taskResolver) Resolve(_ context.Context, _, name string) (*agent.Task, error) {
+func (l taskResolver) Resolve(_ context.Context, _, name string) (*common.TaskMetadata, error) {
 	meta, ok := l.src.Get(name)
 	if !ok {
 		return nil, fmt.Errorf("task %s not held", name)
 	}
-	return &agent.Task{Metadata: meta}, nil
+	return &meta, nil
 }
-func (l taskResolver) All(_ context.Context) ([]*agent.Task, error) {
-	var out []*agent.Task
+func (l taskResolver) All(_ context.Context) ([]*common.TaskMetadata, error) {
+	var out []*common.TaskMetadata
 	for _, m := range l.src.All() {
-		out = append(out, &agent.Task{Metadata: m})
+		m := m
+		out = append(out, &m)
 	}
 	return out, nil
 }
-func (l taskResolver) ResolveFrom(ctx context.Context, _ string) ([]*agent.Task, error) {
+func (l taskResolver) ResolveFrom(ctx context.Context, _ string) ([]*common.TaskMetadata, error) {
 	return l.All(ctx)
 }
 
@@ -549,13 +550,13 @@ func TestSelectTasksOffersTheNamedTasksFromTheirSources(t *testing.T) {
 	}
 	names := make([]string, 0, 2)
 	for _, task := range selected.All() {
-		names = append(names, task.Metadata.Name)
+		names = append(names, task.Name)
 	}
 	if !slices.Equal(names, []string{"migrator", "auditor"}) {
 		t.Errorf("offered %v, want the named tasks in the named order", names)
 	}
 	for _, task := range selected.All() {
-		if task.Metadata.Name == "other" {
+		if task.Name == "other" {
 			t.Error("a task the definition did not name is offered")
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
 // validateSourceNames refuses duplicate or empty source names across
@@ -130,11 +131,11 @@ func selectTasks(src agent.TaskSourceResult, names []string) (agent.TaskSourceRe
 		}
 		keep[n] = true
 	}
-	var out []*agent.Task
-	for _, t := range src.Tasks.All() {
-		bare := t.Metadata.Name[len(src.Prefix)+1:]
+	var out []common.TaskMetadata
+	for _, m := range src.Tasks.All() {
+		bare := m.Name[len(src.Prefix)+1:]
 		if keep[bare] {
-			out = append(out, t)
+			out = append(out, m)
 			delete(keep, bare)
 		}
 	}
@@ -146,5 +147,5 @@ func selectTasks(src agent.TaskSourceResult, names []string) (agent.TaskSourceRe
 	if len(out) == 0 {
 		return agent.TaskSourceResult{}, nil
 	}
-	return agent.TaskSourceResult{Prefix: src.Prefix, Tasks: agent.NewTaskSet(out), Controller: src.Controller}, nil
+	return agent.TaskSourceResult{Prefix: src.Prefix, Tasks: common.NewTaskSet(out), Controller: src.Controller}, nil
 }

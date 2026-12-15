@@ -45,7 +45,7 @@ type Spec struct {
 	SystemPrompt   string
 	Tools          agent.ToolSet         // nil: none
 	Skills         agent.SkillSet        // nil: none
-	Tasks          agent.TaskSet         // nil: none
+	Tasks          common.TaskSet        // nil: none
 	TaskController common.TaskController // reaches running tasks; nil: the run's controller only
 	Interrupts     []agent.InterruptSpec
 	Compaction     catalog.CompactionDefinition

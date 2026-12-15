@@ -1,8 +1,6 @@
 package agent
 
-import (
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
-)
+import ()
 
 // ToolSet is what the agent runs on: the tools a request offers the model, and
 // the lookup a call by name goes through. The items carry their behavior, so
@@ -52,48 +50,4 @@ func (s skillSetOf) Get(name string) (*Skill, bool) {
 		}
 	}
 	return nil, false
-}
-
-// TaskSet is the task kinds the agent offers and starts.
-type TaskSet interface {
-	All() []*Task
-	Get(name string) (*Task, bool)
-}
-
-// NewTaskSet presents a plain slice as a TaskSet.
-func NewTaskSet(tasks []*Task) TaskSet { return taskSetOf(tasks) }
-
-type taskSetOf []*Task
-
-func (s taskSetOf) All() []*Task { return s }
-
-func (s taskSetOf) Get(name string) (*Task, bool) {
-	for _, t := range s {
-		if t.Metadata.Name == name {
-			return t, true
-		}
-	}
-	return nil, false
-}
-
-// MetadataView adapts a TaskSet to common.TaskSet (and so to
-// common.MetadataSource) for callers that only need the metadata — the
-// ingress, for instance.
-func MetadataView(s TaskSet) common.TaskSet { return taskMetaSet{s} }
-
-type taskMetaSet struct{ set TaskSet }
-
-func (s taskMetaSet) All() []common.TaskMetadata {
-	out := make([]common.TaskMetadata, 0, len(s.set.All()))
-	for _, t := range s.set.All() {
-		out = append(out, t.Metadata)
-	}
-	return out
-}
-
-func (s taskMetaSet) Get(name string) (common.TaskMetadata, bool) {
-	if t, ok := s.set.Get(name); ok {
-		return t.Metadata, true
-	}
-	return common.TaskMetadata{}, false
 }

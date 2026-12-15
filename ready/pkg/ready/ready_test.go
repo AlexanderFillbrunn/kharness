@@ -428,14 +428,9 @@ func TestPooledAnswerInterruptResumesTheArc(t *testing.T) {
 	})
 }
 
-// stubTasks adapts a stubTaskSource to the []*agent.Task a spec takes.
-func stubTasks(src *stubTaskSource) agent.TaskSet {
-	var out []*agent.Task
-	for _, m := range src.All() {
-		m := m
-		out = append(out, &agent.Task{Metadata: m})
-	}
-	return agent.NewTaskSet(out)
+// stubTasks adapts a stubTaskSource to the common.TaskSet a spec takes.
+func stubTasks(src *stubTaskSource) common.TaskSet {
+	return common.NewTaskSet(src.All())
 }
 
 // stubTaskSource is the one task source a test spec names: it holds the

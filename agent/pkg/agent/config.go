@@ -106,16 +106,16 @@ func WithLogging(logger *slog.Logger) AgentOption {
 // pass the resulting pair once; a second controller is refused. A nil
 // controller adds kinds without a controller — a run may still bring its own
 // via RunOptions.Controller. A nil set is refused.
-func WithTasks(tasks TaskSet, controller common.TaskController) AgentOption {
+func WithTasks(tasks common.TaskSet, controller common.TaskController) AgentOption {
 	return func(a *AgentLoop) error {
 		if tasks == nil || len(tasks.All()) == 0 {
 			return errors.New("tasks need a set with metadata to offer")
 		}
-		var all []*Task
+		var all []common.TaskMetadata
 		if a.tasks != nil {
 			all = a.tasks.All()
 		}
-		a.tasks = NewTaskSet(append(all, tasks.All()...))
+		a.tasks = common.NewTaskSet(append(all, tasks.All()...))
 		if controller != nil {
 			if a.taskController != nil {
 				return errors.New("a second task controller: compose sources with CombineTaskSources and pass the pair once")
@@ -223,12 +223,12 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 	if agent.tasks != nil {
 		seen := map[string]bool{}
 		for _, task := range agent.tasks.All() {
-			if seen[task.Metadata.Name] {
-				return nil, fmt.Errorf("%s is offered by two task sources", task.Metadata.Name)
+			if seen[task.Name] {
+				return nil, fmt.Errorf("%s is offered by two task sources", task.Name)
 			}
-			seen[task.Metadata.Name] = true
-			if toolNames[task.Metadata.Name] {
-				return nil, fmt.Errorf("%s is registered as both a tool and a task", task.Metadata.Name)
+			seen[task.Name] = true
+			if toolNames[task.Name] {
+				return nil, fmt.Errorf("%s is registered as both a tool and a task", task.Name)
 			}
 		}
 		for _, name := range []string{events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName} {
@@ -245,7 +245,7 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 		}
 		if agent.tasks != nil {
 			for _, task := range agent.tasks.All() {
-				if task.Metadata.Name == spec.Name {
+				if task.Name == spec.Name {
 					return nil, fmt.Errorf("%s is registered as a task and is configured as an interrupt", spec.Name)
 				}
 			}

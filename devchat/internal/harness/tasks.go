@@ -342,15 +342,15 @@ func taskResolverOf(src common.TaskSet) agent.TaskResolver { return localTaskRes
 
 type localTaskResolver struct{ src common.TaskSet }
 
-func (l localTaskResolver) Resolve(_ context.Context, _, name string) (*agent.Task, error) {
+func (l localTaskResolver) Resolve(_ context.Context, _, name string) (*common.TaskMetadata, error) {
 	meta, ok := l.src.Get(name)
 	if !ok {
 		return nil, fmt.Errorf("task %s not held by local", name)
 	}
-	return &agent.Task{Metadata: meta}, nil
+	return &meta, nil
 }
-func (l localTaskResolver) All(_ context.Context) ([]*agent.Task, error) {
-	var out []*agent.Task
+func (l localTaskResolver) All(_ context.Context) ([]*common.TaskMetadata, error) {
+	var out []*common.TaskMetadata
 	for _, m := range l.src.All() {
 		t, err := l.Resolve(context.Background(), "", m.Name)
 		if err != nil {
@@ -360,15 +360,19 @@ func (l localTaskResolver) All(_ context.Context) ([]*agent.Task, error) {
 	}
 	return out, nil
 }
-func (l localTaskResolver) ResolveFrom(ctx context.Context, _ string) ([]*agent.Task, error) {
+func (l localTaskResolver) ResolveFrom(ctx context.Context, _ string) ([]*common.TaskMetadata, error) {
 	return l.All(ctx)
 }
 
 // taskResolverTasks returns the tasks a localTaskResolver holds.
-func taskResolverTasks(l agent.TaskResolver) agent.TaskSet {
+func taskResolverTasks(l agent.TaskResolver) common.TaskSet {
 	tasks, err := l.All(context.Background())
 	if err != nil {
 		return nil
 	}
-	return agent.NewTaskSet(tasks)
+	metas := make([]common.TaskMetadata, 0, len(tasks))
+	for _, t := range tasks {
+		metas = append(metas, *t)
+	}
+	return common.NewTaskSet(metas)
 }

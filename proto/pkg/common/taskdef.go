@@ -252,6 +252,22 @@ func WithOverflowPolicy(policy OverflowPolicy) TaskOption {
 // what a caller offers from it, in a fixed order and by name. Running a task
 // is not here; that is the TaskController's, and a TaskSource is the two
 // together.
+// NewTaskSet presents a plain slice as a TaskSet.
+func NewTaskSet(metas []TaskMetadata) TaskSet { return taskSetSlice(metas) }
+
+type taskSetSlice []TaskMetadata
+
+func (s taskSetSlice) All() []TaskMetadata { return s }
+
+func (s taskSetSlice) Get(name string) (TaskMetadata, bool) {
+	for _, m := range s {
+		if m.Name == name {
+			return m, true
+		}
+	}
+	return TaskMetadata{}, false
+}
+
 type TaskSet interface {
 	// All returns every kind in the set, in a fixed order, so that two
 	// callers built from the same set offer the same kinds in the same order.

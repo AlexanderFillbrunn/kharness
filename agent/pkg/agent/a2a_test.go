@@ -136,8 +136,8 @@ func TestA2AStartsRemoteTasks(t *testing.T) {
 	}
 	var meta common.TaskMetadata
 	for _, task := range agent.tasks.All() {
-		if task.Metadata.Name == "remote/research" {
-			meta = task.Metadata
+		if task.Name == "remote/research" {
+			meta = task
 		}
 	}
 	schema, ok := meta.InputSchema.(map[string]any)

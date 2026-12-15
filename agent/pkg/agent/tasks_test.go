@@ -84,23 +84,15 @@ func (s *fakeTaskSource) Get(name string) (common.TaskMetadata, bool) {
 	return meta, ok
 }
 
-// taskSlice adapts a task set to the []*Task WithTasks takes.
-func taskSlice(src common.TaskSet) TaskSet {
-	var out []*Task
-	for _, m := range src.All() {
-		out = append(out, &Task{Metadata: m})
-	}
-	return NewTaskSet(out)
+// taskSlice adapts a metadata set to the common.TaskSet WithTasks takes.
+func taskSlice(src common.TaskSet) common.TaskSet {
+	return common.NewTaskSet(src.All())
 }
 
-// registryTasks adapts any task set (registry or source) to the []*Task
-// WithTasks takes, with no controller attached.
-func registryTasks(r common.TaskSet) TaskSet {
-	var out []*Task
-	for _, m := range r.All() {
-		out = append(out, &Task{Metadata: m})
-	}
-	return NewTaskSet(out)
+// registryTasks adapts any task set (registry or source) to the
+// common.TaskSet WithTasks takes, with no controller attached.
+func registryTasks(r common.TaskSet) common.TaskSet {
+	return common.NewTaskSet(r.All())
 }
 
 // taskSourceWith returns a source holding one kind of task per name given,
