@@ -22,12 +22,19 @@ type routedController struct {
 }
 
 func (r *routedController) controllerForKind(kind string) (TaskController, error) {
-	prefix, _, _ := strings.Cut(kind, "/")
-	c, ok := r.byPrefix[prefix]
-	if !ok {
-		return nil, fmt.Errorf("no controller for task source %q (kind %q)", prefix, kind)
+	// Match a registered prefix, longest first: source names contain no
+	// slash, so the prefix is the kind's first path segment, and the rest of
+	// the name may contain slashes freely.
+	best := ""
+	for prefix := range r.byPrefix {
+		if prefix != "" && strings.HasPrefix(kind, prefix+"/") && len(prefix) > len(best) {
+			best = prefix
+		}
 	}
-	return c, nil
+	if best == "" {
+		return nil, fmt.Errorf("no controller for task source of kind %q", kind)
+	}
+	return r.byPrefix[best], nil
 }
 
 func (r *routedController) Start(ctx context.Context, name string, ref TaskRef, args any) (*TaskLaunch, error) {

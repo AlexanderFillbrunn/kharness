@@ -46,6 +46,14 @@ func TestCombineControllersRoutesByPrefix(t *testing.T) {
 	if len(a.cancelled) != 1 || a.cancelled[0] != "a/audit" || len(b.inputs) != 1 || b.inputs[0] != "b/research" {
 		t.Errorf("a.cancelled=%v b.inputs=%v, want a/audit cancelled and b/research answered", a.cancelled, b.inputs)
 	}
+	// Names may contain slashes beyond the prefix: routing strips the known
+	// prefix, it does not split.
+	if _, err := c.Start(context.Background(), "b/deep/nested", TaskRef{ID: "t3"}, nil); err != nil {
+		t.Fatalf("Start with a slashed name: %v", err)
+	}
+	if len(b.started) != 2 || b.started[1] != "b/deep/nested" {
+		t.Errorf("b.started = %v, want b/deep/nested routed to b", b.started)
+	}
 	if _, err := c.Start(context.Background(), "nowhere/x", TaskRef{ID: "t2"}, nil); err == nil {
 		t.Error("a kind with an unknown prefix was started")
 	}

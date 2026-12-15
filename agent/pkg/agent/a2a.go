@@ -145,9 +145,6 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 		if name == "" {
 			continue
 		}
-		if strings.Contains(name, "/") {
-			return TaskSourceResult{}, fmt.Errorf("A2A agent %s: skill %q must not contain a slash", cfg.Name, name)
-		}
 		description := skill.Description
 		if description == "" {
 			description = card.Description

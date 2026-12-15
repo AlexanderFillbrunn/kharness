@@ -195,10 +195,6 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 		logger:  logger,
 	}
 	for _, tool := range listed.Tools {
-		if strings.Contains(tool.Name, "/") {
-			_ = session.Close()
-			return ToolSourceResult{}, fmt.Errorf("MCP server %s: tool %q must not contain a slash", cfg.Name, tool.Name)
-		}
 		offered := *tool
 		offered.Name = prefix + tool.Name
 		provider.tools = append(provider.tools, &offered)
