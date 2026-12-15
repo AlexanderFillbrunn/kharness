@@ -76,9 +76,10 @@ func (s taskSetOf) Get(name string) (*Task, bool) {
 	return nil, false
 }
 
-// taskMetadataView adapts a TaskSet to common.TaskSet for callers that only
-// need the metadata.
-func taskMetadataView(s TaskSet) common.TaskSet { return taskMetaSet{s} }
+// MetadataView adapts a TaskSet to common.TaskSet (and so to
+// common.MetadataSource) for callers that only need the metadata — the
+// ingress, for instance.
+func MetadataView(s TaskSet) common.TaskSet { return taskMetaSet{s} }
 
 type taskMetaSet struct{ set TaskSet }
 
