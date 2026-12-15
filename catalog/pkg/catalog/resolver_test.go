@@ -601,7 +601,7 @@ func TestSelectedTasksRouteCancelToTheStartingSource(t *testing.T) {
 	if _, err := c.Start(context.Background(), "b/tb", ref, nil); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	addr := common.TaskAddress{SessionID: "s", ExternalRef: "task-1", Kind: "b/tb"}
+	addr := common.TaskAddress{SessionID: "s", ExternalRef: "task-1", Name: "b/tb"}
 	if err := c.Cancel(context.Background(), addr, "done"); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}

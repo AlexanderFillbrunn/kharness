@@ -17,12 +17,12 @@ func (c *recordingController) Start(ctx context.Context, name string, ref TaskRe
 }
 
 func (c *recordingController) Cancel(ctx context.Context, addr TaskAddress, reason string) error {
-	c.cancelled = append(c.cancelled, addr.Kind)
+	c.cancelled = append(c.cancelled, addr.Name)
 	return nil
 }
 
 func (c *recordingController) ProvideInput(ctx context.Context, addr TaskAddress, requestID, input string) error {
-	c.inputs = append(c.inputs, addr.Kind)
+	c.inputs = append(c.inputs, addr.Name)
 	return nil
 }
 
@@ -37,10 +37,10 @@ func TestCombineControllersRoutesByPrefix(t *testing.T) {
 	if len(a.started) != 0 || len(b.started) != 1 || b.started[0] != "b/research" {
 		t.Errorf("started a=%v b=%v, want only b to start b/research", a.started, b.started)
 	}
-	if err := c.Cancel(context.Background(), TaskAddress{Kind: "a/audit", ExternalRef: "x"}, "done"); err != nil {
+	if err := c.Cancel(context.Background(), TaskAddress{Name: "a/audit", ExternalRef: "x"}, "done"); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
-	if err := c.ProvideInput(context.Background(), TaskAddress{Kind: "b/research", ExternalRef: "y"}, "r1", "in"); err != nil {
+	if err := c.ProvideInput(context.Background(), TaskAddress{Name: "b/research", ExternalRef: "y"}, "r1", "in"); err != nil {
 		t.Fatalf("ProvideInput: %v", err)
 	}
 	if len(a.cancelled) != 1 || a.cancelled[0] != "a/audit" || len(b.inputs) != 1 || b.inputs[0] != "b/research" {
@@ -78,13 +78,13 @@ func TestCombineControllersNestedPrefixes(t *testing.T) {
 	if len(a.started) != 1 || a.started[0] != "a/y" {
 		t.Errorf("a started = %v, want only a/y", a.started)
 	}
-	if err := c.Cancel(context.Background(), TaskAddress{Kind: "a/b/x"}, ""); err != nil {
+	if err := c.Cancel(context.Background(), TaskAddress{Name: "a/b/x"}, ""); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
 	if len(ab.cancelled) != 1 || len(a.cancelled) != 0 {
 		t.Errorf("cancelled a=%v a/b=%v, want only a/b", a.cancelled, ab.cancelled)
 	}
-	if err := c.Cancel(context.Background(), TaskAddress{Kind: "nowhere/x"}, ""); err == nil {
+	if err := c.Cancel(context.Background(), TaskAddress{Name: "nowhere/x"}, ""); err == nil {
 		t.Error("a cancel with an unknown prefix was accepted")
 	}
 }

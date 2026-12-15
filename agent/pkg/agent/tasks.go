@@ -632,7 +632,7 @@ func (a AgentLoop) cancelTask(ctx context.Context, call *history.ToolCall, state
 		return err
 	}
 
-	addr := common.TaskAddress{ExternalRef: task.ExternalRef, Kind: task.TaskName}
+	addr := common.TaskAddress{ExternalRef: task.ExternalRef, Name: task.TaskName}
 	if err := state.tasks.Cancel(ctx, addr, reason); err != nil {
 		return a.settleCall(ctx, call, ToolOutcome{Result: fmt.Sprintf(
 			"task %s could not be reached to stop it: %s", task.TaskName, err), IsError: true}, state)
@@ -688,7 +688,7 @@ func (a AgentLoop) provideTaskInput(ctx context.Context, call *history.ToolCall,
 			task.TaskName), IsError: true}, state)
 	}
 
-	addr := common.TaskAddress{ExternalRef: task.ExternalRef, Kind: task.TaskName}
+	addr := common.TaskAddress{ExternalRef: task.ExternalRef, Name: task.TaskName}
 	// A task somebody else answered first refuses this answer, and a task that
 	// cannot be reached at all fails the same way. Nothing here tells the two
 	// apart, so the text covers both.

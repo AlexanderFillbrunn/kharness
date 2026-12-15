@@ -46,7 +46,7 @@ func (r *routedController) Start(ctx context.Context, name string, ref TaskRef, 
 }
 
 func (r *routedController) Cancel(ctx context.Context, addr TaskAddress, reason string) error {
-	c, err := r.controllerForKind(addr.Kind)
+	c, err := r.controllerForKind(addr.Name)
 	if err != nil {
 		return err
 	}
@@ -54,7 +54,7 @@ func (r *routedController) Cancel(ctx context.Context, addr TaskAddress, reason 
 }
 
 func (r *routedController) ProvideInput(ctx context.Context, addr TaskAddress, requestID, input string) error {
-	c, err := r.controllerForKind(addr.Kind)
+	c, err := r.controllerForKind(addr.Name)
 	if err != nil {
 		return err
 	}
