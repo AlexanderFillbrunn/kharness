@@ -23,6 +23,7 @@ type AgentFile struct {
 	SystemPrompt string                   `yaml:"system_prompt"`
 	Model        string                   `yaml:"model"` // "<api>/<model>"
 	Tools        map[string][]ToolBinding `yaml:"tools"`
+	Tasks        map[string][]string      `yaml:"tasks"`
 	Interrupts   []InterruptSpec          `yaml:"interrupts"`
 	Compaction   map[string]any           `yaml:"compaction"`
 }
@@ -51,7 +52,7 @@ type CLIFile struct {
 }
 
 // MCPServer mirrors the agent's MCPServerConfig file shape: one MCP server
-// whose tools the agent offers, optionally prefixed. Exactly one of URL
+// whose tools the agent offers as "<name>/<tool>". Exactly one of URL
 // (streamable HTTP, remote) or Command (stdio, local) selects the transport;
 // AuthKey and Headers apply to the HTTP transport only.
 type MCPServer struct {
@@ -60,7 +61,6 @@ type MCPServer struct {
 	Command string            `yaml:"command,omitempty"`
 	Args    []string          `yaml:"args,omitempty"`
 	Env     map[string]string `yaml:"env,omitempty"`
-	Prefix  string            `yaml:"prefix,omitempty"`
 	AuthKey string            `yaml:"auth_key,omitempty"`
 	Headers map[string]string `yaml:"headers,omitempty"`
 }

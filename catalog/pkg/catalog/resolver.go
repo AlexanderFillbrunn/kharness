@@ -131,7 +131,7 @@ func buildSpec(ctx context.Context, def AgentDefinition, tools agent.ToolResolve
 		if err != nil {
 			return agent.AgentSpec{}, err
 		}
-		opts = append(slices.Clone(opts), agent.WithTasks(selectedTasks))
+		opts = append(slices.Clone(opts), agent.WithTasks(selectedTasks, nil))
 	}
 	if len(def.Interrupts) > 0 {
 		opts = append(slices.Clone(opts), agent.WithInterrupts(def.Interrupts))

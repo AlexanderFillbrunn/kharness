@@ -335,23 +335,19 @@ func (l *localTasks) report(ref common.TaskRef, report ingress.TaskReport) {
 	file(report)
 }
 
-// taskResolverOf adapts the local task runner (a TaskSource: registry plus
-// controller) to agent.TaskResolver as the single "local" source.
-func taskResolverOf(src agent.TaskSource) agent.TaskResolver { return localTaskResolver{src} }
+// taskResolverOf adapts the local task runner's kind registry to
+// agent.TaskResolver as the single "local" source. The runner's controller
+// side reaches the tasks at run time via WithTaskController/WithAgentTaskController.
+func taskResolverOf(src common.TaskSet) agent.TaskResolver { return localTaskResolver{src} }
 
-type localTaskResolver struct{ src agent.TaskSource }
+type localTaskResolver struct{ src common.TaskSet }
 
 func (l localTaskResolver) Resolve(_ context.Context, _, name string) (*agent.Task, error) {
 	meta, ok := l.src.Get(name)
 	if !ok {
 		return nil, fmt.Errorf("task %s not held by local", name)
 	}
-	return &agent.Task{
-		Metadata: meta,
-		Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
-			return l.src.Start(ctx, name, ref, args)
-		},
-	}, nil
+	return &agent.Task{Metadata: meta}, nil
 }
 func (l localTaskResolver) All(_ context.Context) ([]*agent.Task, error) {
 	var out []*agent.Task

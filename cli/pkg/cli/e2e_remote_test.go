@@ -210,16 +210,16 @@ func writeE2EConfig(t *testing.T, llmURL, extraCLI string) (agentPath, cliPath s
 	return agentPath, cliPath
 }
 
-// TestE2EMCPToolCallEndToEnd: the model calls a prefixed MCP tool, the call
+// TestE2EMCPToolCallEndToEnd: the model calls the source-named MCP tool, the call
 // reaches the mock MCP server over streamable HTTP with the env-resolved
 // bearer token, and the run renders the call and its result.
 func TestE2EMCPToolCallEndToEnd(t *testing.T) {
 	mcpURL, mcpCalls, mcpAuths := mockMCPServer(t)
 	llm := scriptedResponses(t,
-		sseToolCall("call_1", "mcp_echo", `{"text":"hello mcp"}`),
+		sseToolCall("call_1", "mock/echo", `{"text":"hello mcp"}`),
 		sseText("resp_2", "the echo tool replied"),
 	)
-	agentPath, cliPath := writeE2EConfig(t, llm.URL, fmt.Sprintf("mcp_servers:\n  - name: mock\n    url: %s\n    prefix: mcp_\n    auth_key: mcp_token\n", mcpURL))
+	agentPath, cliPath := writeE2EConfig(t, llm.URL, fmt.Sprintf("mcp_servers:\n  - name: mock\n    url: %s\n    auth_key: mcp_token\n", mcpURL))
 	t.Setenv("MCP_TOKEN", "mcp-secret")
 
 	var stdout, stderr bytes.Buffer
@@ -240,7 +240,7 @@ func TestE2EMCPToolCallEndToEnd(t *testing.T) {
 		t.Errorf("mcp server saw no Bearer mcp-secret, auths = %v", mcpAuths())
 	}
 	out := stdout.String()
-	for _, want := range []string{"tool call: mcp_echo", "echo: hello mcp", "assistant: the echo tool replied"} {
+	for _, want := range []string{"tool call: mock/echo", "echo: hello mcp", "assistant: the echo tool replied"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("full output missing %q: %q", want, out)
 		}
@@ -254,7 +254,7 @@ func TestE2EMCPToolCallEndToEnd(t *testing.T) {
 func TestE2EA2ATaskLaunchEndToEnd(t *testing.T) {
 	a2a := newMockA2A(t)
 	llm := scriptedResponses(t,
-		sseToolCall("call_1", "research", `{"args":{"topic":"kubernetes"}}`),
+		sseToolCall("call_1", "remote/research", `{"args":{"topic":"kubernetes"}}`),
 		sseText("resp_2", "research task started"),
 	)
 	agentPath, cliPath := writeE2EConfig(t, llm.URL, fmt.Sprintf("a2a_agents:\n  - name: remote\n    base_url: %s\n    auth_key: a2a_token\n", a2a.url))

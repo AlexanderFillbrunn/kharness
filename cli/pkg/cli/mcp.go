@@ -9,7 +9,7 @@ import (
 )
 
 // mcpTransport builds the transport for one MCP server entry: a local command
-// spoken to over stdio, or nil for the URL entry, where WithMCP builds the
+// spoken to over stdio, or nil for the URL entry, where MCPServerSource builds the
 // streamable HTTP transport itself. An entry naming both or neither is a
 // config error.
 func mcpTransport(s MCPServer) (mcp.Transport, error) {

@@ -491,12 +491,7 @@ func (l taskResolver) Resolve(_ context.Context, _, name string) (*agent.Task, e
 	if !ok {
 		return nil, fmt.Errorf("task %s not held", name)
 	}
-	return &agent.Task{
-		Metadata: meta,
-		Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
-			return l.src.Start(ctx, meta.Name, ref, args)
-		},
-	}, nil
+	return &agent.Task{Metadata: meta}, nil
 }
 func (l taskResolver) All(_ context.Context) ([]*agent.Task, error) {
 	var out []*agent.Task
@@ -527,12 +522,6 @@ func (s *fakeTaskSource) All() []common.TaskMetadata {
 func (s *fakeTaskSource) Get(name string) (common.TaskMetadata, bool) {
 	meta, ok := s.kinds[name]
 	return meta, ok
-}
-
-// sourceForTaskName is what the selected task set offers: the source that
-// holds one kind, by kind name.
-type sourceForTaskName interface {
-	SourceForTaskName(name string) (agent.TaskSource, bool)
 }
 
 // testTaskSource returns one task source holding two canned kinds.
@@ -594,31 +583,26 @@ func TestSelectedTasksRouteCancelToTheStartingSource(t *testing.T) {
 	a := &fakeController{}
 	b := &fakeController{}
 	sources := agent.MapTaskResolvers{
-		"a": taskResolver{&fakeTaskSource{kinds: map[string]common.TaskMetadata{"ta": {Name: "ta"}}, TaskController: a}},
-		"b": taskResolver{&fakeTaskSource{kinds: map[string]common.TaskMetadata{"tb": {Name: "tb"}}, TaskController: b}},
+		"a": taskResolver{&fakeTaskSource{kinds: map[string]common.TaskMetadata{"a/ta": {Name: "a/ta"}}, TaskController: a}},
+		"b": taskResolver{&fakeTaskSource{kinds: map[string]common.TaskMetadata{"b/tb": {Name: "b/tb"}}, TaskController: b}},
 	}
-	selected, err := SelectTasks(context.Background(), []TaskBinding{{Source: "a", Name: "ta"}, {Source: "b", Name: "tb"}}, sources)
+	selected, err := SelectTasks(context.Background(), []TaskBinding{{Source: "a", Name: "a/ta"}, {Source: "b", Name: "b/tb"}}, sources)
 	if err != nil {
 		t.Fatalf("SelectTasks: %v", err)
 	}
 
 	ref := common.TaskRef{SessionID: "s", ID: "task-1"}
-	// Routing is by the task's kind name, which the log holds: the selected
-	// task carries its own controller.
-	var tb *agent.Task
-	for _, task := range selected.All() {
-		if task.Metadata.Name == "tb" {
-			tb = task
-		}
+	// Routing is by the kind name, via the composite controller the sources
+	// are combined into (see agent.CombineTaskSources).
+	c := common.CombineControllers(map[string]common.TaskController{"a": a, "b": b})
+	if _, ok := selected.Get("b/tb"); !ok {
+		t.Fatal("no task b/tb selected")
 	}
-	if tb == nil {
-		t.Fatal("no task tb selected")
+	if _, err := c.Start(context.Background(), "b/tb", ref, nil); err != nil {
+		t.Fatalf("Start: %v", err)
 	}
-	if _, err := tb.Invoke(context.Background(), ref, nil); err != nil {
-		t.Fatalf("Invoke: %v", err)
-	}
-	addr := common.TaskAddress{SessionID: "s", ExternalRef: "task-1"}
-	if err := b.Cancel(context.Background(), addr, "done"); err != nil {
+	addr := common.TaskAddress{SessionID: "s", ExternalRef: "task-1", Kind: "b/tb"}
+	if err := c.Cancel(context.Background(), addr, "done"); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
 	if len(a.cancelled) != 0 || len(b.cancelled) != 1 {

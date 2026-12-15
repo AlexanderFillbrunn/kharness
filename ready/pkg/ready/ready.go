@@ -135,7 +135,7 @@ type core struct {
 
 	resolver  agent.AgentResolver
 	compactor agent.CompactionResolver
-	tasks     agent.TaskSource
+	tasks     *taskSetView
 
 	logger   *slog.Logger
 	modes    history.Modes
@@ -177,7 +177,7 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 		models:  models,
 		media:   media,
 		cancels: inmeminfra.NewMemCancels(),
-		tasks:   taskSetView{spec.Tasks, spec.TaskController},
+		tasks:   &taskSetView{spec.Tasks, spec.TaskController},
 	}
 	c.watcher = c.cancels
 	c.arcLease = inmeminfra.NewMemArcLease()
@@ -223,7 +223,7 @@ func specAgentOpts(spec Spec) []agent.AgentOption {
 		agentOpts = append(agentOpts, agent.WithSkills(spec.Skills))
 	}
 	if spec.Tasks != nil && len(spec.Tasks.All()) > 0 {
-		agentOpts = append(agentOpts, agent.WithTasks(spec.Tasks))
+		agentOpts = append(agentOpts, agent.WithTasks(spec.Tasks, nil))
 	}
 	if len(spec.Interrupts) > 0 {
 		agentOpts = append(agentOpts, agent.WithInterrupts(spec.Interrupts))
@@ -358,8 +358,8 @@ func (s taskSetView) Get(name string) (common.TaskMetadata, bool) {
 }
 
 func (s taskSetView) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
-	if t, ok := s.set.Get(name); ok {
-		return t.Invoke(ctx, ref, args)
+	if _, ok := s.set.Get(name); ok {
+		return s.ctl.Start(ctx, name, ref, args)
 	}
 	return nil, fmt.Errorf("task not selected: %s", name)
 }
