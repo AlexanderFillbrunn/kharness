@@ -513,7 +513,7 @@ func NewCompactionWorker(persistor common.EventPersistor, source common.EventSou
 	for _, option := range options {
 		option(worker)
 	}
-	worker.logger = resolveLogger(worker.logger).With("component", "compaction-worker")
+	worker.logger = resolveLogger(context.Background(), worker.logger).With("component", "compaction-worker")
 	return worker, nil
 }
 

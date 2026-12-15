@@ -182,7 +182,7 @@ func NewArcWorker(persistor common.EventPersistor, source common.EventSource, re
 	for _, option := range options {
 		option(worker)
 	}
-	worker.logger = resolveLogger(worker.logger).With("component", "arc-worker")
+	worker.logger = resolveLogger(context.Background(), worker.logger).With("component", "arc-worker")
 	return worker, nil
 }
 

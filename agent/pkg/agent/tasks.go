@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 
@@ -23,158 +24,47 @@ import (
 // business. Nothing here records what is running. That is the log, which only
 // the agent reads and writes.
 
-// TaskSource is one source of task kinds: the task-side ToolProvider. The
-// metadata half (common.TaskSet, what a definition offers from it) is
-// resolved by name; the controller half starts the source's kinds and
-// reaches them once running. A definition can pick its tasks from the
-// sources but never invent them, and a kind is never offered without the
-// source that can start it.
-// is itself a TaskSource.
-type TaskSource interface {
-	common.TaskSet
-
-	// The controller starts a kind by name and reaches a running task by ref.
-	common.TaskController
+// TaskSourceResult is one task source built by its factory: the prefix its
+// kinds are named under, the kinds themselves, and the controller that starts
+// and reaches them. CombineTaskSources turns several into the pair the agent
+// takes — a kind is never offered without the controller that can start it.
+type TaskSourceResult struct {
+	Prefix     string
+	Tasks      TaskSet
+	Controller common.TaskController
 }
 
-// combineTaskSets presents several task sets as one. When every set is a
-// TaskSource the combination is one too: Start routes by kind name, and
-// Cancel/ProvideInput are routed by the caller through SourceForTaskName,
-// since the task's kind is in the log and the combiner holds no per-task
-// state.
-func combineTaskSets(sets ...common.TaskSet) common.TaskSet {
-	var kept []common.TaskSet
-	var sources []TaskSource
-	allSources := true
-	for _, set := range sets {
-		if set == nil {
+// CombineTaskSources presents several task sources as one set plus one
+// composite controller. The controller routes by the first path segment of
+// the kind name (see common.CombineControllers). Prefixes must be unique and
+// every kind name must start with its source's "prefix/".
+func CombineTaskSources(srcs ...TaskSourceResult) (TaskSet, common.TaskController) {
+	byPrefix := map[string]common.TaskController{}
+	var all []*Task
+	seen := map[string]bool{}
+	for _, src := range srcs {
+		if src.Prefix == "" {
 			continue
 		}
-		kept = append(kept, set)
-		if src, ok := set.(TaskSource); ok {
-			sources = append(sources, src)
-		} else {
-			allSources = false
+		if _, dup := byPrefix[src.Prefix]; dup {
+			continue
+		}
+		byPrefix[src.Prefix] = src.Controller
+		for _, t := range src.Tasks.All() {
+			if !strings.HasPrefix(t.Metadata.Name, src.Prefix+"/") {
+				continue
+			}
+			if seen[t.Metadata.Name] {
+				continue
+			}
+			seen[t.Metadata.Name] = true
+			all = append(all, t)
 		}
 	}
-	if allSources && len(sources) > 0 {
-		return &combinedTaskSources{sources: sources}
+	if len(all) == 0 {
+		return nil, nil
 	}
-	return combinedTaskSet(kept)
-}
-
-type combinedTaskSet []common.TaskSet
-
-func (c combinedTaskSet) All() []common.TaskMetadata {
-	var all []common.TaskMetadata
-	for _, set := range c {
-		all = append(all, set.All()...)
-	}
-	return all
-}
-
-func (c combinedTaskSet) Get(name string) (common.TaskMetadata, bool) {
-	for _, set := range c {
-		if meta, ok := set.Get(name); ok {
-			return meta, true
-		}
-	}
-	return common.TaskMetadata{}, false
-}
-
-// combinedTaskSources is several TaskSources as one TaskSource. It holds no
-// per-task state: which source started which task is a question the log
-// answers (the task's kind), so routing by name needs no memory.
-type combinedTaskSources struct {
-	sources []TaskSource
-}
-
-// SourceForTaskName returns the source that holds one task kind.
-func (c *combinedTaskSources) SourceForTaskName(name string) (TaskSource, bool) {
-	for _, src := range c.sources {
-		if _, ok := src.Get(name); ok {
-			return src, true
-		}
-	}
-	return nil, false
-}
-
-func (c *combinedTaskSources) All() []common.TaskMetadata {
-	var all []common.TaskMetadata
-	for _, src := range c.sources {
-		all = append(all, src.All()...)
-	}
-	return all
-}
-
-func (c *combinedTaskSources) Get(name string) (common.TaskMetadata, bool) {
-	for _, src := range c.sources {
-		if meta, ok := src.Get(name); ok {
-			return meta, true
-		}
-	}
-	return common.TaskMetadata{}, false
-}
-
-func (c *combinedTaskSources) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
-	src, ok := c.SourceForTaskName(name)
-	if !ok {
-		return nil, fmt.Errorf("task not held by any source: %s", name)
-	}
-	return src.Start(ctx, name, ref, args)
-}
-
-func (c *combinedTaskSources) Cancel(ctx context.Context, addr common.TaskAddress, reason string) error {
-	src, err := c.sourceFor()
-	if err != nil {
-		return err
-	}
-	return src.Cancel(ctx, addr, reason)
-}
-
-func (c *combinedTaskSources) ProvideInput(ctx context.Context, addr common.TaskAddress, requestID, input string) error {
-	src, err := c.sourceFor()
-	if err != nil {
-		return err
-	}
-	return src.ProvideInput(ctx, addr, requestID, input)
-}
-
-// sourceFor is the fallback for a call that arrived without its kind: with
-// one source that source is the only candidate.
-func (c *combinedTaskSources) sourceFor() (TaskSource, error) {
-	if len(c.sources) == 1 {
-		return c.sources[0], nil
-	}
-	return nil, fmt.Errorf("the address carries no task kind, so the source cannot be told apart")
-}
-
-// taskSourceForName is implemented by controllers that combine several task
-// sources and can name the source of one task kind.
-type taskSourceForName interface {
-	SourceForTaskName(name string) (TaskSource, bool)
-}
-
-// cancelAt routes a cancel to the source holding the task's kind when the
-// controller can say which source that is, and to the controller itself
-// otherwise. The address is the runner-facing one from the log.
-func cancelAt(ctx context.Context, controller common.TaskController, name string, addr common.TaskAddress, reason string) error {
-	if c, ok := controller.(taskSourceForName); ok {
-		if src, ok := c.SourceForTaskName(name); ok {
-			return src.Cancel(ctx, addr, reason)
-		}
-	}
-	return controller.Cancel(ctx, addr, reason)
-}
-
-// provideInputAt is cancelAt for an answer to a waiting task.
-func provideInputAt(ctx context.Context, controller common.TaskController, name string, addr common.TaskAddress, requestID, input string) error {
-	if c, ok := controller.(taskSourceForName); ok {
-		if src, ok := c.SourceForTaskName(name); ok {
-			return src.ProvideInput(ctx, addr, requestID, input)
-		}
-	}
-	return controller.ProvideInput(ctx, addr, requestID, input)
+	return NewTaskSet(all), common.CombineControllers(byPrefix)
 }
 
 // taskToolSet offers a task metadata set's kinds to the model, plus the two
@@ -288,17 +178,12 @@ func pollTaskStateTool() *mcp.Tool {
 	}
 }
 
-// Task is one kind of async task: its metadata, how one run is started, and
-// the controller that reaches the runs of this kind once they are under way.
+// Task is one kind of async task: its metadata. Starting a run and reaching
+// a running one go through the task controller the agent was given (see
+// WithTasks), routed by the kind name — there is no Task object at the call
+// site for cancel or input, only the address from the log.
 type Task struct {
 	Metadata common.TaskMetadata
-
-	// Invoke starts one run of the kind, addressed at the runner that holds
-	// it. It returns as soon as the work is under way. Cancellation and input
-	// for running tasks go through the controller directly, addressed by
-	// task address — there is no Task object to get it from. See
-	// WithTaskController.
-	Invoke func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error)
 }
 
 // taskOperation is what a call turns out to be once its name has been looked
@@ -745,8 +630,8 @@ func (a AgentLoop) cancelTask(ctx context.Context, call *history.ToolCall, state
 		return err
 	}
 
-	addr := common.TaskAddress{ExternalRef: task.ExternalRef}
-	if err := cancelAt(ctx, state.tasks, task.TaskName, addr, reason); err != nil {
+	addr := common.TaskAddress{ExternalRef: task.ExternalRef, Kind: task.TaskName}
+	if err := state.tasks.Cancel(ctx, addr, reason); err != nil {
 		return a.settleCall(ctx, call, ToolOutcome{Result: fmt.Sprintf(
 			"task %s could not be reached to stop it: %s", task.TaskName, err), IsError: true}, state)
 	}
@@ -801,11 +686,11 @@ func (a AgentLoop) provideTaskInput(ctx context.Context, call *history.ToolCall,
 			task.TaskName), IsError: true}, state)
 	}
 
-	addr := common.TaskAddress{ExternalRef: task.ExternalRef}
+	addr := common.TaskAddress{ExternalRef: task.ExternalRef, Kind: task.TaskName}
 	// A task somebody else answered first refuses this answer, and a task that
 	// cannot be reached at all fails the same way. Nothing here tells the two
 	// apart, so the text covers both.
-	if err := provideInputAt(ctx, state.tasks, task.TaskName, addr, request.ID, input); err != nil {
+	if err := state.tasks.ProvideInput(ctx, addr, request.ID, input); err != nil {
 		return a.settleCall(ctx, call, ToolOutcome{Result: fmt.Sprintf(
 			"task %s did not take the input: %s. It may have been answered already, or have "+
 				"finished, so read what it says next before answering again.",

@@ -99,26 +99,34 @@ func WithLogging(logger *slog.Logger) AgentOption {
 	}
 }
 
-// WithTasks gives an agent the set of task kinds its definition names: the
-// tool surface is built from it. Starting and reaching tasks is not the
-// agent's business — the worker hands each run a controller via
-// RunOptions.Controller (WithTaskController). A nil set is refused.
-// WithAgentTaskController gives an agent the controller that reaches running tasks
-// (cancel, provide input) when a run brings none of its own. Starting tasks
-// goes through the Task items; this is only for the running ones.
-func WithAgentTaskController(controller common.TaskController) AgentOption {
-	return func(a *AgentLoop) error {
-		a.taskController = controller
-		return nil
-	}
-}
-
-func WithTasks(tasks TaskSet) AgentOption {
+// WithTasks gives an agent the set of task kinds its sources built, together
+// with the composite controller that starts and reaches them (see
+// CombineTaskSources): a set never comes without its controller, so the two
+// are one option. A nil controller leaves the agent's controller unset — a
+// run may still bring its own via RunOptions.Controller. A nil set is refused.
+func WithTasks(tasks TaskSet, controller common.TaskController) AgentOption {
 	return func(a *AgentLoop) error {
 		if tasks == nil || len(tasks.All()) == 0 {
 			return errors.New("tasks need a set with metadata to offer")
 		}
-		a.tasks = tasks
+		var all []*Task
+		if a.tasks != nil {
+			all = a.tasks.All()
+		}
+		a.tasks = NewTaskSet(append(all, tasks.All()...))
+		if controller != nil {
+			a.taskController = controller
+		}
+		return nil
+	}
+}
+
+// WithAgentTaskController gives an agent a controller for running tasks
+// (cancel, provide input) when a run brings none of its own — for hosts that
+// build their task set elsewhere and have no source composite to pair.
+func WithAgentTaskController(controller common.TaskController) AgentOption {
+	return func(a *AgentLoop) error {
+		a.taskController = controller
 		return nil
 	}
 }
@@ -145,7 +153,14 @@ func WithSkills(skills SkillSet) AgentOption {
 // WithTools gives an agent the tools its definition names. Nil means none.
 func WithTools(tools ToolSet) AgentOption {
 	return func(a *AgentLoop) error {
-		a.tools = tools
+		if tools == nil {
+			return nil
+		}
+		var all []*Tool
+		if a.tools != nil {
+			all = a.tools.All()
+		}
+		a.tools = NewToolSet(append(all, tools.All()...))
 		return nil
 	}
 }

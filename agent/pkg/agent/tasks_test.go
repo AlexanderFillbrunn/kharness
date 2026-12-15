@@ -59,8 +59,8 @@ func (c *fakeController) ProvideInput(_ context.Context, addr common.TaskAddress
 	return nil
 }
 
-// fakeTaskSource is one task source: the kinds it holds, and the controller
-// that starts and reaches them.
+// fakeTaskSource is one fake task source: the kinds it holds, and the
+// controller that starts and reaches them.
 type fakeTaskSource struct {
 	kinds map[string]common.TaskMetadata
 	common.TaskController
@@ -84,23 +84,13 @@ func (s *fakeTaskSource) Get(name string) (common.TaskMetadata, bool) {
 	return meta, ok
 }
 
-// taskSlice adapts a task source to the []*Task WithTasks takes.
-func taskSlice(src TaskSource) TaskSet {
-	return NewTaskSet(taskSliceOf(src, src.All()))
-}
-
-func taskSliceOf(ctl common.TaskController, metas []common.TaskMetadata) []*Task {
+// taskSlice adapts a task set to the []*Task WithTasks takes.
+func taskSlice(src common.TaskSet) TaskSet {
 	var out []*Task
-	for _, m := range metas {
-		m := m
-		out = append(out, &Task{
-			Metadata: m,
-			Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
-				return ctl.Start(ctx, m.Name, ref, args)
-			},
-		})
+	for _, m := range src.All() {
+		out = append(out, &Task{Metadata: m})
 	}
-	return out
+	return NewTaskSet(out)
 }
 
 // registryTasks adapts any task set (registry or source) to the []*Task
@@ -115,7 +105,7 @@ func registryTasks(r common.TaskSet) TaskSet {
 
 // taskSourceWith returns a source holding one kind of task per name given,
 // started and reached through the controller given.
-func taskSourceWith(t *testing.T, controller common.TaskController, names ...string) TaskSource {
+func taskSourceWith(t *testing.T, controller common.TaskController, names ...string) *fakeTaskSource {
 	t.Helper()
 	kinds := make(map[string]common.TaskMetadata, len(names))
 	for _, name := range names {
@@ -168,8 +158,8 @@ func TestATaskCannotTakeTheNameOfTheToolsThatAddressTasks(t *testing.T) {
 // so the agent refuses it.
 func TestTasksNeedASource(t *testing.T) {
 	_ = &scriptedLLM{replies: nil}
-	if _, err := NewAgentLoop(nil, WithTasks(nil)); err == nil {
-		t.Fatal("an agent was built with no task source")
+	if _, err := NewAgentLoop(nil, WithTasks(nil, nil)); err == nil {
+		t.Fatal("an agent was built with no task source", nil)
 	}
 }
 
@@ -180,9 +170,9 @@ func TestANameCannotBeBothAToolAndATask(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
 	_ = &scriptedLLM{replies: nil}
-	_, err := NewAgentLoop(nil, WithTools(regTools(t, tools)), WithTasks(registryTasks(tasks)))
+	_, err := NewAgentLoop(nil, WithTools(regTools(t, tools)), WithTasks(registryTasks(tasks), nil))
 	if err == nil {
-		t.Fatal("an agent was built with one name registered as both")
+		t.Fatal("an agent was built with one name registered as both", nil)
 	}
 }
 
@@ -193,7 +183,7 @@ func TestTheModelIsOfferedToolsAndTasksTogether(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
 	_ = &scriptedLLM{replies: nil}
-	agent, err := NewAgentLoop(nil, WithTools(regTools(t, tools)), WithTasks(registryTasks(tasks)))
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, tools)), WithTasks(registryTasks(tasks), nil))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -218,7 +208,7 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 		toolCallReply("call_1", "auditor", map[string]any{"scope": "cluster"}),
 		finalReply("cannot"),
 	}}
-	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks)))
+	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks), nil))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -325,16 +315,16 @@ func taskConversation(t *testing.T, waiting bool) *history.History {
 
 // runCallInArc drives one turn of the named arc in which the model makes the
 // given call, then says it is done.
-func runCallInArc(t *testing.T, h *history.History, arcID string, tasks TaskSource, call LLMToolCall) *fakePersistor {
+func runCallInArc(t *testing.T, h *history.History, arcID string, tasks *fakeTaskSource, call LLMToolCall) *fakePersistor {
 	t.Helper()
 	return runCallInArcWithHooks(t, h, arcID, tasks, call, Hooks{})
 }
 
-func runCallInArcWithHooks(t *testing.T, h *history.History, arcID string, tasks TaskSource, call LLMToolCall, hooks Hooks) *fakePersistor {
+func runCallInArcWithHooks(t *testing.T, h *history.History, arcID string, tasks *fakeTaskSource, call LLMToolCall, hooks Hooks) *fakePersistor {
 	t.Helper()
 	persistor := &fakePersistor{next: 10}
 	llm := &scriptedLLM{replies: []*LLMResponse{{ModelID: "gpt-5", ToolCalls: []LLMToolCall{call}}, {ModelID: "gpt-5", Content: "done"}}}
-	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks)), WithHooks(hooks))
+	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks), nil), WithHooks(hooks))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -871,7 +861,7 @@ func TestAHandedOffLaunchIsNotRetried(t *testing.T) {
 	}
 
 	llm := &scriptedLLM{replies: []*LLMResponse{finalReply("noted")}}
-	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks)))
+	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks), nil))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -951,5 +941,32 @@ func TestBlockedTaskCancelNeverReachesTheController(t *testing.T) {
 	}
 	if status := h.Tasks["task-1"].Status; status != events.TaskStatusPending {
 		t.Errorf("task is %s, want it still running", status)
+	}
+}
+
+// CombineTaskSources pairs the combined set with the composite controller:
+// every offered kind starts through the controller of its prefix.
+func TestCombineTaskSourcesPairsSetWithCompositeController(t *testing.T) {
+	ctlA := &fakeController{}
+	ctlB := &fakeController{}
+	srcA := TaskSourceResult{Prefix: "a", Tasks: taskSlice(taskSourceWith(t, ctlA, "a/ta")), Controller: ctlA}
+	srcB := TaskSourceResult{Prefix: "b", Tasks: taskSlice(taskSourceWith(t, ctlB, "b/tb")), Controller: ctlB}
+
+	set, c := CombineTaskSources(srcA, srcB)
+	if set == nil || c == nil {
+		t.Fatal("CombineTaskSources returned nil pair")
+	}
+	if _, ok := set.Get("a/ta"); !ok {
+		t.Error("a/ta not offered")
+	}
+	if _, ok := set.Get("b/tb"); !ok {
+		t.Error("b/tb not offered")
+	}
+	ref := common.TaskRef{SessionID: "s", ID: "t1"}
+	if _, err := c.Start(context.Background(), "b/tb", ref, nil); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if len(ctlA.started) != 0 || len(ctlB.started) != 1 {
+		t.Errorf("started a=%v b=%v, want only b's controller to start b/tb", ctlA.started, ctlB.started)
 	}
 }

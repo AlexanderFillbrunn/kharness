@@ -17,13 +17,11 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
-// This file bridges one A2A agent into an agent's task surface: WithA2A
-// resolves the remote agent's card with the official a2a-go SDK, maps its
-// skills to task kinds, and folds a TaskSource over an a2aclient into the
-// agent's tasks, so the existing name-collision checks in NewAgentLoop apply to
-// remote kinds unchanged and the run's controller (or the agent's own task
-// source, when the run has none — see controllerFor) starts them like any
-// other task.
+// This file bridges one A2A agent into a task source: A2ASource resolves the
+// remote agent's card with the official a2a-go SDK, maps its skills to task
+// kinds named "<agent name>/<skill>", and pairs them with the controller that
+// starts them — combined with other sources by CombineTaskSources and handed
+// to the agent as one WithTasks(set, controller).
 //
 // The launch carries our task ID as the A2A taskId; the contextId comes from
 // the launch args' contextId envelope (empty starts a new context the server
@@ -76,43 +74,33 @@ type A2AConfig struct {
 // DefaultA2ATimeout is how long WithA2A waits for the card and each call.
 const DefaultA2ATimeout = 10 * time.Second
 
-// WithA2A gives an agent the skills of one remote A2A agent as task kinds. The
-// card is resolved while the agent is built, so an unreachable agent or a name
-// collision with a local tool or task fails NewAgentLoop rather than a run.
-func WithA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) AgentOption {
-	return func(a *AgentLoop) error {
-		if cfg.Logger == nil {
-			cfg.Logger = a.logger
-		}
-		src, controller, err := connectA2A(ctx, secrets, cfg)
-		if err != nil {
-			return err
-		}
-		var all []*Task
-		if a.tasks != nil {
-			all = a.tasks.All()
-		}
-		a.tasks = NewTaskSet(append(all, src...))
-		a.taskController = controller
-		return nil
-	}
+// A2ASource builds one remote A2A agent as a task source: the card's skills
+// as kinds named "<name>/<skill>", plus the controller that starts and
+// reaches them. The card is resolved while the source is built, so an
+// unreachable agent fails the build rather than a run. Combine the result
+// with other sources via CombineTaskSources and pass the pair to WithTasks.
+func A2ASource(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) (TaskSourceResult, error) {
+	return connectA2A(ctx, secrets, cfg)
 }
 
 // connectA2A resolves the card and builds the task source over an a2a-go
 // client speaking JSON-RPC.
-func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) ([]*Task, common.TaskController, error) {
+func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) (TaskSourceResult, error) {
 	// The build-time gate as in connectMCP: the card fetch runs under the
 	// building actor's token; each RPC resolves the calling actor's.
 	if _, err := resolveAuth(ctx, secrets, cfg.AuthKey); err != nil {
-		return nil, nil, err
+		return TaskSourceResult{}, err
 	}
 	if cfg.Name == "" {
-		return nil, nil, errors.New("an A2A agent needs a name")
+		return TaskSourceResult{}, errors.New("an A2A agent needs a name")
+	}
+	if strings.Contains(cfg.Name, "/") {
+		return TaskSourceResult{}, fmt.Errorf("A2A agent name %q must not contain a slash", cfg.Name)
 	}
 	if cfg.BaseURL == "" {
-		return nil, nil, fmt.Errorf("A2A agent %s names no base URL", cfg.Name)
+		return TaskSourceResult{}, fmt.Errorf("A2A agent %s names no base URL", cfg.Name)
 	}
-	logger := resolveLogger(cfg.Logger).With("component", "a2a", "agent", cfg.Name)
+	logger := resolveLogger(ctx, cfg.Logger).With("component", "a2a", "agent", cfg.Name)
 
 	httpClient := cfg.HTTPClient
 	if httpClient == nil && (cfg.AuthKey != "" || len(cfg.Headers) > 0) {
@@ -138,7 +126,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 		card, err = resolver.Resolve(ctx, baseURL, agentcard.WithPath("/.well-known/agent.json"))
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("fetch card of A2A agent %s: %w", cfg.Name, err)
+		return TaskSourceResult{}, fmt.Errorf("fetch card of A2A agent %s: %w", cfg.Name, err)
 	}
 	if card.URL == "" {
 		card.URL = baseURL
@@ -148,6 +136,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 	}
 
 	registry := common.NewTaskRegistry()
+	prefix := cfg.Name + "/"
 	for _, skill := range card.Skills {
 		name := skill.ID
 		if name == "" {
@@ -156,16 +145,19 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 		if name == "" {
 			continue
 		}
+		if strings.Contains(name, "/") {
+			return TaskSourceResult{}, fmt.Errorf("A2A agent %s: skill %q must not contain a slash", cfg.Name, name)
+		}
 		description := skill.Description
 		if description == "" {
 			description = card.Description
 		}
 		if err := registry.RegisterTask(common.TaskMetadata{
-			Name:        name,
+			Name:        prefix + name,
 			Description: description,
 			InputSchema: a2aLaunchSchema(),
 		}); err != nil {
-			return nil, nil, fmt.Errorf("A2A agent %s: %w", cfg.Name, err)
+			return TaskSourceResult{}, fmt.Errorf("A2A agent %s: %w", cfg.Name, err)
 		}
 	}
 
@@ -176,22 +168,18 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 		a2aclient.WithJSONRPCTransport(httpClient),
 	)
 	if err != nil {
-		return nil, nil, fmt.Errorf("connect to A2A agent %s at %s: %w", cfg.Name, card.URL, err)
+		return TaskSourceResult{}, fmt.Errorf("connect to A2A agent %s at %s: %w", cfg.Name, card.URL, err)
 	}
 	logger.InfoContext(ctx, "A2A agent card loaded", "skills", len(card.Skills), "endpoint", card.URL)
 
 	controller := &a2aController{client: client, timeout: timeout, logger: logger}
-	tasks := make([]*Task, 0, len(registry.All()))
-	for _, meta := range registry.All() {
+	metas := registry.All()
+	tasks := make([]*Task, 0, len(metas))
+	for _, meta := range metas {
 		meta := meta
-		tasks = append(tasks, &Task{
-			Metadata: meta,
-			Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
-				return controller.Start(ctx, meta.Name, ref, args)
-			},
-		})
+		tasks = append(tasks, &Task{Metadata: meta})
 	}
-	return tasks, controller, nil
+	return TaskSourceResult{Prefix: cfg.Name, Tasks: NewTaskSet(tasks), Controller: controller}, nil
 }
 
 // a2aLaunchSchema is the model-facing args schema of an A2A skill: an
