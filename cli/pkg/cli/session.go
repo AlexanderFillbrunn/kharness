@@ -24,7 +24,8 @@ const sessionID = "cli"
 
 // runSession is the full CLI run: resolve the model, build or resume the
 // session, feed it the input, run the agent, render per --mode.
-func runSession(ctx context.Context, cfg *effective, o *options, stdout, stderr io.Writer) int {
+func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) int {
+	o := cfg.opts
 	modelRef := cfg.agentFile.Model
 	if modelRef == "" {
 		fmt.Fprintln(stderr, "kharness-cli: no model: set -m/--model or model in the agent config")

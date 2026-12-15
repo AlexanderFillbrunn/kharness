@@ -11,7 +11,7 @@ import (
 func TestCatalogModelResolverPicksImplementationByAPI(t *testing.T) {
 	cat, err := NewDefaultModelCatalog(map[string]APISpec{
 		"local": {API: agent.APIOpenAIChat, BaseURL: "http://localhost:8080/v1"},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("NewDefaultModelCatalog: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestCatalogModelResolverPicksImplementationByAPI(t *testing.T) {
 }
 
 func TestCatalogModelResolverLayersModelCapabilitiesAtConstruction(t *testing.T) {
-	cat, err := NewDefaultModelCatalog(nil, nil)
+	cat, err := NewDefaultModelCatalog(nil)
 	if err != nil {
 		t.Fatalf("NewDefaultModelCatalog: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestCatalogModelResolverLayersModelCapabilitiesAtConstruction(t *testing.T)
 func TestCatalogModelResolverAppliesBaseURL(t *testing.T) {
 	cat, err := NewDefaultModelCatalog(map[string]APISpec{
 		"local": {API: agent.APIOpenAIChat, BaseURL: "http://localhost:8080/v1/"},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("NewDefaultModelCatalog: %v", err)
 	}

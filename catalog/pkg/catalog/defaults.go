@@ -95,9 +95,8 @@ func MergeAPIs(base, over map[string]APISpec) map[string]APISpec {
 }
 
 // NewDefaultModelCatalog builds a catalog over the vendor defaults with the
-// given API specs and flat model entries layered on top: the user does not
-// need to define APIs for the big vendors, and may override any endpoint,
-// capability or model of them.
-func NewDefaultModelCatalog(apis map[string]APISpec, models map[string]agent.Model) (*ModelCatalog, error) {
-	return NewModelCatalog(MergeAPIs(DefaultAPIs(), apis), models)
+// given API specs layered on top: the user does not need to define APIs for
+// the big vendors, and may override any endpoint, capability or model of them.
+func NewDefaultModelCatalog(apis map[string]APISpec) (*ModelCatalog, error) {
+	return NewModelCatalog(MergeAPIs(DefaultAPIs(), apis))
 }

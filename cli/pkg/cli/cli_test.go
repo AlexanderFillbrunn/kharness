@@ -69,10 +69,9 @@ model_sources:
     custom:
       api: openai
       base_url: https://example.test/v1
-  models:
-    custom/mini:
-      api: custom
-      context_window: 64000
+      models:
+        mini:
+          context_window: 64000
 `), cliFile); err != nil {
 		t.Fatal(err)
 	}
@@ -83,8 +82,12 @@ model_sources:
 	if _, ok := mc.Lookup("openai/gpt-5"); !ok {
 		t.Error("vendor default model missing after merge")
 	}
-	if _, ok := mc.Lookup("custom/mini"); !ok {
+	m, ok := mc.Lookup("custom/mini")
+	if !ok {
 		t.Fatal("custom model missing after merge")
+	}
+	if m.ContextWindow != 64000 {
+		t.Errorf("custom/mini context window = %d, want 64000", m.ContextWindow)
 	}
 }
 

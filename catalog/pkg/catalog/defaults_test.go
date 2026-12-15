@@ -7,7 +7,7 @@ import (
 )
 
 func TestDefaultCatalogResolvesUnlistedModelsPerKnownAPI(t *testing.T) {
-	cat, err := NewDefaultModelCatalog(nil, nil)
+	cat, err := NewDefaultModelCatalog(nil)
 	if err != nil {
 		t.Fatalf("NewDefaultModelCatalog: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestDefaultCatalogOverrides(t *testing.T) {
 			API:     agent.APIOpenAIChat,
 			BaseURL: "http://localhost:8080/v1",
 		},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("NewDefaultModelCatalog: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestDefaultContextWindowOverride(t *testing.T) {
 	// A model entry's own window still wins over the catalog default.
 	cat2, err := NewDefaultModelCatalog(map[string]APISpec{
 		"openai": {Models: map[string]ModelSpec{"gpt-5.2": {ContextWindow: 272000}}},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("NewDefaultModelCatalog: %v", err)
 	}

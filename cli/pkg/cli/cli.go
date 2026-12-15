@@ -47,7 +47,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 		return ExitUsage
 	}
-	return run(ctx, cfg, opts, stdout, stderr)
+	return run(ctx, cfg, stdout, stderr)
 }
 
 func parseFlags(args []string, stderr io.Writer) (*options, error) {

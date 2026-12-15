@@ -202,7 +202,7 @@ func writeE2EConfig(t *testing.T, llmURL, extraCLI string) (agentPath, cliPath s
 	if err := os.WriteFile(agentPath, []byte("name: e2e\nmodel: e2e/mock\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cliCfg := fmt.Sprintf("model_sources:\n  apis:\n    e2e:\n      api: openai-responses\n      base_url: %s\n  models:\n    e2e/mock:\n      api: e2e\n%s", llmURL, extraCLI)
+	cliCfg := fmt.Sprintf("model_sources:\n  apis:\n    e2e:\n      api: openai-responses\n      base_url: %s\n      models:\n        mock: {}\n%s", llmURL, extraCLI)
 	if err := os.WriteFile(cliPath, []byte(cliCfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
