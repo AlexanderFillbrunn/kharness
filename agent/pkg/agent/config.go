@@ -100,10 +100,12 @@ func WithLogging(logger *slog.Logger) AgentOption {
 }
 
 // WithTasks gives an agent the set of task kinds its sources built, together
-// with the composite controller that starts and reaches them (see
-// CombineTaskSources): a set never comes without its controller, so the two
-// are one option. A nil controller leaves the agent's controller unset — a
-// run may still bring its own via RunOptions.Controller. A nil set is refused.
+// with the controller that starts and reaches them: a set never comes without
+// its controller, so the two are one option. Only one set may carry a
+// controller — compose several sources beforehand with CombineTaskSources and
+// pass the resulting pair once; a second controller is refused. A nil
+// controller adds kinds without a controller — a run may still bring its own
+// via RunOptions.Controller. A nil set is refused.
 func WithTasks(tasks TaskSet, controller common.TaskController) AgentOption {
 	return func(a *AgentLoop) error {
 		if tasks == nil || len(tasks.All()) == 0 {
@@ -115,6 +117,9 @@ func WithTasks(tasks TaskSet, controller common.TaskController) AgentOption {
 		}
 		a.tasks = NewTaskSet(append(all, tasks.All()...))
 		if controller != nil {
+			if a.taskController != nil {
+				return errors.New("a second task controller: compose sources with CombineTaskSources and pass the pair once")
+			}
 			a.taskController = controller
 		}
 		return nil

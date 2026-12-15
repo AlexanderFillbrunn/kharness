@@ -991,3 +991,17 @@ func TestSlashySourceNamesAndAmbiguousFullNames(t *testing.T) {
 		t.Errorf("NewAgentLoop: %v", err)
 	}
 }
+
+// Only one set may carry a controller: composing several sources happens
+// beforehand with CombineTaskSources, a second controller is refused.
+func TestWithTasksRefusesSecondController(t *testing.T) {
+	ctlA := &fakeController{}
+	ctlB := &fakeController{}
+	_, err := NewAgentLoop(nil,
+		WithTasks(taskSlice(taskSourceWith(t, ctlA, "a/ta")), ctlA),
+		WithTasks(taskSlice(taskSourceWith(t, ctlB, "b/tb")), ctlB),
+	)
+	if err == nil {
+		t.Error("a second task controller was accepted")
+	}
+}
