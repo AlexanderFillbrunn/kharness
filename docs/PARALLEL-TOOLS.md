@@ -3,7 +3,7 @@ Parallel tool calls
 
 Status
 --------------------
-Built. `toolStep` in `agent/pkg/agent/agent.go` partitions the pending calls
+Built. `toolStep` in `agent/pkg/agent/calls.go` partitions the pending calls
 into waves and runs them as described below; the predicate is `ReadOnly`
 next to `SafeToRepeat` in `agent/pkg/agent/tools.go`. The wave-size cap is
 `MaxParallelToolCalls` on `AgentConfig`, resolved by `parallelCap`: zero

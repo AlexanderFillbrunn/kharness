@@ -251,7 +251,7 @@ func renderTool(b *block, width int) string {
 // to, and a badge for every task still running. It stays one line, because the
 // viewport is sized against its height.
 func renderHeader(modelName string, tasks []string, width int) string {
-	title := titleStyle.Render("kube-agent")
+	title := titleStyle.Render("kharness")
 	details := subtitleStyle.Render(modelName)
 
 	room := width - lipgloss.Width(title) - lipgloss.Width(details)

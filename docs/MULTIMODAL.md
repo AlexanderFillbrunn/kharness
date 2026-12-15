@@ -32,7 +32,7 @@ the wiring layer only (the worker, the API service); consumers receive a
 plain store. What a namespace means — key prefix, bucket, tenant column — is
 the backend's to decide.
 
-    common.MemMediaStoreProvider     in-memory, per-namespace stores (tests, single process)
+    inmeminfra.MemMediaStoreProvider     in-memory, per-namespace stores (tests, single process)
     common.FileMediaStoreProvider    one subdirectory per namespace under a root
     common.PrefixMediaStoreProvider  decorates a provider with a prefix, for a
                                      backend shared by several concerns

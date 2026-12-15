@@ -553,7 +553,7 @@ func (m model) View() tea.View {
 		m.helpView(),
 	))
 	view.AltScreen = true
-	view.WindowTitle = "kube-agent · devchat"
+	view.WindowTitle = "kharness · devchat"
 	return view
 }
 

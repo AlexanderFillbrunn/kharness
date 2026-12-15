@@ -161,7 +161,7 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	client := mcp.NewClient(&mcp.Implementation{Name: "kube-agent", Version: "dev"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "kharness", Version: "dev"}, nil)
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
 		return nil, fmt.Errorf("connect MCP server %s: %w", cfg.Name, err)

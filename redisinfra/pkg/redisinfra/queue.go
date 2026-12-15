@@ -21,9 +21,9 @@ import (
 // visible rather than silently dropped, and can be replayed by hand once its
 // cause is understood.
 const (
-	DefaultStream     = "kube-agent:queue:work"
-	DefaultGroup      = "kube-agent"
-	DefaultDeadStream = "kube-agent:queue:dead"
+	DefaultStream     = "kharness:queue:work"
+	DefaultGroup      = "kharness"
+	DefaultDeadStream = "kharness:queue:dead"
 )
 
 // WorkItem is one "this arc needs a run" message. It is not a command: the

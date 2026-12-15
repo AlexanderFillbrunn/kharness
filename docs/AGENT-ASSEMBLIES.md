@@ -3,10 +3,9 @@ Agent assemblies: module layering and pre-built agents
 
 Status
 --------------------
-Proposed; nothing here is implemented yet. The PooledAgent exists on this
-branch as `agent/pkg/agent/pool.go` in its first form (AgentDefinition +
-Sources + plain LLM constructor); this document is the design it is to be
-reworked into.
+Proposed; nothing here is implemented yet. The `ready` module ships
+`PooledAgent` and `SynchronousAgent` as the current pre-built agents; this
+document is the design for a further rework.
 
 The problem
 --------------------
