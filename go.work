@@ -4,6 +4,7 @@ use (
 	./agent
 	./api
 	./catalog
+	./cli
 	./devchat
 	./inmeminfra
 	./pginfra
