@@ -182,7 +182,6 @@ func NewArcWorker(persistor common.EventPersistor, source common.EventSource, re
 	for _, option := range options {
 		option(worker)
 	}
-	worker.logger = resolveLogger(context.Background(), worker.logger).With("component", "arc-worker")
 	return worker, nil
 }
 
@@ -205,8 +204,12 @@ func (w *ArcWorker) Work(ctx context.Context, ref common.ArcRef, agentID string,
 	// The worker's logger rides on the context, so the agent it resolves and
 	// the run it starts inherit it where the agent was built without one, and
 	// so the run's hooks and tools reach it with LoggerFrom.
-	ctx = withLogger(ctx, w.logger)
-	log := w.logger.With("session", ref.SessionID, "arc", ref.ArcID, "agent", agentID)
+	// The worker's logger where WithLogger set one, else the caller's on the
+	// context, else the default — resolved per work item, matching Run's
+	// precedence, and put back on the context for the agent and hooks.
+	logger := resolveLogger(ctx, w.logger).With("component", "arc-worker")
+	ctx = withLogger(ctx, logger)
+	log := logger.With("session", ref.SessionID, "arc", ref.ArcID, "agent", agentID)
 	release, ok, err := w.lease.Acquire(ctx, ref)
 	if err != nil {
 		log.ErrorContext(ctx, "could not take the arc lease", "error", err)

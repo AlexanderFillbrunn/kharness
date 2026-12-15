@@ -513,7 +513,6 @@ func NewCompactionWorker(persistor common.EventPersistor, source common.EventSou
 	for _, option := range options {
 		option(worker)
 	}
-	worker.logger = resolveLogger(context.Background(), worker.logger).With("component", "compaction-worker")
 	return worker, nil
 }
 
@@ -532,7 +531,8 @@ func (w *CompactionWorker) Work(ctx context.Context, sessionID, requestID, agent
 		return false, errors.New("a compaction item names no request")
 	}
 
-	log := w.logger.With("session", sessionID, "request", requestID)
+	logger := resolveLogger(ctx, w.logger).With("component", "compaction-worker")
+	log := logger.With("session", sessionID, "request", requestID)
 	release, ok, err := w.lease.Acquire(ctx, sessionID)
 	if err != nil {
 		log.ErrorContext(ctx, "could not take the session lease", "error", err)
