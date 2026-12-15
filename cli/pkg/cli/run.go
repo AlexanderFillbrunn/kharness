@@ -7,23 +7,23 @@ import (
 	"os"
 	"strings"
 
-	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/catalog/pkg/catalog"
 )
 
 // run executes the CLI: config resolution, model wiring, session handling and
 // rendering all live in session.go's runSession.
-func run(ctx context.Context, cfg *effective, o *options, stdout, stderr io.Writer) int {
-	return runSession(ctx, cfg, o, stdout, stderr)
+func run(ctx context.Context, cfg *effective, stdout, stderr io.Writer) int {
+	return runSession(ctx, cfg, stdout, stderr)
 }
 
 // buildModelCatalog merges the vendor defaults with the CLI config's
 // model_sources document.
 func buildModelCatalog(cliFile *CLIFile) (*catalog.ModelCatalog, error) {
-	base, err := catalog.NewDefaultModelCatalog(catalog.DefaultAPIs(), nil)
+	base, err := catalog.NewDefaultModelCatalog(nil)
 	if err != nil {
 		return nil, err
 	}
+	// Kind == 0 is the zero yaml.Node: model_sources was absent from the config file.
 	if cliFile == nil || cliFile.ModelSourcesRaw.Kind == 0 {
 		return base, nil
 	}
@@ -35,14 +35,7 @@ func buildModelCatalog(cliFile *CLIFile) (*catalog.ModelCatalog, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse model_sources: %w", err)
 	}
-	models := map[string]agent.Model{}
-	for k, v := range base.Models {
-		models[k] = v
-	}
-	for k, v := range extra.Models {
-		models[k] = v
-	}
-	merged, err := catalog.NewModelCatalog(catalog.MergeAPIs(base.APIs, extra.APIs), models)
+	merged, err := catalog.NewModelCatalog(catalog.MergeAPIs(base.APIs, extra.APIs))
 	if err != nil {
 		return nil, err
 	}

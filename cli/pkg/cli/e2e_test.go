@@ -45,7 +45,7 @@ func e2eEnv(t *testing.T, server *httptest.Server) (agentPath, cliPath string) {
 	if err := os.WriteFile(agentPath, []byte("name: e2e\nsystem_prompt: be terse\nmodel: e2e/mock\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cliCfg := fmt.Sprintf("model_sources:\n  apis:\n    e2e:\n      api: openai-responses\n      base_url: %s\n  models:\n    e2e/mock:\n      api: e2e\n", server.URL)
+	cliCfg := fmt.Sprintf("model_sources:\n  apis:\n    e2e:\n      api: openai-responses\n      base_url: %s\n      models:\n        mock: {}\n", server.URL)
 	if err := os.WriteFile(cliPath, []byte(cliCfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestE2EModelFlagOverridesAgentFile(t *testing.T) {
 	if err := os.WriteFile(agentPath, []byte("name: e2e\nmodel: e2e/mock\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cliCfg := fmt.Sprintf("model_sources:\n  apis:\n    e2e:\n      api: openai-responses\n      base_url: %s\n  models:\n    e2e/mock:\n      api: e2e\n    e2e/other:\n      api: e2e\n", server.URL)
+	cliCfg := fmt.Sprintf("model_sources:\n  apis:\n    e2e:\n      api: openai-responses\n      base_url: %s\n      models:\n        mock: {}\n        other: {}\n", server.URL)
 	if err := os.WriteFile(cliPath, []byte(cliCfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
