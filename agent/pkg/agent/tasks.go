@@ -35,10 +35,12 @@ type TaskSourceResult struct {
 }
 
 // CombineTaskSources presents several task sources as one set plus one
-// composite controller. The controller routes by the first path segment of
-// the kind name (see common.CombineControllers). Prefixes must be unique and
-// every kind name must start with its source's "prefix/".
-func CombineTaskSources(srcs ...TaskSourceResult) (TaskSet, common.TaskController) {
+// composite controller. The controller routes by the longest registered
+// prefix of the kind name (see common.CombineControllers). Prefixes must be
+// unique, every kind name must start with its source's "prefix/", and two
+// sources producing the same full name is an error — with slash-containing
+// prefixes that ambiguity is real, not hypothetical.
+func CombineTaskSources(srcs ...TaskSourceResult) (TaskSet, common.TaskController, error) {
 	byPrefix := map[string]common.TaskController{}
 	var all []*Task
 	seen := map[string]bool{}
@@ -47,7 +49,7 @@ func CombineTaskSources(srcs ...TaskSourceResult) (TaskSet, common.TaskControlle
 			continue
 		}
 		if _, dup := byPrefix[src.Prefix]; dup {
-			continue
+			return nil, nil, fmt.Errorf("task source prefix %q is registered twice", src.Prefix)
 		}
 		byPrefix[src.Prefix] = src.Controller
 		for _, t := range src.Tasks.All() {
@@ -55,16 +57,16 @@ func CombineTaskSources(srcs ...TaskSourceResult) (TaskSet, common.TaskControlle
 				continue
 			}
 			if seen[t.Metadata.Name] {
-				continue
+				return nil, nil, fmt.Errorf("task name %s is produced by two sources", t.Metadata.Name)
 			}
 			seen[t.Metadata.Name] = true
 			all = append(all, t)
 		}
 	}
 	if len(all) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return NewTaskSet(all), common.CombineControllers(byPrefix)
+	return NewTaskSet(all), common.CombineControllers(byPrefix), nil
 }
 
 // taskToolSet offers a task metadata set's kinds to the model, plus the two

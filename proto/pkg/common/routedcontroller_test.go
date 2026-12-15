@@ -57,6 +57,33 @@ func TestCombineControllersRoutesByPrefix(t *testing.T) {
 	if _, err := c.Start(context.Background(), "nowhere/x", TaskRef{ID: "t2"}, nil); err == nil {
 		t.Error("a kind with an unknown prefix was started")
 	}
+}
+
+// Source names may themselves contain slashes: the longest registered prefix
+// wins, so "a/b/x" routes to "a/b" and "a/y" to "a".
+func TestCombineControllersNestedPrefixes(t *testing.T) {
+	a := &recordingController{}
+	ab := &recordingController{}
+	c := CombineControllers(map[string]TaskController{"a": a, "a/b": ab})
+
+	if _, err := c.Start(context.Background(), "a/b/x", TaskRef{ID: "t1"}, nil); err != nil {
+		t.Fatalf("Start a/b/x: %v", err)
+	}
+	if _, err := c.Start(context.Background(), "a/y", TaskRef{ID: "t2"}, nil); err != nil {
+		t.Fatalf("Start a/y: %v", err)
+	}
+	if len(ab.started) != 1 || ab.started[0] != "a/b/x" {
+		t.Errorf("a/b started = %v, want a/b/x", ab.started)
+	}
+	if len(a.started) != 1 || a.started[0] != "a/y" {
+		t.Errorf("a started = %v, want only a/y", a.started)
+	}
+	if err := c.Cancel(context.Background(), TaskAddress{Kind: "a/b/x"}, ""); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+	if len(ab.cancelled) != 1 || len(a.cancelled) != 0 {
+		t.Errorf("cancelled a=%v a/b=%v, want only a/b", a.cancelled, ab.cancelled)
+	}
 	if err := c.Cancel(context.Background(), TaskAddress{Kind: "nowhere/x"}, ""); err == nil {
 		t.Error("a cancel with an unknown prefix was accepted")
 	}

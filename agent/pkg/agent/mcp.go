@@ -144,9 +144,6 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	if cfg.Name == "" {
 		return ToolSourceResult{}, fmt.Errorf("an MCP server needs a name")
 	}
-	if strings.Contains(cfg.Name, "/") {
-		return ToolSourceResult{}, fmt.Errorf("MCP server name %q must not contain a slash", cfg.Name)
-	}
 	logger := resolveLogger(ctx, cfg.Logger).With("component", "mcp", "server", cfg.Name)
 
 	httpClient := cfg.HTTPClient

@@ -240,7 +240,12 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 	if tools := agent.CombineToolSources(toolSrcs...); tools != nil {
 		agentOpts = append(agentOpts, agent.WithTools(tools))
 	}
-	if taskSet, taskController := agent.CombineTaskSources(taskSrcs...); taskSet != nil {
+	taskSet, taskController, err := agent.CombineTaskSources(taskSrcs...)
+	if err != nil {
+		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+		return ExitUsage
+	}
+	if taskSet != nil {
 		agentOpts = append(agentOpts, agent.WithTasks(taskSet, taskController))
 	}
 	agentLoop, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: cfg.agentFile.SystemPrompt, Model: model}, agentOpts...)

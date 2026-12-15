@@ -94,9 +94,6 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 	if cfg.Name == "" {
 		return TaskSourceResult{}, errors.New("an A2A agent needs a name")
 	}
-	if strings.Contains(cfg.Name, "/") {
-		return TaskSourceResult{}, fmt.Errorf("A2A agent name %q must not contain a slash", cfg.Name)
-	}
 	if cfg.BaseURL == "" {
 		return TaskSourceResult{}, fmt.Errorf("A2A agent %s names no base URL", cfg.Name)
 	}

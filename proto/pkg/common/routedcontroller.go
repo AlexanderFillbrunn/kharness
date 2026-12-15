@@ -22,9 +22,9 @@ type routedController struct {
 }
 
 func (r *routedController) controllerForKind(kind string) (TaskController, error) {
-	// Match a registered prefix, longest first: source names contain no
-	// slash, so the prefix is the kind's first path segment, and the rest of
-	// the name may contain slashes freely.
+	// Match a registered prefix, longest first. Prefixes and names may both
+	// contain slashes; the registered set disambiguates — a full name that
+	// two (source, name) pairs produce is refused as a duplicate at build.
 	best := ""
 	for prefix := range r.byPrefix {
 		if prefix != "" && strings.HasPrefix(kind, prefix+"/") && len(prefix) > len(best) {

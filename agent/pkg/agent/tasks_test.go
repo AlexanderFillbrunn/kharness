@@ -952,7 +952,10 @@ func TestCombineTaskSourcesPairsSetWithCompositeController(t *testing.T) {
 	srcA := TaskSourceResult{Prefix: "a", Tasks: taskSlice(taskSourceWith(t, ctlA, "a/ta")), Controller: ctlA}
 	srcB := TaskSourceResult{Prefix: "b", Tasks: taskSlice(taskSourceWith(t, ctlB, "b/tb")), Controller: ctlB}
 
-	set, c := CombineTaskSources(srcA, srcB)
+	set, c, err := CombineTaskSources(srcA, srcB)
+	if err != nil {
+		t.Fatalf("CombineTaskSources: %v", err)
+	}
 	if set == nil || c == nil {
 		t.Fatal("CombineTaskSources returned nil pair")
 	}
@@ -968,5 +971,23 @@ func TestCombineTaskSourcesPairsSetWithCompositeController(t *testing.T) {
 	}
 	if len(ctlA.started) != 0 || len(ctlB.started) != 1 {
 		t.Errorf("started a=%v b=%v, want only b's controller to start b/tb", ctlA.started, ctlB.started)
+	}
+}
+
+// Slash-containing source names are allowed: the composite matches the
+// longest registered prefix. But two (source, name) pairs that produce the
+// same full name collide and fail the build.
+func TestSlashySourceNamesAndAmbiguousFullNames(t *testing.T) {
+	srcA := TaskSourceResult{Prefix: "a", Tasks: taskSlice(taskSourceWith(t, &fakeController{}, "a/b/c")), Controller: &fakeController{}}
+	srcAB := TaskSourceResult{Prefix: "a/b", Tasks: taskSlice(taskSourceWith(t, &fakeController{}, "a/b/c")), Controller: &fakeController{}}
+	if _, _, err := CombineTaskSources(srcA, srcAB); err == nil {
+		t.Error("the ambiguous full name a/b/c was accepted")
+	}
+	set, c, err := CombineTaskSources(srcA)
+	if err != nil || set == nil || c == nil {
+		t.Fatalf("CombineTaskSources single source: %v", err)
+	}
+	if _, err := NewAgentLoop(nil, WithTasks(set, c)); err != nil {
+		t.Errorf("NewAgentLoop: %v", err)
 	}
 }
