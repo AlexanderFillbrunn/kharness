@@ -86,22 +86,6 @@ func openAIMediaPlaceholder(mime string, key string) string {
 	return fmt.Sprintf("[%s %s]", mime, key)
 }
 
-// splitRequestTools splits the request's tool set the way the provider's
-// prefix cache wants it: tools activated from the deferred set go to the
-// additional list where the model's capabilities name a native
-// additional-tools channel; otherwise they are appended to the top-level list,
-// whose prefix then stays byte-identical across activations.
-func splitRequestTools(set []*Tool, caps Capabilities) (topLevel, deferred []*Tool) {
-	if set == nil {
-		return nil, nil
-	}
-	topLevel, deferredActivated := SplitRequestTools(set)
-	if caps.SupportsAdditionalTools() {
-		return topLevel, deferredActivated
-	}
-	return append(topLevel, deferredActivated...), nil
-}
-
 // openAISchemaMap renders a tool's input schema as the parameters object both
 // OpenAI wire protocols carry.
 func openAISchemaMap(schema any) map[string]any {

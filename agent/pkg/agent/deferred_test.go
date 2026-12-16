@@ -70,7 +70,11 @@ func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
 	// activated.
 	loop := AgentLoop{tools: NewToolSet(wrapped)}
 	state := &agentState{history: &history.History{}, arc: &history.Arc{ID: "arc-1"}}
-	got := toolNamesOf(loop.requestTools(state))
+	top, activated := loop.requestTools(state)
+	if len(activated) != 0 {
+		t.Errorf("activated = %v, want none before any activation", toolNamesOf(activated))
+	}
+	got := toolNamesOf(top)
 	want := []string{events.SearchToolsToolName, events.RemoveToolsToolName}
 	if len(got) != len(want) {
 		t.Fatalf("request tools = %v, want %v", got, want)
@@ -82,20 +86,18 @@ func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
 	}
 }
 
-// SplitRequestTools separates the top-level list from the activated deferred
-// list by the Deferred field.
-func TestSplitRequestTools(t *testing.T) {
-	tools := []*Tool{
-		{Name: "read_file"},
-		{Name: "scale", Deferred: true},
-		{Name: events.SearchToolsToolName},
+// requestTools carries the activated deferred tools apart from the top-level
+// list, so providers with a native additional-tools channel keep the top-level
+// list prefix-stable.
+func TestRequestToolsCarriesActivatedDeferredToolsApart(t *testing.T) {
+	loop := deferredTestLoop(t, "scale", "restart_deployment")
+	state := &agentState{history: historyWithActivatedTools("scale"), arc: &history.Arc{ID: "arc-1"}}
+	top, activated := loop.requestTools(state)
+	if got := toolNamesOf(top); !slices.Equal(got, []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName}) {
+		t.Errorf("top level = %v, want the tools plus search/remove", got)
 	}
-	top, deferred := SplitRequestTools(tools)
-	if got := toolNamesOf(top); len(got) != 2 || got[0] != "read_file" || got[1] != events.SearchToolsToolName {
-		t.Errorf("top level = %v, want [read_file search_tools]", got)
-	}
-	if got := toolNamesOf(deferred); len(got) != 1 || got[0] != "scale" {
-		t.Errorf("deferred activated = %v, want [scale]", got)
+	if got := toolNamesOf(activated); !slices.Equal(got, []string{"scale"}) {
+		t.Errorf("activated = %v, want [scale] (restart_deployment was never activated)", got)
 	}
 }
 
@@ -111,8 +113,8 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 	send := func(t *testing.T, state *agentState) []string {
 		var captured capturedRequest
 		llm := newTestLLM(t, newTestServer(t, body, &captured))
-		tools := loop.requestTools(state)
-		if _, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{Tools: tools}); err != nil {
+		tools, activated := loop.requestTools(state)
+		if _, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{Tools: tools, ActivatedTools: activated}); err != nil {
 			t.Fatalf("Response: %v", err)
 		}
 		names := make([]string, 0, len(captured.Tools))

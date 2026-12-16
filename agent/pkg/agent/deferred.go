@@ -80,13 +80,14 @@ func (a AgentLoop) deferredTools() []*Tool {
 	return deferred
 }
 
-// requestTools builds the tool list one request offers the model: the
-// non-deferred tools in their fixed order, then search_tools and
-// remove_tools if any deferred tools exist, then the arc's activated
-// deferred tools, sorted by name. The top-level prefix therefore never
-// changes when tools activate; only the appended tail grows.
-func (a AgentLoop) requestTools(state *agentState) []*Tool {
-	var top []*Tool
+// requestTools builds the two tool lists one request offers the model: the
+// top-level tools — the non-deferred tools in their fixed order, plus
+// search_tools and remove_tools if any deferred tools exist, plus the task and
+// interrupt tools — and the arc's activated deferred tools, sorted by name
+// and carried apart so providers with a native additional-tools channel can
+// keep the top-level list prefix-stable. The top-level list therefore never
+// changes when tools activate.
+func (a AgentLoop) requestTools(state *agentState) (top, activated []*Tool) {
 	var deferred []*Tool
 	for _, t := range a.toolsOrNil() {
 		if t.Deferred {
@@ -95,42 +96,20 @@ func (a AgentLoop) requestTools(state *agentState) []*Tool {
 			top = append(top, t)
 		}
 	}
-	for _, tool := range (taskToolSet{a.tasks}).All() {
-		top = append(top, tool)
-	}
-	for _, tool := range (interruptToolSet{a.interruptSpecs}).All() {
-		top = append(top, tool)
-	}
+	top = append(top, (taskToolSet{a.tasks}).All()...)
+	top = append(top, (interruptToolSet{a.interruptSpecs}).All()...)
 	if len(deferred) == 0 {
-		return top
+		return top, nil
 	}
 	top = append(top, searchToolsTool(), removeToolsTool())
-	activated := state.history.ActiveDeferredTools()
-	var active []*Tool
+	active := state.history.ActiveDeferredTools()
 	for _, tool := range deferred {
-		if activated[tool.Name] {
-			active = append(active, tool)
+		if active[tool.Name] {
+			activated = append(activated, tool)
 		}
 	}
-	slices.SortFunc(active, func(x, y *Tool) int { return strings.Compare(x.Name, y.Name) })
-	return append(top, active...)
-}
-
-// SplitRequestTools splits a request's tool list into the top-level tools and
-// the deferred tools activated for the request: requestTools only puts
-// activated deferred tools into the list, so the Deferred marker alone tells
-// the two apart. Encoders for APIs with a native additional-tools channel
-// send the second list there; encoders with a single tool array append it
-// after the first, so the top-level prefix stays stable.
-func SplitRequestTools(tools []*Tool) (topLevel, deferredActivated []*Tool) {
-	for _, tool := range tools {
-		if tool.Deferred {
-			deferredActivated = append(deferredActivated, tool)
-		} else {
-			topLevel = append(topLevel, tool)
-		}
-	}
-	return topLevel, deferredActivated
+	slices.SortFunc(activated, func(x, y *Tool) int { return strings.Compare(x.Name, y.Name) })
+	return top, activated
 }
 
 // searchDeferredTools runs a search_tools call: it matches the query against

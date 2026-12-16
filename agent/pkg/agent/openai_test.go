@@ -478,33 +478,22 @@ func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
 	}
 }
 
-// The model's capabilities choose where activated deferred tools go: a model
-// with a native additional-tools channel keeps them in a separate list, any
-// other model gets them appended to the single list.
-func TestSplitRequestToolsSplitsOnTheAdditionalToolsCapability(t *testing.T) {
-	set := []*Tool{
-		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
-		{Name: "extra", Description: "held back", InputSchema: map[string]any{"type": "object"}, Deferred: true},
+// The model's capabilities choose where activated deferred tools go in the
+// Responses API: a model with a native additional-tools channel keeps the
+// top-level tools array to the top-level tools, any other model gets the
+// activated tools appended to the single array.
+func TestEncodeToolsRespectsTheAdditionalToolsCapability(t *testing.T) {
+	top := []*Tool{{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}}}
+	activated := []*Tool{{Name: "extra", Description: "held back", InputSchema: map[string]any{"type": "object"}, Deferred: true}}
+	withChannel := &OpenAIResponses{capabilities: Capabilities{AdditionalTools: new(true)}}
+	if got := withChannel.encodeTools(top, activated); len(got) != 1 {
+		t.Errorf("with the channel: tools array = %d tools, want only the top-level one", len(got))
 	}
-	top, deferred := splitRequestTools(set, Capabilities{AdditionalTools: new(true)})
-	if len(top) != 1 || top[0].Name != "top" {
-		t.Errorf("top = %v, want only the top-level tool", mcpToolNames(top))
+	without := &OpenAIResponses{capabilities: Capabilities{}}
+	got := without.encodeTools(top, activated)
+	if len(got) != 2 {
+		t.Errorf("without the channel: tools array = %d tools, want top-level plus activated", len(got))
 	}
-	if len(deferred) != 1 || deferred[0].Name != "extra" {
-		t.Errorf("deferred = %v, want the activated deferred tool", mcpToolNames(deferred))
-	}
-	top, deferred = splitRequestTools(set, Capabilities{})
-	if len(deferred) != 0 || len(top) != 2 {
-		t.Errorf("without the capability: top = %v, deferred = %v, want both appended and none separate", mcpToolNames(top), mcpToolNames(deferred))
-	}
-}
-
-func mcpToolNames(tools []*Tool) []string {
-	names := make([]string, 0, len(tools))
-	for _, tool := range tools {
-		names = append(names, tool.Name)
-	}
-	return names
 }
 
 // A final length stop is a context-budget signal: the partial reply comes

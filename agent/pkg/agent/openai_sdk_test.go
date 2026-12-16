@@ -255,8 +255,10 @@ func TestOpenAIResponsesTranscribesActivationsAtTheirPosition(t *testing.T) {
 	}))
 	defer server.Close()
 
-	set := []*Tool{
+	top := []*Tool{
 		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
+	}
+	activated := []*Tool{
 		{Name: "extra", Description: "deferred", InputSchema: map[string]any{"type": "object"}, Deferred: true},
 	}
 	// The activation sits between the tool result and the follow-up user
@@ -269,7 +271,7 @@ func TestOpenAIResponsesTranscribesActivationsAtTheirPosition(t *testing.T) {
 	}}
 
 	llm := NewOpenAIResponses("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithCapabilities(Capabilities{AdditionalTools: new(true)}))
-	if _, err := llm.Response(context.Background(), transcript, &LLMOptions{Tools: set}); err != nil {
+	if _, err := llm.Response(context.Background(), transcript, &LLMOptions{Tools: top, ActivatedTools: activated}); err != nil {
 		t.Fatalf("Response: %v", err)
 	}
 	if len(gotBody.Tools) != 1 || gotBody.Tools[0].Name != "top" {
@@ -311,7 +313,7 @@ func TestOpenAIResponsesTranscribesActivationsAtTheirPosition(t *testing.T) {
 	}))
 	defer server2.Close()
 	llm = NewOpenAIResponses("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server2.URL))
-	if _, err := llm.Response(context.Background(), transcript, &LLMOptions{Tools: set}); err != nil {
+	if _, err := llm.Response(context.Background(), transcript, &LLMOptions{Tools: top, ActivatedTools: activated}); err != nil {
 		t.Fatalf("Response: %v", err)
 	}
 	if len(gotBody2.Tools) != 2 {

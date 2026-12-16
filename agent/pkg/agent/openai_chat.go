@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	openai "github.com/openai/openai-go/v3"
@@ -88,7 +89,7 @@ func (o *OpenAIChat) callChat(ctx context.Context, t *history.ModelTranscript, o
 	if err != nil {
 		return nil, err
 	}
-	tools := encodeChatTools(opts.Tools, o.capabilities)
+	tools := encodeChatTools(slices.Concat(opts.Tools, opts.ActivatedTools))
 
 	params := openai.ChatCompletionNewParams{
 		Model:    shared.ChatModel(o.Model),
@@ -112,7 +113,7 @@ func (o *OpenAIChat) streamChat(ctx context.Context, t *history.ModelTranscript,
 	if err != nil {
 		return nil, err
 	}
-	tools := encodeChatTools(opts.Tools, o.capabilities)
+	tools := encodeChatTools(slices.Concat(opts.Tools, opts.ActivatedTools))
 
 	params := openai.ChatCompletionNewParams{
 		Model:         shared.ChatModel(o.Model),
@@ -398,11 +399,11 @@ func (o *OpenAIChat) encodeTranscript(ctx context.Context, transcript *history.M
 	return messages, nil
 }
 
-// encodeChatTools renders the registry as the request's tools array, in the
-// order splitRequestTools produces for prefix-cache stability.
-func encodeChatTools(set []*Tool, caps Capabilities) []openai.ChatCompletionToolUnionParam {
-	topLevel, deferred := splitRequestTools(set, caps)
-	tools := append(topLevel, deferred...)
+// encodeChatTools renders the request's tool list as the single tools array:
+// the top-level tools with the activated deferred tools appended, since the
+// Chat Completions API has no separate channel for them.
+func encodeChatTools(set []*Tool) []openai.ChatCompletionToolUnionParam {
+	tools := set
 	out := make([]openai.ChatCompletionToolUnionParam, 0, len(tools))
 	for _, tool := range tools {
 		out = append(out, openai.ChatCompletionToolUnionParam{OfFunction: &openai.ChatCompletionFunctionToolParam{
