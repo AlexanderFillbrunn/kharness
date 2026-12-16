@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 
 	openai "github.com/openai/openai-go/v3"
@@ -89,7 +88,7 @@ func (o *OpenAIChat) callChat(ctx context.Context, t *history.ModelTranscript, o
 	if err != nil {
 		return nil, err
 	}
-	tools := encodeChatTools(slices.Concat(opts.Tools, opts.ActivatedTools))
+	tools := encodeChatTools(opts.Tools)
 
 	params := openai.ChatCompletionNewParams{
 		Model:    shared.ChatModel(o.Model),
@@ -113,7 +112,7 @@ func (o *OpenAIChat) streamChat(ctx context.Context, t *history.ModelTranscript,
 	if err != nil {
 		return nil, err
 	}
-	tools := encodeChatTools(slices.Concat(opts.Tools, opts.ActivatedTools))
+	tools := encodeChatTools(opts.Tools)
 
 	params := openai.ChatCompletionNewParams{
 		Model:         shared.ChatModel(o.Model),
@@ -399,9 +398,9 @@ func (o *OpenAIChat) encodeTranscript(ctx context.Context, transcript *history.M
 	return messages, nil
 }
 
-// encodeChatTools renders the request's tool list as the single tools array:
-// the top-level tools with the activated deferred tools appended, since the
-// Chat Completions API has no separate channel for them.
+// encodeChatTools renders the request's tool definitions as the single tools
+// array, since the Chat Completions API has no separate channel for activated
+// deferred tools.
 func encodeChatTools(set []*Tool) []openai.ChatCompletionToolUnionParam {
 	tools := set
 	out := make([]openai.ChatCompletionToolUnionParam, 0, len(tools))

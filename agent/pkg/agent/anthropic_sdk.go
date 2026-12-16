@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
@@ -199,7 +198,7 @@ func (a *AnthropicSDK) params(ctx context.Context, t *history.ModelTranscript, o
 		params.System = []anthropic.TextBlockParam{{Text: system}}
 	}
 	if opts.Tools != nil {
-		tools := encodeAnthropicTools(slices.Concat(opts.Tools, opts.ActivatedTools))
+		tools := encodeAnthropicTools(opts.Tools)
 		params.Tools = make([]anthropic.ToolUnionParam, 0, len(tools))
 		for _, tool := range tools {
 			schema, err := jsonConvert[anthropic.ToolInputSchemaParam](tool.InputSchema)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -158,7 +157,7 @@ func (g *GeminiSDK) request(ctx context.Context, t *history.ModelTranscript, opt
 		config.SystemInstruction = converted
 	}
 	if opts.Tools != nil {
-		tools := encodeGeminiTools(slices.Concat(opts.Tools, opts.ActivatedTools))
+		tools := encodeGeminiTools(opts.Tools)
 		converted, cerr := jsonConvert[[]*genai.Tool](tools)
 		if cerr != nil {
 			return nil, nil, nil, cerr

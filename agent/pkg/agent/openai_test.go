@@ -483,16 +483,17 @@ func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
 // top-level tools array to the top-level tools, any other model gets the
 // activated tools appended to the single array.
 func TestEncodeToolsRespectsTheAdditionalToolsCapability(t *testing.T) {
-	top := []*Tool{{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}}}
-	activated := []*Tool{{Name: "extra", Description: "held back", InputSchema: map[string]any{"type": "object"}, Deferred: true}}
+	set := []*Tool{
+		{Name: "extra", Description: "held back", InputSchema: map[string]any{"type": "object"}, Deferred: true},
+		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
+	}
 	withChannel := &OpenAIResponses{capabilities: Capabilities{AdditionalTools: new(true)}}
-	if got := withChannel.encodeTools(top, activated); len(got) != 1 {
+	if got := withChannel.encodeTools(set, []string{"top"}); len(got) != 1 {
 		t.Errorf("with the channel: tools array = %d tools, want only the top-level one", len(got))
 	}
 	without := &OpenAIResponses{capabilities: Capabilities{}}
-	got := without.encodeTools(top, activated)
-	if len(got) != 2 {
-		t.Errorf("without the channel: tools array = %d tools, want top-level plus activated", len(got))
+	if got := without.encodeTools(set, []string{"top"}); len(got) != 2 {
+		t.Errorf("without the channel: tools array = %d tools, want all definitions", len(got))
 	}
 }
 

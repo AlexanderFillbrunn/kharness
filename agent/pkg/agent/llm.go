@@ -16,11 +16,13 @@ type LLMOptions struct {
 	SystemPrompt string
 	Tools        []*Tool
 
-	// ActivatedTools are the deferred tools this request activated, carried
-	// apart from Tools: providers with a native additional-tools channel keep
-	// Tools prefix-stable and declare these as per-activation items in the
-	// transcript, single-array providers append them to Tools.
-	ActivatedTools []*Tool
+	// TopLevel names the tools of the request's top-level array, sorted: Tools
+	// holds every definition (top-level and activated deferred), and a provider
+	// with a native additional-tools channel sends only the TopLevel tools in
+	// its tools array, declaring the activated ones as per-activation items in
+	// the transcript, so the array's prefix stays stable. Single-array
+	// providers send all of Tools.
+	TopLevel []string
 
 	// Media resolves the media references a transcript carries, for an encoder
 	// that sends content parts. It is the run's session-scoped store, minted
@@ -155,12 +157,12 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	// the model's declared facts onto the client at construction, so the
 	// client's own defaults are the effective set.
 	caps := state.llm.Capabilities()
-	tools, activated := a.requestTools(state)
+	tools, topLevel := a.requestTools(state)
 	if !caps.SupportsTools() {
 		// A model that accepts no tools array is offered none, rather than
 		// failing on the first request.
 		tools = nil
-		activated = nil
+		topLevel = nil
 	}
 	req := AssistantRequest{
 		ArcID:           state.arc.ID,
@@ -184,9 +186,9 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 		"message", messageID, "estimated_tokens", req.EstimatedTokens, "tools", len(tools))
 	sink, endMessage := state.tokenStream(messageID)
 	response, err := state.llm.StreamResponse(ctx, req.Transcript, &LLMOptions{
-		SystemPrompt:   req.SystemPrompt,
-		Tools:          tools,
-		ActivatedTools: activated,
+		SystemPrompt: req.SystemPrompt,
+		Tools:        tools,
+		TopLevel:     topLevel,
 	}, sink)
 	// The stream has ended however the call ended — success, partial reply,
 	// or error — so the end mark goes out now. It says the stream ended and

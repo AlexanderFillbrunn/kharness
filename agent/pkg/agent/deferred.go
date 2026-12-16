@@ -80,36 +80,48 @@ func (a AgentLoop) deferredTools() []*Tool {
 	return deferred
 }
 
-// requestTools builds the two tool lists one request offers the model: the
-// top-level tools — the non-deferred tools in their fixed order, plus
-// search_tools and remove_tools if any deferred tools exist, plus the task and
-// interrupt tools — and the arc's activated deferred tools, sorted by name
-// and carried apart so providers with a native additional-tools channel can
-// keep the top-level list prefix-stable. The top-level list therefore never
-// changes when tools activate.
-func (a AgentLoop) requestTools(state *agentState) (top, activated []*Tool) {
+// requestTools builds what one request offers the model: Tools holds every
+// tool definition — the top-level tools (non-deferred tools, search_tools and
+// remove_tools if any deferred tools exist, the task and interrupt tools) plus
+// the arc's activated deferred tools, sorted by name — and topLevel holds the
+// sorted names of the top-level tools, so a provider with a native
+// additional-tools channel can keep its tools array to those and prefix-stable.
+// The top-level set therefore never changes when tools activate.
+func (a AgentLoop) requestTools(state *agentState) (tools []*Tool, topLevel []string) {
 	var deferred []*Tool
 	for _, t := range a.toolsOrNil() {
 		if t.Deferred {
 			deferred = append(deferred, t)
 		} else {
-			top = append(top, t)
+			topLevel = append(topLevel, t.Name)
+			tools = append(tools, t)
 		}
 	}
-	top = append(top, (taskToolSet{a.tasks}).All()...)
-	top = append(top, (interruptToolSet{a.interruptSpecs}).All()...)
-	if len(deferred) == 0 {
-		return top, nil
+	for _, tool := range (taskToolSet{a.tasks}).All() {
+		topLevel = append(topLevel, tool.Name)
+		tools = append(tools, tool)
 	}
-	top = append(top, searchToolsTool(), removeToolsTool())
+	for _, tool := range (interruptToolSet{a.interruptSpecs}).All() {
+		topLevel = append(topLevel, tool.Name)
+		tools = append(tools, tool)
+	}
+	if len(deferred) == 0 {
+		slices.Sort(topLevel)
+		return tools, topLevel
+	}
+	topLevel = append(topLevel, events.SearchToolsToolName, events.RemoveToolsToolName)
+	tools = append(tools, searchToolsTool(), removeToolsTool())
 	active := state.history.ActiveDeferredTools()
+	var activated []*Tool
 	for _, tool := range deferred {
 		if active[tool.Name] {
 			activated = append(activated, tool)
 		}
 	}
 	slices.SortFunc(activated, func(x, y *Tool) int { return strings.Compare(x.Name, y.Name) })
-	return top, activated
+	tools = append(tools, activated...)
+	slices.Sort(topLevel)
+	return tools, topLevel
 }
 
 // searchDeferredTools runs a search_tools call: it matches the query against
