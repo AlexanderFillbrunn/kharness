@@ -77,15 +77,11 @@ type ToolSourceResult struct {
 // name two sources produce is an error, since the model picks by name and the
 // agent routes by name.
 func CombineToolSources(srcs ...ToolSourceResult) (ToolSet, error) {
-	builder := common.NewSetBuilder[*Tool](nil)
+	sets := make([]ToolSet, 0, len(srcs))
 	for _, src := range srcs {
-		for _, t := range src.Tools.All() {
-			if err := builder.Add(t); err != nil {
-				return nil, err
-			}
-		}
+		sets = append(sets, src.Tools)
 	}
-	return builder.Build(), nil
+	return common.Merge[*Tool](sets...)
 }
 
 // MCPServerSource builds one MCP server as a tool source: its tools are

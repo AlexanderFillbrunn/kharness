@@ -49,6 +49,23 @@ func (s set[T]) Get(name string) (T, bool) {
 	return item, ok
 }
 
+// Merge unions several sets into one through a SetBuilder, so an item name
+// two of the sets hold is an error rather than a silent overwrite.
+func Merge[T Named](sets ...Set[T]) (Set[T], error) {
+	b := NewSetBuilder[T](nil)
+	for _, s := range sets {
+		if s == nil {
+			continue
+		}
+		for _, item := range s.All() {
+			if err := b.Add(item); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return b.Build(), nil
+}
+
 // SetBuilder accumulates named items into a Set: the write side. Add refuses
 // duplicate names and anything the optional validate hook refuses.
 type SetBuilder[T Named] struct {

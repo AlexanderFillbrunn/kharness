@@ -111,20 +111,11 @@ func WithTasks(tasks common.TaskSet, controller common.TaskController) AgentOpti
 		if tasks == nil || len(tasks.All()) == 0 {
 			return errors.New("tasks need a set with metadata to offer")
 		}
-		builder := common.NewTaskSetBuilder()
-		if a.tasks != nil {
-			for _, t := range a.tasks.All() {
-				if err := builder.Add(t); err != nil {
-					return err
-				}
-			}
+		merged, err := common.Merge[common.Task](a.tasks, tasks)
+		if err != nil {
+			return err
 		}
-		for _, t := range tasks.All() {
-			if err := builder.Add(t); err != nil {
-				return err
-			}
-		}
-		a.tasks = builder.Build()
+		a.tasks = merged
 		if controller != nil {
 			if a.taskController != nil {
 				return errors.New("a second task controller: compose sources with CombineTaskSources and pass the pair once")
@@ -170,34 +161,15 @@ func WithTools(tools ToolSet) AgentOption {
 		if tools == nil {
 			return nil
 		}
-		merged, err := mergeTools(a.tools, tools)
+		// The model picks by name and the agent routes by name, so one name
+		// held by both sets is refused by the merge.
+		merged, err := common.Merge[*Tool](a.tools, tools)
 		if err != nil {
 			return err
 		}
 		a.tools = merged
 		return nil
 	}
-}
-
-// mergeTools unions two tool sets through a SetBuilder, so a name held by both
-// is refused there — the model picks by name and the agent routes by name, so
-// one name registered twice is a call that reaches whichever is checked
-// first.
-func mergeTools(a, b ToolSet) (ToolSet, error) {
-	builder := common.NewSetBuilder[*Tool](nil)
-	if a != nil {
-		for _, t := range a.All() {
-			if err := builder.Add(t); err != nil {
-				return nil, err
-			}
-		}
-	}
-	for _, t := range b.All() {
-		if err := builder.Add(t); err != nil {
-			return nil, err
-		}
-	}
-	return builder.Build(), nil
 }
 
 func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, error) {
@@ -229,7 +201,7 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 	// same builder union, so a tool registered under that name collides with
 	// it the way two tools with one name do.
 	if agent.skills != nil {
-		merged, err := mergeTools(agent.tools, NewToolSet([]*Tool{loadSkillTool(agent.skills)}))
+		merged, err := common.Merge[*Tool](agent.tools, NewToolSet([]*Tool{loadSkillTool(agent.skills)}))
 		if err != nil {
 			return nil, err
 		}

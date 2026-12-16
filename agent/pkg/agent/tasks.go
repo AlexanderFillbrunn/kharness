@@ -41,8 +41,7 @@ type TaskSourceResult struct {
 // prefixes that ambiguity is real, not hypothetical.
 func CombineTaskSources(srcs ...TaskSourceResult) (common.TaskSet, common.TaskController, error) {
 	byPrefix := map[string]common.TaskController{}
-	var all []common.Task
-	seen := map[string]bool{}
+	var sets []common.TaskSet
 	for _, src := range srcs {
 		if src.Prefix == "" {
 			continue
@@ -51,21 +50,22 @@ func CombineTaskSources(srcs ...TaskSourceResult) (common.TaskSet, common.TaskCo
 			return nil, nil, fmt.Errorf("task source prefix %q is registered twice", src.Prefix)
 		}
 		byPrefix[src.Prefix] = src.Controller
+		var kinds []common.Task
 		for _, m := range src.Tasks.All() {
-			if !strings.HasPrefix(m.Name, src.Prefix+"/") {
-				continue
+			if strings.HasPrefix(m.Name, src.Prefix+"/") {
+				kinds = append(kinds, m)
 			}
-			if seen[m.Name] {
-				return nil, nil, fmt.Errorf("task name %s is produced by two sources", m.Name)
-			}
-			seen[m.Name] = true
-			all = append(all, m)
 		}
+		sets = append(sets, common.NewTaskSet(kinds))
 	}
-	if len(all) == 0 {
+	merged, err := common.Merge[common.Task](sets...)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(merged.All()) == 0 {
 		return nil, nil, nil
 	}
-	return common.NewTaskSet(all), common.CombineControllers(byPrefix), nil
+	return merged, common.CombineControllers(byPrefix), nil
 }
 
 // taskToolSet offers a task metadata set's kinds to the model, plus the two
