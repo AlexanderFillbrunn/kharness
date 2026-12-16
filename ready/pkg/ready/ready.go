@@ -12,7 +12,6 @@ package ready
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
@@ -46,7 +45,7 @@ type Spec struct {
 	SystemPrompt   string
 	Tools          agent.ToolSet         // nil: none
 	Skills         agent.SkillSet        // nil: none
-	Tasks          agent.TaskSet         // nil: none
+	Tasks          common.TaskSet        // nil: none
 	TaskController common.TaskController // reaches running tasks; nil: the run's controller only
 	Interrupts     []agent.InterruptSpec
 	Compaction     catalog.CompactionDefinition
@@ -135,7 +134,7 @@ type core struct {
 
 	resolver  agent.AgentResolver
 	compactor agent.CompactionResolver
-	tasks     agent.TaskSource
+	tasks     common.TaskController
 
 	logger   *slog.Logger
 	modes    history.Modes
@@ -177,7 +176,7 @@ func newCore(ctx context.Context, store Store, spec Spec, agentID string, models
 		models:  models,
 		media:   media,
 		cancels: inmeminfra.NewMemCancels(),
-		tasks:   taskSetView{spec.Tasks, spec.TaskController},
+		tasks:   spec.TaskController,
 	}
 	c.watcher = c.cancels
 	c.arcLease = inmeminfra.NewMemArcLease()
@@ -223,7 +222,7 @@ func specAgentOpts(spec Spec) []agent.AgentOption {
 		agentOpts = append(agentOpts, agent.WithSkills(spec.Skills))
 	}
 	if spec.Tasks != nil && len(spec.Tasks.All()) > 0 {
-		agentOpts = append(agentOpts, agent.WithTasks(spec.Tasks))
+		agentOpts = append(agentOpts, agent.WithTasks(spec.Tasks, nil))
 	}
 	if len(spec.Interrupts) > 0 {
 		agentOpts = append(agentOpts, agent.WithInterrupts(spec.Interrupts))
@@ -332,48 +331,6 @@ func orDefault(value, fallback int) int {
 		return value
 	}
 	return fallback
-}
-
-// taskSetView presents selected tasks as the TaskSet/TaskController the worker
-// and ingress expect: metadata by name, starts routed to the task's own
-// Invoke, running-task operations routed to its controller.
-type taskSetView struct {
-	set agent.TaskSet
-	ctl common.TaskController
-}
-
-func (s taskSetView) All() []common.TaskMetadata {
-	out := make([]common.TaskMetadata, 0, len(s.set.All()))
-	for _, t := range s.set.All() {
-		out = append(out, t.Metadata)
-	}
-	return out
-}
-
-func (s taskSetView) Get(name string) (common.TaskMetadata, bool) {
-	if t, ok := s.set.Get(name); ok {
-		return t.Metadata, true
-	}
-	return common.TaskMetadata{}, false
-}
-
-func (s taskSetView) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
-	if t, ok := s.set.Get(name); ok {
-		return t.Invoke(ctx, ref, args)
-	}
-	return nil, fmt.Errorf("task not selected: %s", name)
-}
-
-func (s taskSetView) controller() common.TaskController {
-	return s.ctl
-}
-
-func (s taskSetView) Cancel(ctx context.Context, addr common.TaskAddress, reason string) error {
-	return s.controller().Cancel(ctx, addr, reason)
-}
-
-func (s taskSetView) ProvideInput(ctx context.Context, addr common.TaskAddress, requestID, input string) error {
-	return s.controller().ProvideInput(ctx, addr, requestID, input)
 }
 
 // BuiltinResolver returns the builtin tool set (read/write/edit/bash/grep/find/ls,

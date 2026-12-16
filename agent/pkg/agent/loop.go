@@ -47,9 +47,9 @@ func (a *AgentLoop) getTool(name string) (*Tool, bool) {
 }
 
 // getTask returns one of the agent's task kinds by name.
-func (a *AgentLoop) getTask(name string) (*Task, bool) {
+func (a *AgentLoop) getTask(name string) (common.TaskMetadata, bool) {
 	if a.tasks == nil {
-		return nil, false
+		return common.TaskMetadata{}, false
 	}
 	return a.tasks.Get(name)
 }
@@ -82,7 +82,7 @@ type AgentLoop struct {
 	skills SkillSet
 
 	// tasks is the set of task kinds the agent can invoke.
-	tasks TaskSet
+	tasks common.TaskSet
 
 	// taskController reaches running tasks when a run brings no controller of its own.
 	taskController common.TaskController

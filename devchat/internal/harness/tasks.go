@@ -31,10 +31,11 @@ type localTasks struct {
 	mu      sync.Mutex
 	running map[string]*localTask
 
-	// meta holds the kinds this source holds, and starters the launch of
-	// each; the two are registered together in newLocalTasks, so a kind is
-	// never held without a way to start it.
-	meta     *common.TaskRegistry
+	// meta builds the kinds this source holds, and starters launches each;
+	// the two are registered together in newLocalTasks, so a kind is never
+	// held without a way to start it. set is the built read side.
+	meta     *common.TaskSetBuilder
+	set      common.TaskSet
 	starters map[string]func(ref common.TaskRef, args any) error
 
 	// reports is how a task says what it is doing. It is set after
@@ -83,7 +84,7 @@ func newLocalTasks(options ...ingress.CoalesceOption) (*localTasks, error) {
 		running:   map[string]*localTask{},
 		defs:      map[string]common.TaskMetadata{},
 		coalescer: ingress.NewCoalescer(options...),
-		meta:      common.NewTaskRegistry(),
+		meta:      common.NewTaskSetBuilder(),
 		starters:  map[string]func(common.TaskRef, any) error{},
 	}
 	// The declaration is plain metadata — the agent generates the model-facing
@@ -115,24 +116,18 @@ func newLocalTasks(options ...ingress.CoalesceOption) (*localTasks, error) {
 	l.starters[auditTaskName] = func(ref common.TaskRef, args any) error {
 		return l.start(auditTaskName, ref, args)
 	}
+	l.set = l.meta.Build()
 	return l, nil
 }
 
 // All returns every kind this source holds, in a fixed order.
 func (l *localTasks) All() []common.TaskMetadata {
-	names := l.meta.Names()
-	kinds := make([]common.TaskMetadata, 0, len(names))
-	for _, name := range names {
-		if meta, ok := l.meta.Get(name); ok {
-			kinds = append(kinds, meta)
-		}
-	}
-	return kinds
+	return l.set.All()
 }
 
 // Get returns one kind of task by name.
 func (l *localTasks) Get(name string) (common.TaskMetadata, bool) {
-	return l.meta.Get(name)
+	return l.set.Get(name)
 }
 
 // Start launches one kind of task and returns as soon as the work is under
@@ -167,7 +162,7 @@ func (l *localTasks) start(name string, ref common.TaskRef, _ any) error {
 
 	// The handle is registered before the goroutine starts, so a cancel or an
 	// answer arriving the instant after the start always finds the task.
-	metadata, ok := l.meta.Get(name)
+	metadata, ok := l.set.Get(name)
 	if !ok {
 		cancel()
 		return fmt.Errorf("task %s is not held by this source", name)
@@ -335,26 +330,22 @@ func (l *localTasks) report(ref common.TaskRef, report ingress.TaskReport) {
 	file(report)
 }
 
-// taskResolverOf adapts the local task runner (a TaskSource: registry plus
-// controller) to agent.TaskResolver as the single "local" source.
-func taskResolverOf(src agent.TaskSource) agent.TaskResolver { return localTaskResolver{src} }
+// taskResolverOf adapts the local task runner's kind registry to
+// agent.TaskResolver as the single "local" source. The runner's controller
+// side reaches the tasks at run time via WithTaskController/WithAgentTaskController.
+func taskResolverOf(src common.TaskSet) agent.TaskResolver { return localTaskResolver{src} }
 
-type localTaskResolver struct{ src agent.TaskSource }
+type localTaskResolver struct{ src common.TaskSet }
 
-func (l localTaskResolver) Resolve(_ context.Context, _, name string) (*agent.Task, error) {
+func (l localTaskResolver) Resolve(_ context.Context, _, name string) (*common.TaskMetadata, error) {
 	meta, ok := l.src.Get(name)
 	if !ok {
 		return nil, fmt.Errorf("task %s not held by local", name)
 	}
-	return &agent.Task{
-		Metadata: meta,
-		Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
-			return l.src.Start(ctx, name, ref, args)
-		},
-	}, nil
+	return &meta, nil
 }
-func (l localTaskResolver) All(_ context.Context) ([]*agent.Task, error) {
-	var out []*agent.Task
+func (l localTaskResolver) All(_ context.Context) ([]*common.TaskMetadata, error) {
+	var out []*common.TaskMetadata
 	for _, m := range l.src.All() {
 		t, err := l.Resolve(context.Background(), "", m.Name)
 		if err != nil {
@@ -364,15 +355,19 @@ func (l localTaskResolver) All(_ context.Context) ([]*agent.Task, error) {
 	}
 	return out, nil
 }
-func (l localTaskResolver) ResolveFrom(ctx context.Context, _ string) ([]*agent.Task, error) {
+func (l localTaskResolver) ResolveFrom(ctx context.Context, _ string) ([]*common.TaskMetadata, error) {
 	return l.All(ctx)
 }
 
 // taskResolverTasks returns the tasks a localTaskResolver holds.
-func taskResolverTasks(l agent.TaskResolver) agent.TaskSet {
+func taskResolverTasks(l agent.TaskResolver) common.TaskSet {
 	tasks, err := l.All(context.Background())
 	if err != nil {
 		return nil
 	}
-	return agent.NewTaskSet(tasks)
+	metas := make([]common.TaskMetadata, 0, len(tasks))
+	for _, t := range tasks {
+		metas = append(metas, *t)
+	}
+	return common.NewTaskSet(metas)
 }

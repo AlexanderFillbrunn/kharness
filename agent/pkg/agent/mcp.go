@@ -14,13 +14,13 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
-// This file bridges one MCP server into an agent's tool surface: WithMCP
+// This file bridges one MCP server into a tool source: MCPServerSource
 // connects to the server, lists its tools once at build — one agent offers
 // one consistent tool list, the way one arc sees one consistent agent — and
-// folds a provider over the session into the agent's tools, so the existing
-// name-collision checks in NewAgentLoop apply to remote names unchanged. The
-// tool list is fixed for the agent's lifetime; a server that changes its
-// list needs a rebuilt agent.
+// offers them named "<server name>/<tool>", so the existing name-collision
+// checks in NewAgentLoop apply to remote names unchanged. The tool list is
+// fixed for the agent's lifetime; a server that changes its list needs a
+// rebuilt agent.
 //
 // Logging follows docs/LOGGING.md: lines carry the server and tool names and
 // outcomes only, never arguments or results.
@@ -37,10 +37,6 @@ type MCPServerConfig struct {
 	// Transport is an optional custom transport (stdio, SSE, in-memory), for
 	// servers that are not streamable-HTTP or for tests.
 	Transport mcp.Transport `yaml:"-"`
-
-	// Prefix is prepended to every remote tool's name as offered to the
-	// model, so a remote name can be namespaced away from local tools.
-	Prefix string `yaml:"prefix"`
 
 	// HTTPClient is the client for HTTP transports. When nil, one is built
 	// with a transport that resolves AuthKey per request and adds Headers;
@@ -70,24 +66,41 @@ type MCPServerConfig struct {
 // answer the initialize handshake and the tool listing.
 const DefaultMCPConnectTimeout = 10 * time.Second
 
-// WithMCP gives an agent the tools of one MCP server. The server is contacted
-// while the agent is built, so an unreachable server or a name collision with
-// a local tool fails NewAgentLoop rather than a run. The session lives as long
-// as the agent; the AuthKey token is resolved per request for the calling
-// actor, so a cached agent still calls as whoever is calling.
-func WithMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) AgentOption {
-	return func(a *AgentLoop) error {
-		tools, err := connectMCP(ctx, secrets, cfg)
-		if err != nil {
-			return err
+// ToolSourceResult is one tool source built by its factory: the prefix its
+// tools are named under and the tools themselves.
+type ToolSourceResult struct {
+	Prefix string
+	Tools  ToolSet
+}
+
+// CombineToolSources presents several tool sources as one flat set; duplicate
+// tool names are refused (NewAgentLoop checks them again at build).
+func CombineToolSources(srcs ...ToolSourceResult) ToolSet {
+	var all []*Tool
+	seen := map[string]bool{}
+	for _, src := range srcs {
+		for _, t := range src.Tools.All() {
+			if seen[t.Metadata.Name] {
+				continue
+			}
+			seen[t.Metadata.Name] = true
+			all = append(all, t)
 		}
-		var all []*Tool
-		if a.tools != nil {
-			all = a.tools.All()
-		}
-		a.tools = NewToolSet(append(all, tools...))
+	}
+	if len(all) == 0 {
 		return nil
 	}
+	return NewToolSet(all)
+}
+
+// MCPServerSource builds one MCP server as a tool source: its tools are
+// offered as "<name>/<tool>". The server is contacted while the source is
+// built, so an unreachable server or a name collision with a local tool fails
+// the build rather than a run. The session lives as long as the agent; the
+// AuthKey token is resolved per request for the calling actor, so a cached
+// agent still calls as whoever is calling.
+func MCPServerSource(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) (ToolSourceResult, error) {
+	return connectMCP(ctx, secrets, cfg)
 }
 
 // headerTransport resolves the auth key on every request, for the actor on
@@ -120,18 +133,18 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // connectMCP dials the server and lists its tools once.
-func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) ([]*Tool, error) {
+func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) (ToolSourceResult, error) {
 	// The build-time gate: the handshake and the initial listing run under
 	// the building actor's token, so a missing credential or an unreachable
 	// server fails the build rather than a run. Calls resolve their own token
 	// per request — see headerTransport.
 	if _, err := resolveAuth(ctx, secrets, cfg.AuthKey); err != nil {
-		return nil, err
+		return ToolSourceResult{}, err
 	}
 	if cfg.Name == "" {
-		return nil, fmt.Errorf("an MCP server needs a name")
+		return ToolSourceResult{}, fmt.Errorf("an MCP server needs a name")
 	}
-	logger := resolveLogger(cfg.Logger).With("component", "mcp", "server", cfg.Name)
+	logger := resolveLogger(ctx, cfg.Logger).With("component", "mcp", "server", cfg.Name)
 
 	httpClient := cfg.HTTPClient
 	if httpClient == nil && (cfg.AuthKey != "" || len(cfg.Headers) > 0) {
@@ -142,7 +155,7 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	transport := cfg.Transport
 	if transport == nil {
 		if cfg.Endpoint == "" {
-			return nil, fmt.Errorf("MCP server %s names no endpoint and no transport", cfg.Name)
+			return ToolSourceResult{}, fmt.Errorf("MCP server %s names no endpoint and no transport", cfg.Name)
 		}
 		transport = &mcp.StreamableClientTransport{
 			Endpoint:   cfg.Endpoint,
@@ -164,22 +177,23 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	client := mcp.NewClient(&mcp.Implementation{Name: "kharness", Version: "dev"}, nil)
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		return nil, fmt.Errorf("connect MCP server %s: %w", cfg.Name, err)
+		return ToolSourceResult{}, fmt.Errorf("connect MCP server %s: %w", cfg.Name, err)
 	}
 	listed, err := session.ListTools(ctx, nil)
 	if err != nil {
 		_ = session.Close()
-		return nil, fmt.Errorf("list tools of MCP server %s: %w", cfg.Name, err)
+		return ToolSourceResult{}, fmt.Errorf("list tools of MCP server %s: %w", cfg.Name, err)
 	}
 
+	prefix := cfg.Name + "/"
 	provider := &mcpToolProvider{
 		session: session,
-		prefix:  cfg.Prefix,
+		prefix:  prefix,
 		logger:  logger,
 	}
 	for _, tool := range listed.Tools {
 		offered := *tool
-		offered.Name = cfg.Prefix + tool.Name
+		offered.Name = prefix + tool.Name
 		provider.tools = append(provider.tools, &offered)
 	}
 	logger.InfoContext(ctx, "MCP server connected", "tools", len(provider.tools))
@@ -193,7 +207,7 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 			},
 		})
 	}
-	return tools, nil
+	return ToolSourceResult{Prefix: cfg.Name, Tools: NewToolSet(tools)}, nil
 }
 
 // mcpToolProvider is one MCP server's tools as a ToolProvider: the list the

@@ -481,7 +481,7 @@ type CompactionWorker struct {
 type CompactionWorkerOption func(*CompactionWorker)
 
 // WithCompactionLogger gives a compaction worker the logger its work reports
-// to. Nil means slog.Default().
+// to. Nil means the logger of the Work call's context, else slog.Default().
 func WithCompactionLogger(logger *slog.Logger) CompactionWorkerOption {
 	return func(w *CompactionWorker) { w.logger = logger }
 }
@@ -513,7 +513,6 @@ func NewCompactionWorker(persistor common.EventPersistor, source common.EventSou
 	for _, option := range options {
 		option(worker)
 	}
-	worker.logger = resolveLogger(worker.logger).With("component", "compaction-worker")
 	return worker, nil
 }
 
@@ -532,7 +531,8 @@ func (w *CompactionWorker) Work(ctx context.Context, sessionID, requestID, agent
 		return false, errors.New("a compaction item names no request")
 	}
 
-	log := w.logger.With("session", sessionID, "request", requestID)
+	logger := resolveLogger(ctx, w.logger).With("component", "compaction-worker")
+	log := logger.With("session", sessionID, "request", requestID)
 	release, ok, err := w.lease.Acquire(ctx, sessionID)
 	if err != nil {
 		log.ErrorContext(ctx, "could not take the session lease", "error", err)

@@ -6,14 +6,18 @@ import (
 )
 
 // resolveLogger fills in a component's logger where none was given: the
-// process's default, slog.Default(). A library never installs a handler of
-// its own, so a consumer that wants silence passes a logger with a discarding
+// logger on the context where one rides it (see LoggerFrom), else the
+// process's default, slog.Default(). A library never installs a handler of its
+// own, so a consumer that wants silence passes a logger with a discarding
 // handler rather than nil.
-func resolveLogger(l *slog.Logger) *slog.Logger {
-	if l == nil {
-		return slog.Default()
+func resolveLogger(ctx context.Context, l *slog.Logger) *slog.Logger {
+	if l != nil {
+		return l
 	}
-	return l
+	if cl := LoggerFrom(ctx); cl != nil {
+		return cl
+	}
+	return slog.Default()
 }
 
 // loggerCtxKey carries a run's logger to its hooks. Hooks all receive the

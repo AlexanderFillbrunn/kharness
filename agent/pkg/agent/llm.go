@@ -311,9 +311,9 @@ func (a AgentLoop) recordResponse(ctx context.Context, response *LLMResponse, me
 			// the fold carries them on the task record. Zero trail is unset
 			// and folds as the whole trail.
 			if task, ok := a.getTask(call.ToolName); ok {
-				payload.InResultTrail = task.Metadata.InResultTrail
-				payload.InResultTrailChars = task.Metadata.InResultTrailChars
-				payload.InResultTrailHeader = task.Metadata.InResultTrailHeader
+				payload.InResultTrail = task.InResultTrail
+				payload.InResultTrailChars = task.InResultTrailChars
+				payload.InResultTrailHeader = task.InResultTrailHeader
 			}
 			invoke := &events.Event{
 				ID:            common.NewEventID(),

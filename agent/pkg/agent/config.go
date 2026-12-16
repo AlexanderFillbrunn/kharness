@@ -99,26 +99,39 @@ func WithLogging(logger *slog.Logger) AgentOption {
 	}
 }
 
-// WithTasks gives an agent the set of task kinds its definition names: the
-// tool surface is built from it. Starting and reaching tasks is not the
-// agent's business — the worker hands each run a controller via
-// RunOptions.Controller (WithTaskController). A nil set is refused.
-// WithAgentTaskController gives an agent the controller that reaches running tasks
-// (cancel, provide input) when a run brings none of its own. Starting tasks
-// goes through the Task items; this is only for the running ones.
-func WithAgentTaskController(controller common.TaskController) AgentOption {
-	return func(a *AgentLoop) error {
-		a.taskController = controller
-		return nil
-	}
-}
-
-func WithTasks(tasks TaskSet) AgentOption {
+// WithTasks gives an agent the set of task kinds its sources built, together
+// with the controller that starts and reaches them: a set never comes without
+// its controller, so the two are one option. Only one set may carry a
+// controller — compose several sources beforehand with CombineTaskSources and
+// pass the resulting pair once; a second controller is refused. A nil
+// controller adds kinds without a controller — a run may still bring its own
+// via RunOptions.Controller. A nil set is refused.
+func WithTasks(tasks common.TaskSet, controller common.TaskController) AgentOption {
 	return func(a *AgentLoop) error {
 		if tasks == nil || len(tasks.All()) == 0 {
 			return errors.New("tasks need a set with metadata to offer")
 		}
-		a.tasks = tasks
+		var all []common.TaskMetadata
+		if a.tasks != nil {
+			all = a.tasks.All()
+		}
+		a.tasks = common.NewTaskSet(append(all, tasks.All()...))
+		if controller != nil {
+			if a.taskController != nil {
+				return errors.New("a second task controller: compose sources with CombineTaskSources and pass the pair once")
+			}
+			a.taskController = controller
+		}
+		return nil
+	}
+}
+
+// WithAgentTaskController gives an agent a controller for running tasks
+// (cancel, provide input) when a run brings none of its own — for hosts that
+// build their task set elsewhere and have no source composite to pair.
+func WithAgentTaskController(controller common.TaskController) AgentOption {
+	return func(a *AgentLoop) error {
+		a.taskController = controller
 		return nil
 	}
 }
@@ -145,7 +158,14 @@ func WithSkills(skills SkillSet) AgentOption {
 // WithTools gives an agent the tools its definition names. Nil means none.
 func WithTools(tools ToolSet) AgentOption {
 	return func(a *AgentLoop) error {
-		a.tools = tools
+		if tools == nil {
+			return nil
+		}
+		var all []*Tool
+		if a.tools != nil {
+			all = a.tools.All()
+		}
+		a.tools = NewToolSet(append(all, tools.All()...))
 		return nil
 	}
 }
@@ -203,12 +223,12 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 	if agent.tasks != nil {
 		seen := map[string]bool{}
 		for _, task := range agent.tasks.All() {
-			if seen[task.Metadata.Name] {
-				return nil, fmt.Errorf("%s is offered by two task sources", task.Metadata.Name)
+			if seen[task.Name] {
+				return nil, fmt.Errorf("%s is offered by two task sources", task.Name)
 			}
-			seen[task.Metadata.Name] = true
-			if toolNames[task.Metadata.Name] {
-				return nil, fmt.Errorf("%s is registered as both a tool and a task", task.Metadata.Name)
+			seen[task.Name] = true
+			if toolNames[task.Name] {
+				return nil, fmt.Errorf("%s is registered as both a tool and a task", task.Name)
 			}
 		}
 		for _, name := range []string{events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName} {
@@ -225,7 +245,7 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 		}
 		if agent.tasks != nil {
 			for _, task := range agent.tasks.All() {
-				if task.Metadata.Name == spec.Name {
+				if task.Name == spec.Name {
 					return nil, fmt.Errorf("%s is registered as a task and is configured as an interrupt", spec.Name)
 				}
 			}

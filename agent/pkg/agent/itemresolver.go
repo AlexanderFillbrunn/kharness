@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 )
 
@@ -26,7 +27,7 @@ type ToolResolver = Resolver[Tool]
 type SkillResolver = Resolver[Skill]
 
 // TaskResolver resolves task kinds by source and name.
-type TaskResolver = Resolver[Task]
+type TaskResolver = Resolver[common.TaskMetadata]
 
 // MapResolver is the default Resolver: each entry serves the source it is
 // keyed by, and dispatches on the source argument of Resolve.
@@ -67,4 +68,4 @@ type MapToolResolvers = MapResolver[Tool]
 type MapSkillResolvers = MapResolver[Skill]
 
 // MapTaskResolvers dispatches task resolution by source key.
-type MapTaskResolvers = MapResolver[Task]
+type MapTaskResolvers = MapResolver[common.TaskMetadata]

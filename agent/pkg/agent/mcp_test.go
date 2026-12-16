@@ -14,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -55,7 +56,18 @@ func echoMCPServer(t *testing.T) *mcp.Server {
 	return server
 }
 
-// WithMCP folds the server's tools into the agent's registry, so the model is
+// mcpSourceOpt builds one MCP server as a tool source and returns the option
+// offering its tools, named "<name>/<tool>".
+func mcpSourceOpt(t *testing.T, ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) AgentOption {
+	t.Helper()
+	src, err := MCPServerSource(ctx, secrets, cfg)
+	if err != nil {
+		t.Fatalf("MCPServerSource: %v", err)
+	}
+	return WithTools(src.Tools)
+}
+
+// MCPServerSource folds the server's tools into the agent's registry, so the model is
 // offered them and a call by name reaches the server.
 func TestWithMCPBridgesRemoteTools(t *testing.T) {
 	server := echoMCPServer(t)
@@ -63,7 +75,7 @@ func TestWithMCPBridgesRemoteTools(t *testing.T) {
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	agent, err := NewAgentLoop(nil, mcpSourceOpt(t, context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name:      "test",
 		Transport: clientTransport,
 	}))
@@ -71,35 +83,35 @@ func TestWithMCPBridgesRemoteTools(t *testing.T) {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
-	tool, ok := agent.getTool("echo")
+	tool, ok := agent.getTool("test/echo")
 	if !ok {
-		t.Fatal("echo is not offered")
+		t.Fatal("test/echo is not offered")
 	}
 	if !ReadOnly(tool.Metadata) {
 		t.Error("the remote tool's read-only annotation did not survive the bridge")
 	}
-	outcome, err := agent.invokeTool(context.Background(), "echo", map[string]any{"text": "hello"})
+	outcome, err := agent.invokeTool(context.Background(), "test/echo", map[string]any{"text": "hello"})
 	if err != nil {
 		t.Fatalf("Invoke: %v", err)
 	}
 	if outcome.IsError || outcome.Result != "hello" {
 		t.Errorf("outcome = %+v, want the echoed text", outcome)
 	}
-	if _, ok := agent.getTool("nope"); ok {
+	if _, ok := agent.getTool("test/nope"); ok {
 		t.Error("an unknown name was offered")
 	}
 }
 
-// A prefix namespaces the remote tools, and calls go out under the remote's
-// own name.
-func TestWithMCPPrefix(t *testing.T) {
+// The server name namespaces the remote tools as "<name>/<tool>", and calls
+// go out under the remote's own name.
+func TestMCPServerNameIsThePrefix(t *testing.T) {
 	server := echoMCPServer(t)
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
-		Name: "test", Transport: clientTransport, Prefix: "fs_",
+	agent, err := NewAgentLoop(nil, mcpSourceOpt(t, context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+		Name: "fs", Transport: clientTransport,
 	}))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
@@ -107,10 +119,10 @@ func TestWithMCPPrefix(t *testing.T) {
 	if _, ok := agent.getTool("echo"); ok {
 		t.Error("the unprefixed remote name is still offered")
 	}
-	if _, ok := agent.getTool("fs_echo"); !ok {
-		t.Fatal("the prefixed name is not offered")
+	if _, ok := agent.getTool("fs/echo"); !ok {
+		t.Fatal("the source-named tool fs/echo is not offered")
 	}
-	outcome, err := agent.invokeTool(context.Background(), "fs_echo", map[string]any{"text": "hi"})
+	outcome, err := agent.invokeTool(context.Background(), "fs/echo", map[string]any{"text": "hi"})
 	if err != nil || outcome.Result != "hi" {
 		t.Errorf("Invoke via the prefixed name = %+v, %v", outcome, err)
 	}
@@ -124,14 +136,14 @@ func TestWithMCPNameCollisionFailsBuild(t *testing.T) {
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
 	local := NewToolRegistry()
-	if err := local.RegisterTool(&mcp.Tool{Name: "echo"}, nil); err != nil {
+	if err := local.RegisterTool(&mcp.Tool{Name: "test/echo"}, nil); err != nil {
 		t.Fatalf("RegisterTool: %v", err)
 	}
 	_ = &scriptedLLM{}
-	_, err := NewAgentLoop(nil, WithTools(regTools(t, local)), WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	_, err := NewAgentLoop(nil, WithTools(regTools(t, local)), mcpSourceOpt(t, context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "test", Transport: clientTransport,
 	}))
-	if err == nil || !strings.Contains(err.Error(), "echo") {
+	if err == nil || !strings.Contains(err.Error(), "test/echo") {
 		t.Errorf("NewAgentLoop error = %v, want the collision named", err)
 	}
 }
@@ -151,7 +163,7 @@ func TestWithMCPAuthHeaders(t *testing.T) {
 	defer srv.Close()
 
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	agent, err := NewAgentLoop(nil, mcpSourceOpt(t, context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "auth", Endpoint: srv.URL,
 		AuthKey: "fs_mcp_token", Headers: map[string]string{"X-Tenant": "acme"},
 	}))
@@ -161,7 +173,7 @@ func TestWithMCPAuthHeaders(t *testing.T) {
 	if gotAuth != "Bearer secret-token" || gotTenant != "acme" {
 		t.Errorf("handshake saw auth=%q tenant=%q, want the configured values", gotAuth, gotTenant)
 	}
-	if _, ok := agent.getTool("echo"); !ok {
+	if _, ok := agent.getTool("auth/echo"); !ok {
 		t.Error("the tool list did not arrive over the authenticated endpoint")
 	}
 }
@@ -190,7 +202,7 @@ func TestWithMCPResolvesAuthPerCallActor(t *testing.T) {
 	}
 	alice := users.Actor{UserID: "alice", TenantID: "acme"}
 	bob := users.Actor{UserID: "bob", TenantID: "acme"}
-	agent, err := NewAgentLoop(nil, WithMCP(users.ContextWithActor(context.Background(), alice), secrets, MCPServerConfig{
+	agent, err := NewAgentLoop(nil, mcpSourceOpt(t, users.ContextWithActor(context.Background(), alice), secrets, MCPServerConfig{
 		Name: "auth", Endpoint: srv.URL, AuthKey: "fs_mcp_token",
 	}))
 	if err != nil {
@@ -203,7 +215,7 @@ func TestWithMCPResolvesAuthPerCallActor(t *testing.T) {
 		t.Errorf("handshake auth = %v, want the building actor's alice-token first", handshake)
 	}
 
-	outcome, err := agent.invokeTool(users.ContextWithActor(context.Background(), bob), "echo", map[string]any{"text": "hi"})
+	outcome, err := agent.invokeTool(users.ContextWithActor(context.Background(), bob), "auth/echo", map[string]any{"text": "hi"})
 	if err != nil {
 		t.Fatalf("Invoke: %v", err)
 	}
@@ -222,11 +234,11 @@ func TestWithMCPUnreachableFailsBuild(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
 	_ = &scriptedLLM{}
-	_, err := NewAgentLoop(nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	_, err := MCPServerSource(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "down", Endpoint: srv.URL, ConnectTimeout: 0,
-	}))
+	})
 	if err == nil {
-		t.Error("NewAgentLoop succeeded against a closed server")
+		t.Error("MCPServerSource succeeded against a closed server")
 	}
 }
 
@@ -250,7 +262,7 @@ func TestWithMCPCallCancellation(t *testing.T) {
 	go func() { _ = server.Run(context.Background(), serverTransport) }()
 
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, WithMCP(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
+	agent, err := NewAgentLoop(nil, mcpSourceOpt(t, context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "test", Transport: clientTransport,
 	}))
 	if err != nil {
@@ -260,7 +272,7 @@ func TestWithMCPCallCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		_, err := agent.invokeTool(ctx, "block", map[string]any{})
+		_, err := agent.invokeTool(ctx, "test/block", map[string]any{})
 		done <- err
 	}()
 	<-blocked

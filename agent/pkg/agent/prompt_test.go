@@ -20,7 +20,7 @@ func promptTestAgent(t *testing.T, cfg *AgentConfig) *AgentLoop {
 	tasks := &fakeTaskSource{kinds: map[string]common.TaskMetadata{"auditor": {Name: "auditor", Description: "audit the cluster"}}}
 	a, err := NewAgentLoop(cfg, WithTools(regTools(t, registry)),
 		WithSkills(skillSlice(testSkillSet())),
-		WithTasks(registryTasks(tasks)),
+		WithTasks(registryTasks(tasks), nil),
 		WithInterrupts([]InterruptSpec{{Name: "approve", Description: "a human approves"}}),
 	)
 	if err != nil {

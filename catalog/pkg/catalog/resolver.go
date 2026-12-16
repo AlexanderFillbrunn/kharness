@@ -131,7 +131,7 @@ func buildSpec(ctx context.Context, def AgentDefinition, tools agent.ToolResolve
 		if err != nil {
 			return agent.AgentSpec{}, err
 		}
-		opts = append(slices.Clone(opts), agent.WithTasks(selectedTasks))
+		opts = append(slices.Clone(opts), agent.WithTasks(selectedTasks, nil))
 	}
 	if len(def.Interrupts) > 0 {
 		opts = append(slices.Clone(opts), agent.WithInterrupts(def.Interrupts))
@@ -239,19 +239,19 @@ func SelectSkills(ctx context.Context, bindings []SkillBinding, resolver agent.S
 
 // SelectTasks resolves the task kinds a definition names through the loader,
 // with the same refusal rules as SelectTools.
-func SelectTasks(ctx context.Context, bindings []TaskBinding, resolver agent.TaskResolver) (agent.TaskSet, error) {
-	var out []*agent.Task
+func SelectTasks(ctx context.Context, bindings []TaskBinding, resolver agent.TaskResolver) (common.TaskSet, error) {
+	var out []common.TaskMetadata
 	seen := map[string]bool{}
 	for _, ref := range bindings {
-		task, err := resolver.Resolve(ctx, ref.Source, ref.Name)
+		meta, err := resolver.Resolve(ctx, ref.Source, ref.Name)
 		if err != nil {
 			return nil, err
 		}
-		if seen[task.Metadata.Name] {
-			return nil, fmt.Errorf("task %s is named twice", task.Metadata.Name)
+		if seen[meta.Name] {
+			return nil, fmt.Errorf("task %s is named twice", meta.Name)
 		}
-		seen[task.Metadata.Name] = true
-		out = append(out, task)
+		seen[meta.Name] = true
+		out = append(out, *meta)
 	}
-	return agent.NewTaskSet(out), nil
+	return common.NewTaskSet(out), nil
 }

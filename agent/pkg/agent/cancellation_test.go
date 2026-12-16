@@ -263,7 +263,7 @@ func workerOver(t *testing.T, store *logStore, controller common.TaskController,
 	llm := &scriptedLLM{}
 	worker, err := NewArcWorker(store, store, NewFixedResolver(AgentSpec{
 		Config:  &AgentConfig{},
-		Options: []AgentOption{WithTasks(registryTasks(tasks))},
+		Options: []AgentOption{WithTasks(registryTasks(tasks), nil)},
 	}), inmeminfra.NoopLease{}, inmeminfra.NewMemMediaStoreProvider(), fixedModels(llm), nil, append(options, WithTaskController(tasks))...)
 	if err != nil {
 		t.Fatalf("NewArcWorker: %v", err)

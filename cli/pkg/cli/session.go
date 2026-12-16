@@ -174,26 +174,79 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 		return ExitRun
 	}
 
-	// Remote surfaces from the CLI config: each MCP server's tools become
-	// the agent's tools, each A2A agent's skills its task kinds. Both are
-	// resolved while the agent is built, so an unreachable server fails here.
-	// Auth keys resolve from the environment per the W3 rule.
-	var agentOpts []agent.AgentOption
+	// Remote surfaces from the CLI config: each selected MCP server becomes a
+	// tool source, each selected A2A agent a task source; the sources are
+	// combined and handed to the agent as sets plus the composite controller
+	// (WithTools/WithTasks). Sources are resolved while the agent is built, so
+	// an unreachable server fails here. Auth keys resolve from the environment
+	// per the W3 rule. Unselected sources are never connected.
+	if err := validateSourceNames(cfg.cliFile); err != nil {
+		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+		return ExitUsage
+	}
 	secrets := common.SecretStore(common.EnvSecretStore{})
-	for _, s := range cfg.cliFile.MCPServers {
+	mcpServers, err := selectedMCPServers(cfg)
+	if err != nil {
+		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+		return ExitUsage
+	}
+	a2aAgents, err := selectedA2AAgents(cfg)
+	if err != nil {
+		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+		return ExitUsage
+	}
+	var toolSrcs []agent.ToolSourceResult
+	for _, s := range mcpServers {
 		transport, err := mcpTransport(s)
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 			return ExitUsage
 		}
-		agentOpts = append(agentOpts, agent.WithMCP(ctx, secrets, agent.MCPServerConfig{
-			Name: s.Name, Endpoint: s.URL, Transport: transport, Prefix: s.Prefix, AuthKey: s.AuthKey, Headers: s.Headers,
-		}))
+		src, err := agent.MCPServerSource(ctx, secrets, agent.MCPServerConfig{
+			Name: s.Name, Endpoint: s.URL, Transport: transport, AuthKey: s.AuthKey, Headers: s.Headers,
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+			return ExitRun
+		}
+		src, err = selectTools(src, cfg.agentFile.Tools[s.Name])
+		if err != nil {
+			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+			return ExitUsage
+		}
+		if src.Tools != nil {
+			toolSrcs = append(toolSrcs, src)
+		}
 	}
-	for _, a := range cfg.cliFile.A2AAgents {
-		agentOpts = append(agentOpts, agent.WithA2A(ctx, secrets, agent.A2AConfig{
+	var taskSrcs []agent.TaskSourceResult
+	for _, a := range a2aAgents {
+		src, err := agent.A2ASource(ctx, secrets, agent.A2AConfig{
 			Name: a.Name, BaseURL: a.BaseURL, AuthKey: a.AuthKey, Headers: a.Headers,
-		}))
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+			return ExitRun
+		}
+		src, err = selectTasks(src, cfg.agentFile.Tasks[a.Name])
+		if err != nil {
+			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+			return ExitUsage
+		}
+		if src.Tasks != nil {
+			taskSrcs = append(taskSrcs, src)
+		}
+	}
+	var agentOpts []agent.AgentOption
+	if tools := agent.CombineToolSources(toolSrcs...); tools != nil {
+		agentOpts = append(agentOpts, agent.WithTools(tools))
+	}
+	taskSet, taskController, err := agent.CombineTaskSources(taskSrcs...)
+	if err != nil {
+		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+		return ExitUsage
+	}
+	if taskSet != nil {
+		agentOpts = append(agentOpts, agent.WithTasks(taskSet, taskController))
 	}
 	agentLoop, err := agent.NewAgentLoop(&agent.AgentConfig{SystemPrompt: cfg.agentFile.SystemPrompt, Model: model}, agentOpts...)
 	if err != nil {

@@ -45,11 +45,11 @@ func TestStdioMCPHelperProcess(t *testing.T) {
 
 // TestE2ELocalMCPStdioEndToEnd: an mcp_servers entry with command/args/env
 // spawns a local stdio MCP server (this test binary re-executed as the
-// helper), the model's call to the prefixed tool reaches it over stdio, and
+// helper), the model's call to the source-named tool reaches it over stdio, and
 // the run renders the call and the echoed result.
 func TestE2ELocalMCPStdioEndToEnd(t *testing.T) {
 	llm := scriptedResponses(t,
-		sseToolCall("call_1", "local_echo", `{"text":"hello local"}`),
+		sseToolCall("call_1", "local/echo", `{"text":"hello local"}`),
 		sseText("resp_2", "local tool replied"),
 	)
 	agentPath, cliPath := writeE2EConfig(t, llm.URL, fmt.Sprintf(`mcp_servers:
@@ -67,7 +67,7 @@ func TestE2ELocalMCPStdioEndToEnd(t *testing.T) {
 		t.Fatalf("exit = %d, stderr = %s", code, stderr.String())
 	}
 	out := stdout.String()
-	for _, want := range []string{"tool call: local_echo", "echo: hello local", "assistant: local tool replied"} {
+	for _, want := range []string{"tool call: local/echo", "echo: hello local", "assistant: local tool replied"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("full output missing %q: %q", want, out)
 		}

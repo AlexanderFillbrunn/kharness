@@ -99,14 +99,25 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 	return f
 }
 
-// WithA2A offers the card's skills as task kinds, and a run with no controller
+// a2aSourceOpt builds one A2A agent as a task source and returns the option
+// offering its skills as kinds "<name>/<skill>" with the source's controller.
+func a2aSourceOpt(t *testing.T, ctx context.Context, secrets common.SecretStore, cfg A2AConfig) AgentOption {
+	t.Helper()
+	src, err := A2ASource(ctx, secrets, cfg)
+	if err != nil {
+		t.Fatalf("A2ASource: %v", err)
+	}
+	return WithTasks(src.Tasks, src.Controller)
+}
+
+// A2ASource offers the card's skills as task kinds, and a run with no controller
 // of its own starts the task through the agent's own source: the launch
 // carries our task ID as the A2A taskId and the session as the contextId, and
 // the server's task ID comes back as the launch result's external ref.
-func TestWithA2AStartsRemoteTasks(t *testing.T) {
+func TestA2AStartsRemoteTasks(t *testing.T) {
 	fx := newA2AFixture(t)
-	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
-	agent, err := NewAgentLoop(nil, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
+	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "remote/research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
+	agent, err := NewAgentLoop(nil, a2aSourceOpt(t, context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
@@ -116,7 +127,7 @@ func TestWithA2AStartsRemoteTasks(t *testing.T) {
 	names := toolNames(taskToolSet{agent.tasks}.All())
 	found := false
 	for _, n := range names {
-		if n == "research" {
+		if n == "remote/research" {
 			found = true
 		}
 	}
@@ -125,13 +136,13 @@ func TestWithA2AStartsRemoteTasks(t *testing.T) {
 	}
 	var meta common.TaskMetadata
 	for _, task := range agent.tasks.All() {
-		if task.Metadata.Name == "research" {
-			meta = task.Metadata
+		if task.Name == "remote/research" {
+			meta = task
 		}
 	}
 	schema, ok := meta.InputSchema.(map[string]any)
 	if !ok {
-		t.Fatalf("research input schema = %#v, want the launch envelope object", meta.InputSchema)
+		t.Fatalf("remote/research input schema = %#v, want the launch envelope object", meta.InputSchema)
 	}
 	props, _ := schema["properties"].(map[string]any)
 	cid, ok := props["contextId"].(map[string]any)
@@ -203,7 +214,7 @@ func TestWithA2AStartsRemoteTasks(t *testing.T) {
 // The card fetch resolves the building actor's token once, and the launch RPC
 // resolves the calling run's actor's: an agent cached across runs still calls
 // as whoever is calling.
-func TestWithA2AResolvesAuthPerCallActor(t *testing.T) {
+func TestA2AResolvesAuthPerCallActor(t *testing.T) {
 	fx := newA2AFixture(t)
 	secrets := testSecrets{
 		"a2a_token":       "shared-token",
@@ -212,8 +223,8 @@ func TestWithA2AResolvesAuthPerCallActor(t *testing.T) {
 	}
 	alice := users.Actor{UserID: "alice", TenantID: "acme"}
 	bob := users.Actor{UserID: "bob", TenantID: "acme"}
-	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
-	agent, err := NewAgentLoop(nil, WithA2A(users.ContextWithActor(context.Background(), alice), secrets, A2AConfig{
+	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "remote/research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
+	agent, err := NewAgentLoop(nil, a2aSourceOpt(t, users.ContextWithActor(context.Background(), alice), secrets, A2AConfig{
 		Name: "remote", BaseURL: fx.server.URL, AuthKey: "a2a_token",
 	}))
 	if err != nil {
@@ -240,10 +251,10 @@ func TestWithA2AResolvesAuthPerCallActor(t *testing.T) {
 
 // Cancel and ProvideInput address the remote task by the vendor ID the launch
 // returned, not by ours.
-func TestWithA2ACancelAndInputUseVendorID(t *testing.T) {
+func TestA2ACancelAndInputUseVendorID(t *testing.T) {
 	fx := newA2AFixture(t)
 	_ = &scriptedLLM{}
-	agent, err := NewAgentLoop(nil, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
+	agent, err := NewAgentLoop(nil, a2aSourceOpt(t, context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
 		Name: "remote", BaseURL: fx.server.URL, AuthKey: "a2a_token", Headers: map[string]string{"X-Tenant": "acme"},
 	}))
 	if err != nil {
@@ -304,28 +315,28 @@ func TestWithA2ACancelAndInputUseVendorID(t *testing.T) {
 }
 
 // An unreachable agent fails the build rather than a run.
-func TestWithA2AUnreachableFailsBuild(t *testing.T) {
+func TestA2AUnreachableFailsBuild(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
 	_ = &scriptedLLM{}
-	_, err := NewAgentLoop(nil, WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
+	_, err := A2ASource(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
 		Name: "down", BaseURL: srv.URL,
-	}))
+	})
 	if err == nil || !strings.Contains(err.Error(), "fetch card") {
-		t.Errorf("NewAgentLoop error = %v, want the card fetch to fail the build", err)
+		t.Errorf("A2ASource error = %v, want the card fetch to fail the build", err)
 	}
 }
 
 // A remote skill whose name a local task kind already took fails the build.
-func TestWithA2ATaskNameCollisionFailsBuild(t *testing.T) {
+func TestA2ATaskNameCollisionFailsBuild(t *testing.T) {
 	fx := newA2AFixture(t)
-	local := common.NewTaskRegistry()
-	if err := local.RegisterTask(common.TaskMetadata{Name: "research"}); err != nil {
+	local := common.NewTaskSetBuilder()
+	if err := local.RegisterTask(common.TaskMetadata{Name: "remote/research"}); err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}
 	_ = &scriptedLLM{}
-	_, err := NewAgentLoop(nil, WithTasks(registryTasks(local)), WithA2A(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
-	if err == nil || !strings.Contains(err.Error(), "research") {
+	_, err := NewAgentLoop(nil, WithTasks(registryTasks(local), nil), a2aSourceOpt(t, context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
+	if err == nil || !strings.Contains(err.Error(), "remote/research") {
 		t.Errorf("NewAgentLoop error = %v, want the collision named", err)
 	}
 }

@@ -15,9 +15,9 @@ import (
 // coalesceRegistry declares one task kind with an AsMessage class coalesced in
 // a short window, a None class and an InResult class, so a test can watch the
 // windows close without waiting.
-func coalesceRegistry(t *testing.T, window time.Duration, options ...common.TaskOption) *common.TaskRegistry {
+func coalesceRegistry(t *testing.T, window time.Duration, options ...common.TaskOption) *common.TaskSetBuilder {
 	t.Helper()
-	registry := common.NewTaskRegistry()
+	registry := common.NewTaskSetBuilder()
 	classes := map[string]common.NotificationClass{
 		"progress": {Visibility: events.LLMVisibilityAsMessage, GroupWindow: window},
 		"detail":   {Visibility: events.LLMVisibilityNone},

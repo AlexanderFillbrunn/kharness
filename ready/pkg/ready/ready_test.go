@@ -428,26 +428,16 @@ func TestPooledAnswerInterruptResumesTheArc(t *testing.T) {
 	})
 }
 
-// stubTasks adapts a stubTaskSource to the []*agent.Task a spec takes.
-func stubTasks(src *stubTaskSource) agent.TaskSet {
-	var out []*agent.Task
-	for _, m := range src.All() {
-		m := m
-		out = append(out, &agent.Task{
-			Metadata: m,
-			Invoke: func(ctx context.Context, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
-				return src.Start(ctx, m.Name, ref, args)
-			},
-		})
-	}
-	return agent.NewTaskSet(out)
+// stubTasks adapts a stubTaskSource to the common.TaskSet a spec takes.
+func stubTasks(src *stubTaskSource) common.TaskSet {
+	return common.NewTaskSet(src.All())
 }
 
 // stubTaskSource is the one task source a test spec names: it holds the
 // kind's metadata and launches tasks by recording nothing — the launch is
 // under way by definition.
 type stubTaskSource struct {
-	meta *common.TaskRegistry
+	meta *common.TaskSetBuilder
 }
 
 func (s *stubTaskSource) All() []common.TaskMetadata {
@@ -494,7 +484,7 @@ func (l *countingLLM) StreamResponse(ctx context.Context, t *history.ModelTransc
 // by whoever reported.
 func TestPooledWiresTaskReportsToItsQueue(t *testing.T) {
 	llm := &countingLLM{fakeLLM: fakeLLM{reply: &agent.LLMResponse{ModelID: "fake", Content: "the audit found 3 things"}}}
-	registry := common.NewTaskRegistry()
+	registry := common.NewTaskSetBuilder()
 	if err := registry.RegisterTask(common.TaskMetadata{Name: "audit", Description: "audit the cluster"}); err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}

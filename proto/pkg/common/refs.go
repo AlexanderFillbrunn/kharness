@@ -59,6 +59,11 @@ type TaskAddress struct {
 	// one field addresses any runner. It is copied from the log at the call
 	// site, never stored; the launch-result event is the record.
 	ExternalRef string
+
+	// Name is the task's kind name ("<source>/<name>"), copied from the log at
+	// the call site. A composite controller routes on it: the longest matching
+	// source prefix names the controller that reaches the task.
+	Name string
 }
 
 // WorkItem is one unit of work on the queue: an arc, named, and the agent

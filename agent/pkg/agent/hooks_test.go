@@ -531,7 +531,7 @@ func TestBeforeTaskStartBlock(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", map[string]any{"env": "prod"}),
 		finalReply("not started"),
 	}}
-	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks)), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
 		BeforeTaskStart: func(_ context.Context, v TaskStartView) (TaskStartEffects, error) {
 			if v.TaskName != "deploy_task" {
 				t.Errorf("hook saw task %q, want deploy_task", v.TaskName)
@@ -599,7 +599,7 @@ func TestBeforeTaskStartAskThenApprovalStartsTask(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", map[string]any{"env": "prod"}),
 		finalReply("started"),
 	}}
-	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks)), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{Ask: &AskRequest{Reason: "start deploy_task?"}}, nil
 		},
@@ -1556,7 +1556,7 @@ func TestBeforeTaskStartResultRecordsTaskResult(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", map[string]any{"env": "prod"}),
 		finalReply("answered"),
 	}}
-	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks)), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{Result: &events.TaskResult{Result: "not needed"}}, nil
 		},
@@ -1615,7 +1615,7 @@ func TestBeforeTaskStartLaunchResultOverridesModelMessage(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", nil),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks)), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{
 				Result:       &events.TaskResult{Result: "not needed"},
@@ -1651,7 +1651,7 @@ func TestBeforeTaskStartLaunchResultIsError(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", nil),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks)), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{
 				LaunchResult: &LaunchResult{Text: "quota exceeded", IsError: true},
@@ -1694,7 +1694,7 @@ func TestBeforeTaskStartLaunchResultIsErrorSuppressesResult(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", nil),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks)), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{
 				Result:       &events.TaskResult{Result: "nope", IsError: true},
@@ -1732,7 +1732,7 @@ func TestBeforeTaskStartLaunchResultAloneLeavesEmptyResult(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", nil),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks)), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{
 				LaunchResult: &LaunchResult{Text: "already deployed"},
@@ -1777,7 +1777,7 @@ func TestBeforeTaskStartErrorNotShownToModel(t *testing.T) {
 		toolCallReply("call_1", "deploy_task", nil),
 		finalReply("ok"),
 	}}
-	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks)), WithHooks(Hooks{
+	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
 		BeforeTaskStart: func(context.Context, TaskStartView) (TaskStartEffects, error) {
 			return TaskStartEffects{}, errors.New("policy backend unreachable")
 		},

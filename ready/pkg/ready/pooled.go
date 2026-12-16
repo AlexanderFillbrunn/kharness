@@ -77,7 +77,7 @@ func NewPooledAgent(ctx context.Context, store Store, spec Spec, models agent.Mo
 		if c.logger != nil {
 			reportsOpts = append(reportsOpts, ingress.WithReportsLogger(c.logger))
 		}
-		reports, err := ingress.NewTaskReports(c.persistor, c.store, taskSetView{spec.Tasks, spec.TaskController}, p.queue, reportsOpts...)
+		reports, err := ingress.NewTaskReports(c.persistor, c.store, spec.Tasks, p.queue, reportsOpts...)
 		if err != nil {
 			return nil, fmt.Errorf("the task reports do not build: %w", err)
 		}
