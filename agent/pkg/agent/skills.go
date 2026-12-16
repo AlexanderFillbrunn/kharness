@@ -5,8 +5,6 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"strings"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // LoadSkillToolName is the name of the one tool skills are loaded with.
@@ -24,14 +22,14 @@ func loadSkillTool(skills SkillSet) *Tool {
 	for _, skill := range all {
 		names = append(names, skill.Name)
 	}
-	meta := &mcp.Tool{
+	decl := common.Tool{
 		Name: LoadSkillToolName,
 		Description: "Load a skill's instructions into the conversation. Call it with a skill's name " +
 			"when a task matches the skill's description; the skill's body comes back, and reference " +
 			"files the body mentions are loaded with the path argument.",
 		// Loading reads files and changes nothing, so the call is safe to
 		// repeat and may run beside other read-only calls.
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true},
+		Annotations: common.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true},
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -52,26 +50,24 @@ func loadSkillTool(skills SkillSet) *Tool {
 	for _, sk := range all {
 		byName[sk.Name] = sk
 	}
-	return &Tool{
-		Metadata: toolMetaFromMCP(meta),
-		Invoke: func(ctx context.Context, args any) (ToolOutcome, error) {
-			skillName, ok := stringArg(args, "name")
-			if !ok {
-				return ToolOutcome{Result: "no skill name was given", IsError: true}, nil
-			}
-			skill, ok := byName[skillName]
-			if !ok {
-				return ToolOutcome{Result: fmt.Sprintf("no skill named %q. Available skills: %s",
-					skillName, strings.Join(skillNames(all), ", ")), IsError: true}, nil
-			}
-			path, _ := stringArg(args, "path")
-			content, err := skill.Load(ctx, path)
-			if err != nil {
-				return ToolOutcome{Result: fmt.Sprintf("skill %q could not be loaded: %s", skillName, err), IsError: true}, nil
-			}
-			return ToolOutcome{Result: content}, nil
-		},
+	decl.Invoke = func(ctx context.Context, args any) (ToolOutcome, error) {
+		skillName, ok := stringArg(args, "name")
+		if !ok {
+			return ToolOutcome{Result: "no skill name was given", IsError: true}, nil
+		}
+		skill, ok := byName[skillName]
+		if !ok {
+			return ToolOutcome{Result: fmt.Sprintf("no skill named %q. Available skills: %s",
+				skillName, strings.Join(skillNames(all), ", ")), IsError: true}, nil
+		}
+		path, _ := stringArg(args, "path")
+		content, err := skill.Load(ctx, path)
+		if err != nil {
+			return ToolOutcome{Result: fmt.Sprintf("skill %q could not be loaded: %s", skillName, err), IsError: true}, nil
+		}
+		return ToolOutcome{Result: content}, nil
 	}
+	return &decl
 }
 
 func skillNames(skills []*Skill) []string {

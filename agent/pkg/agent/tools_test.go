@@ -17,7 +17,7 @@ func mcpTools(t *testing.T, r *ToolRegistry) []*mcp.Tool {
 	tools := regTools(t, r).All()
 	out := make([]*mcp.Tool, 0, len(tools))
 	for _, tool := range tools {
-		out = append(out, mcpToolFor(tool.Metadata))
+		out = append(out, mcpToolFor(*tool))
 	}
 	return out
 }

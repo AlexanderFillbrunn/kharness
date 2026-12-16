@@ -80,10 +80,10 @@ func CombineToolSources(srcs ...ToolSourceResult) ToolSet {
 	seen := map[string]bool{}
 	for _, src := range srcs {
 		for _, t := range src.Tools.All() {
-			if seen[t.Metadata.Name] {
+			if seen[t.Name] {
 				continue
 			}
-			seen[t.Metadata.Name] = true
+			seen[t.Name] = true
 			all = append(all, t)
 		}
 	}
@@ -199,13 +199,12 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	logger.InfoContext(ctx, "MCP server connected", "tools", len(provider.tools))
 	tools := make([]*Tool, 0, len(provider.tools))
 	for _, meta := range provider.tools {
+		decl := toolFromMCP(meta)
 		meta := meta
-		tools = append(tools, &Tool{
-			Metadata: toolMetaFromMCP(meta),
-			Invoke: func(ctx context.Context, args any) (ToolOutcome, error) {
-				return provider.invoke(ctx, meta.Name, args)
-			},
-		})
+		decl.Invoke = func(ctx context.Context, args any) (ToolOutcome, error) {
+			return provider.invoke(ctx, meta.Name, args)
+		}
+		tools = append(tools, &decl)
 	}
 	return ToolSourceResult{Prefix: cfg.Name, Tools: NewToolSet(tools)}, nil
 }

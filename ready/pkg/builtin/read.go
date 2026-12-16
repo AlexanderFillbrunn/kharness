@@ -24,19 +24,17 @@ const (
 // offload turns into a session-media reference.
 func readTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: common.ToolMetadata{
-			Name:        "read",
-			Description: `Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete.`,
-			Annotations: common.ToolAnnotations{ReadOnlyHint: true},
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"path":   map[string]any{"type": "string", "description": "Path to the file to read (relative or absolute)"},
-					"offset": map[string]any{"type": "integer", "description": "Line number to start reading from (1-indexed)"},
-					"limit":  map[string]any{"type": "integer", "description": "Number of lines to read"},
-				},
-				"required": []any{"path"},
+		Name:        "read",
+		Description: `Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete.`,
+		Annotations: common.ToolAnnotations{ReadOnlyHint: true},
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path":   map[string]any{"type": "string", "description": "Path to the file to read (relative or absolute)"},
+				"offset": map[string]any{"type": "integer", "description": "Line number to start reading from (1-indexed)"},
+				"limit":  map[string]any{"type": "integer", "description": "Number of lines to read"},
 			},
+			"required": []any{"path"},
 		},
 		Invoke: func(ctx context.Context, args any) (agent.ToolOutcome, error) {
 			path, _ := argString(args, "path")

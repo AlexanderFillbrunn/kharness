@@ -87,7 +87,7 @@ func TestWithMCPBridgesRemoteTools(t *testing.T) {
 	if !ok {
 		t.Fatal("test/echo is not offered")
 	}
-	if !ReadOnly(tool.Metadata) {
+	if !ReadOnly(*tool) {
 		t.Error("the remote tool's read-only annotation did not survive the bridge")
 	}
 	outcome, err := agent.invokeTool(context.Background(), "test/echo", map[string]any{"text": "hello"})

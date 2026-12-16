@@ -22,8 +22,8 @@ type Tool = common.Tool
 type ToolOutcome = common.ToolOutcome
 
 // toolMetaFromMCP converts a wire tool to the provider-free declaration.
-func toolMetaFromMCP(t *mcp.Tool) common.ToolMetadata {
-	m := common.ToolMetadata{
+func toolFromMCP(t *mcp.Tool) common.Tool {
+	m := common.Tool{
 		Name:        t.Name,
 		Description: t.Description,
 	}
@@ -54,7 +54,7 @@ func boolPtr(b bool) *bool {
 	return &b
 }
 
-func mcpToolFor(m common.ToolMetadata) *mcp.Tool {
+func mcpToolFor(m common.Tool) *mcp.Tool {
 	t := &mcp.Tool{
 		Name:        m.Name,
 		Description: m.Description,
@@ -87,7 +87,9 @@ func NewToolRegistry() *ToolRegistry {
 }
 
 func (r *ToolRegistry) RegisterTool(tool *mcp.Tool, handler mcp.ToolHandler) error {
-	return r.b.Register(&Tool{Metadata: toolMetaFromMCP(tool), Invoke: invokeHandler(tool.Name, handler)})
+	decl := toolFromMCP(tool)
+	decl.Invoke = invokeHandler(tool.Name, handler)
+	return r.b.Register(&decl)
 }
 
 // Get returns one registered tool by name.
@@ -122,8 +124,8 @@ func (r *ToolRegistry) ResolveFrom(ctx context.Context, _ string) ([]*Tool, erro
 // SafeToRepeat reports whether running a tool twice with the same arguments
 // is as good as running it once. It answers from the tool's own annotations,
 // so a tool that declares neither hint is not safe to repeat.
-func SafeToRepeat(meta common.ToolMetadata) bool {
-	return meta.Annotations.ReadOnlyHint || meta.Annotations.IdempotentHint
+func SafeToRepeat(t common.Tool) bool {
+	return t.Annotations.ReadOnlyHint || t.Annotations.IdempotentHint
 }
 
 // ReadOnly reports whether a tool declares that it only reads, so calls to it
@@ -133,8 +135,8 @@ func SafeToRepeat(meta common.ToolMetadata) bool {
 // This is deliberately narrower than SafeToRepeat: an idempotent call may
 // still mutate, and two of those racing is what parallel waves exist to
 // prevent. See docs/PARALLEL-TOOLS.md.
-func ReadOnly(meta common.ToolMetadata) bool {
-	return meta.Annotations.ReadOnlyHint
+func ReadOnly(t common.Tool) bool {
+	return t.Annotations.ReadOnlyHint
 }
 
 // invokeHandler wraps an mcp.ToolHandler as a Tool's Invoke: the log holds

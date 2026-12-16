@@ -50,13 +50,13 @@ func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
 	}
 	wrapped := DeferredTools(regTools(t, registry).All())
 	for _, tool := range wrapped {
-		if !IsDeferredTool(tool.Metadata) {
-			t.Errorf("tool %s carries no deferred marker", tool.Metadata.Name)
+		if !IsDeferredTool(tool) {
+			t.Errorf("tool %s carries no deferred marker", tool.Name)
 		}
 	}
 	for _, tool := range regTools(t, registry).All() {
-		if IsDeferredTool(tool.Metadata) {
-			t.Errorf("the wrapped registry's own tool %s was mutated", tool.Metadata.Name)
+		if IsDeferredTool(tool) {
+			t.Errorf("the wrapped registry's own tool %s was mutated", tool.Name)
 		}
 	}
 

@@ -32,19 +32,19 @@ func TestSelectToolsMarksDeferredBindings(t *testing.T) {
 	if len(all) != 2 {
 		t.Fatalf("offered %d tools, want 2", len(all))
 	}
-	if agent.IsDeferredTool(all[0].Metadata) {
+	if agent.IsDeferredTool(all[0]) {
 		t.Errorf("list_pods carries a deferred marker, want none")
 	}
-	if !agent.IsDeferredTool(all[1].Metadata) {
+	if !agent.IsDeferredTool(all[1]) {
 		t.Fatalf("restart_deployment carries no deferred marker")
 	}
-	if !all[1].Metadata.Deferred {
+	if !all[1].Deferred {
 		t.Error("restart_deployment carries no deferred marker")
 	}
 
 	// The source's tool is unchanged: the marker lives on the copy.
 	original, _ := source.Get("restart_deployment")
-	if agent.IsDeferredTool(original.Metadata) {
+	if agent.IsDeferredTool(original) {
 		t.Error("the source's own tool was mutated with the deferred marker")
 	}
 }

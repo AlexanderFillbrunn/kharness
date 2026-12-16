@@ -117,10 +117,10 @@ func TestLoadSkillToolCarriesTheSkillNames(t *testing.T) {
 	if !ok {
 		t.Fatal("load_skill is not registered")
 	}
-	if !ReadOnly(tool.Metadata) || !SafeToRepeat(tool.Metadata) {
+	if !ReadOnly(*tool) || !SafeToRepeat(*tool) {
 		t.Error("load_skill is not declared read-only and safe to repeat")
 	}
-	schema := tool.Metadata.InputSchema
+	schema := tool.InputSchema
 	name := schema["properties"].(map[string]any)["name"].(map[string]any)
 	enum := name["enum"].([]any)
 	got := make([]string, 0, len(enum))
@@ -228,7 +228,7 @@ func TestARunSendsTheCatalogAndOffersLoadSkill(t *testing.T) {
 // set offered through two agents carries the same schema.
 func TestLoadSkillToolSchemaIsStable(t *testing.T) {
 	first, second := loadSkillTool(skillSlice(testSkillSet())), loadSkillTool(skillSlice(testSkillSet()))
-	if fmt.Sprintf("%v", first.Metadata.InputSchema) != fmt.Sprintf("%v", second.Metadata.InputSchema) {
+	if fmt.Sprintf("%v", first.InputSchema) != fmt.Sprintf("%v", second.InputSchema) {
 		t.Error("two agents over the same set built different load_skill schemas")
 	}
 }

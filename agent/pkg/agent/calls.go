@@ -39,7 +39,7 @@ func (a AgentLoop) toolStep(ctx context.Context, state *agentState) error {
 		// A call another run already dispatched may have taken effect. Only a
 		// tool declared safe to repeat gets a second attempt.
 		tool, ok := a.getTool(call.ToolName)
-		if call.Phase() == history.ToolCallPhaseDispatched && !(ok && SafeToRepeat(tool.Metadata)) {
+		if call.Phase() == history.ToolCallPhaseDispatched && !(ok && SafeToRepeat(*tool)) {
 			if err := a.abandonToolCall(ctx, call, state); err != nil {
 				return err
 			}
@@ -131,7 +131,7 @@ func (a AgentLoop) parallelizable(call *history.ToolCall) bool {
 		return false
 	}
 	tool, ok := a.getTool(call.ToolName)
-	return ok && ReadOnly(tool.Metadata)
+	return ok && ReadOnly(*tool)
 }
 
 // runWave runs one wave of read-only calls concurrently. Every dispatch is

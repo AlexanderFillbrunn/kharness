@@ -102,7 +102,7 @@ var scriptedModels = agent.MapModelResolvers{
 // toolByName finds one selected tool by name.
 func toolByName(tools []*agent.Tool, name string) (*agent.Tool, bool) {
 	for _, t := range tools {
-		if t.Metadata.Name == name {
+		if t.Name == name {
 			return t, true
 		}
 	}
@@ -122,7 +122,7 @@ func skillByName(skills []*agent.Skill, name string) (*agent.Skill, bool) {
 func toolNamesOf(tools []*agent.Tool) []string {
 	names := make([]string, 0, len(tools))
 	for _, t := range tools {
-		names = append(names, t.Metadata.Name)
+		names = append(names, t.Name)
 	}
 	return names
 }

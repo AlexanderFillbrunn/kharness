@@ -31,8 +31,8 @@ const (
 )
 
 // IsDeferredTool reports whether the tool declaration marks the tool deferred.
-func IsDeferredTool(meta common.ToolMetadata) bool {
-	return meta.Deferred
+func IsDeferredTool(t *common.Tool) bool {
+	return t.Deferred
 }
 
 func deferredMetaValue(tool *mcp.Tool) (string, bool) {
@@ -66,7 +66,7 @@ func DeferredTools(tools []*Tool) []*Tool {
 	marked := make([]*Tool, 0, len(tools))
 	for _, tool := range tools {
 		cp := *tool
-		cp.Metadata.Deferred = true
+		cp.Deferred = true
 		marked = append(marked, &cp)
 	}
 	return marked
@@ -119,8 +119,8 @@ func removeToolsTool() *mcp.Tool {
 func (a AgentLoop) deferredTools() []*mcp.Tool {
 	var deferred []*mcp.Tool
 	for _, tool := range a.toolsOrNil() {
-		if IsDeferredTool(tool.Metadata) {
-			deferred = append(deferred, mcpToolFor(tool.Metadata))
+		if IsDeferredTool(tool) {
+			deferred = append(deferred, mcpToolFor(*tool))
 		}
 	}
 	return deferred
@@ -134,7 +134,7 @@ func (a AgentLoop) deferredTools() []*mcp.Tool {
 func (a AgentLoop) requestTools(state *agentState) []*mcp.Tool {
 	var all []*mcp.Tool
 	for _, t := range a.toolsOrNil() {
-		all = append(all, mcpToolFor(t.Metadata))
+		all = append(all, mcpToolFor(*t))
 	}
 	all = append(all, taskToolSet{a.tasks}.All()...)
 	all = append(all, interruptToolSet{a.interruptSpecs}.All()...)

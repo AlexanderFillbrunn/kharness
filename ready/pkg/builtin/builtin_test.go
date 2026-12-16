@@ -59,8 +59,8 @@ func TestResolverServesAllSevenTools(t *testing.T) {
 		t.Fatalf("got %d tools, want %d", len(all), len(want))
 	}
 	for i, name := range want {
-		if all[i].Metadata.Name != name {
-			t.Errorf("tool %d = %s, want %s", i, all[i].Metadata.Name, name)
+		if all[i].Name != name {
+			t.Errorf("tool %d = %s, want %s", i, all[i].Name, name)
 		}
 	}
 	if _, err := r.Resolve(context.Background(), SourceName, "nope"); err == nil {

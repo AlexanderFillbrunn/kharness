@@ -2,10 +2,10 @@ package common
 
 import "context"
 
-// ToolMetadata is one tool's declaration, free of any provider SDK type: the
-// agent converts it to the wire form when it materializes a request's tool
-// list, and a bridge converts from the wire form at connect.
-type ToolMetadata struct {
+// Tool is one tool: its declaration — free of any provider SDK type, the
+// agent converts to the wire form when it materializes a request's tool list,
+// and a bridge converts from the wire form at connect — and how a call runs.
+type Tool struct {
 	Name        string         `json:"name" yaml:"name"`
 	Description string         `json:"description,omitempty" yaml:"description,omitempty"`
 	InputSchema map[string]any `json:"input_schema,omitempty" yaml:"input_schema,omitempty"`
@@ -17,10 +17,13 @@ type ToolMetadata struct {
 	Deferred bool `json:"deferred,omitempty" yaml:"deferred,omitempty"`
 
 	Annotations ToolAnnotations `json:"annotations,omitempty" yaml:"annotations,omitempty"`
+
+	// Invoke runs the call; only needed in this process, at the call site.
+	Invoke func(ctx context.Context, args any) (ToolOutcome, error) `json:"-" yaml:"-"`
 }
 
 // GetName implements Named.
-func (m ToolMetadata) GetName() string { return m.Name }
+func (t *Tool) GetName() string { return t.Name }
 
 // ToolAnnotations are the hints the wire protocol also carries.
 type ToolAnnotations struct {
@@ -36,15 +39,6 @@ type ToolOutcome struct {
 	Result  any
 	IsError bool
 }
-
-// Tool is one tool: its declaration and how a call runs.
-type Tool struct {
-	Metadata ToolMetadata
-	Invoke   func(ctx context.Context, args any) (ToolOutcome, error)
-}
-
-// GetName implements Named.
-func (t *Tool) GetName() string { return t.Metadata.Name }
 
 // Skill is one skill: its declaration and how its files load.
 type Skill struct {

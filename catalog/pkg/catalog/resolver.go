@@ -186,14 +186,14 @@ func SelectTools(ctx context.Context, bindings []ToolBinding, resolver agent.Too
 		if err != nil {
 			return nil, err
 		}
-		name := tool.Metadata.Name
+		name := tool.Name
 		if seen[name] {
 			return nil, fmt.Errorf("tool %s is named twice", name)
 		}
 		seen[name] = true
 		if ref.Deferred {
 			cp := *tool
-			cp.Metadata.Deferred = true
+			cp.Deferred = true
 			tool = &cp
 		}
 		out = append(out, tool)

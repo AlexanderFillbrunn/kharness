@@ -200,7 +200,7 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 	// name do.
 	if agent.skills != nil {
 		for _, t := range agent.toolsOrNil() {
-			if t.Metadata.Name == LoadSkillToolName {
+			if t.Name == LoadSkillToolName {
 				return nil, fmt.Errorf("%s is registered as a tool and is the tool skills are loaded with", LoadSkillToolName)
 			}
 		}
@@ -215,10 +215,10 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 	// registered twice is a call that reaches whichever is checked first.
 	toolNames := map[string]bool{}
 	for _, t := range agent.toolsOrNil() {
-		if toolNames[t.Metadata.Name] {
-			return nil, fmt.Errorf("%s is registered as a tool twice, by two sources", t.Metadata.Name)
+		if toolNames[t.Name] {
+			return nil, fmt.Errorf("%s is registered as a tool twice, by two sources", t.Name)
 		}
-		toolNames[t.Metadata.Name] = true
+		toolNames[t.Name] = true
 	}
 	if agent.tasks != nil {
 		seen := map[string]bool{}

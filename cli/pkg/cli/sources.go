@@ -102,7 +102,7 @@ func selectTools(src agent.ToolSourceResult, bindings []ToolBinding) (agent.Tool
 	all := src.Tools.All()
 	var out []*agent.Tool
 	for _, t := range all {
-		bare := t.Metadata.Name[len(src.Prefix)+1:]
+		bare := t.Name[len(src.Prefix)+1:]
 		if keep[bare] {
 			out = append(out, t)
 			delete(keep, bare)
