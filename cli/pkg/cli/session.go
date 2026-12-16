@@ -195,6 +195,9 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 		return ExitUsage
 	}
+	// One source cache per run: repeat builds in this process serve A2A
+	// cards and MCP tool lists from it instead of re-fetching.
+	sourceCache := agent.NewSourceCache(0)
 	var toolSrcs []agent.ToolSourceResult
 	for _, s := range mcpServers {
 		transport, err := mcpTransport(s)
@@ -203,7 +206,7 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 			return ExitUsage
 		}
 		src, err := agent.MCPServerSource(ctx, secrets, agent.MCPServerConfig{
-			Name: s.Name, Endpoint: s.URL, Transport: transport, AuthKey: s.AuthKey, Headers: s.Headers,
+			Name: s.Name, Endpoint: s.URL, Transport: transport, AuthKey: s.AuthKey, Headers: s.Headers, Cache: sourceCache,
 		})
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
@@ -221,7 +224,7 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 	var taskSrcs []agent.TaskSourceResult
 	for _, a := range a2aAgents {
 		src, err := agent.A2ASource(ctx, secrets, agent.A2AConfig{
-			Name: a.Name, BaseURL: a.BaseURL, AuthKey: a.AuthKey, Headers: a.Headers,
+			Name: a.Name, BaseURL: a.BaseURL, AuthKey: a.AuthKey, Headers: a.Headers, Cache: sourceCache,
 		})
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)

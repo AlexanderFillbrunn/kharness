@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -37,6 +38,11 @@ type MCPServerConfig struct {
 	// Transport is an optional custom transport (stdio, SSE, in-memory), for
 	// servers that are not streamable-HTTP or for tests.
 	Transport mcp.Transport `yaml:"-"`
+
+	// Cache, when set and the server is endpoint-based, serves the tool list
+	// without connecting within its TTL; the session is then opened lazily on
+	// the first call. A stale entry is the fallback when the server is down.
+	Cache *SourceCache `yaml:"-"`
 
 	// HTTPClient is the client for HTTP transports. When nil, one is built
 	// with a transport that resolves AuthKey per request and adds Headers;
@@ -165,23 +171,56 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	client := mcp.NewClient(&mcp.Implementation{Name: "kharness", Version: "dev"}, nil)
-	session, err := client.Connect(ctx, transport, nil)
-	if err != nil {
-		return ToolSourceResult{}, fmt.Errorf("connect MCP server %s: %w", cfg.Name, err)
+	// Only endpoint-based servers are cacheable; a custom transport (stdio,
+	// in-memory) is always connected directly.
+	cacheable := cfg.Cache != nil && cfg.Transport == nil && cfg.Endpoint != ""
+	var listed *mcp.ListToolsResult
+	var staleTools []*mcp.Tool
+	if cacheable {
+		if cached, fresh, stale := cfg.Cache.Tools(cfg.Endpoint, cfg.AuthKey); fresh {
+			listed = &mcp.ListToolsResult{Tools: cached}
+			logger.InfoContext(ctx, "MCP tool list served from cache", "endpoint", cfg.Endpoint)
+		} else if stale {
+			staleTools = cached
+		}
 	}
-	listed, err := session.ListTools(ctx, nil)
-	if err != nil {
-		_ = session.Close()
-		return ToolSourceResult{}, fmt.Errorf("list tools of MCP server %s: %w", cfg.Name, err)
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "kharness", Version: "dev"}, nil)
+	provider := &mcpToolProvider{
+		client:    client,
+		transport: transport,
+		prefix:    cfg.Name + "/",
+		logger:    logger,
+	}
+	if listed == nil {
+		session, err := client.Connect(ctx, transport, nil)
+		if err != nil {
+			if staleTools != nil {
+				logger.WarnContext(ctx, "MCP server unreachable, serving the stale cached tool list", "error", err)
+				listed = &mcp.ListToolsResult{Tools: staleTools}
+			} else {
+				return ToolSourceResult{}, fmt.Errorf("connect MCP server %s: %w", cfg.Name, err)
+			}
+		} else {
+			listed, err = session.ListTools(ctx, nil)
+			if err != nil {
+				_ = session.Close()
+				if staleTools != nil {
+					logger.WarnContext(ctx, "list tools failed, serving the stale cached tool list", "error", err)
+					listed = &mcp.ListToolsResult{Tools: staleTools}
+				} else {
+					return ToolSourceResult{}, fmt.Errorf("list tools of MCP server %s: %w", cfg.Name, err)
+				}
+			} else {
+				provider.session = session
+				if cacheable {
+					cfg.Cache.SetTools(cfg.Endpoint, cfg.AuthKey, listed.Tools)
+				}
+			}
+		}
 	}
 
 	prefix := cfg.Name + "/"
-	provider := &mcpToolProvider{
-		session: session,
-		prefix:  prefix,
-		logger:  logger,
-	}
 	for _, tool := range listed.Tools {
 		offered := *tool
 		offered.Name = prefix + tool.Name
@@ -205,10 +244,30 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 // session under the name the server knows — the prefix is stored, not a
 // per-tool map, and stripped on the way out.
 type mcpToolProvider struct {
-	session *mcp.ClientSession
-	tools   []*mcp.Tool
-	prefix  string
-	logger  *slog.Logger
+	sessionMu sync.Mutex
+	session   *mcp.ClientSession
+	client    *mcp.Client
+	transport mcp.Transport
+	tools     []*mcp.Tool
+	prefix    string
+	logger    *slog.Logger
+}
+
+// ensureSession returns the provider's session, connecting lazily on first
+// use where the tool list came from the cache and no session was opened at
+// build.
+func (p *mcpToolProvider) ensureSession(ctx context.Context) (*mcp.ClientSession, error) {
+	p.sessionMu.Lock()
+	defer p.sessionMu.Unlock()
+	if p.session != nil {
+		return p.session, nil
+	}
+	session, err := p.client.Connect(ctx, p.transport, nil)
+	if err != nil {
+		return nil, err
+	}
+	p.session = session
+	return session, nil
 }
 
 func (p *mcpToolProvider) All() []*mcp.Tool { return p.tools }
@@ -248,7 +307,12 @@ func (p *mcpToolProvider) invoke(ctx context.Context, name string, args any) (To
 		return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)
 	}
 	p.logger.DebugContext(ctx, "MCP tool invoked", "tool", name)
-	result, err := p.session.CallTool(ctx, &mcp.CallToolParams{Name: remote, Arguments: args})
+	session, err := p.ensureSession(ctx)
+	if err != nil {
+		p.logger.WarnContext(ctx, "MCP session could not be opened", "tool", name, "error", err)
+		return ToolOutcome{}, fmt.Errorf("connect for call %s: %w", name, err)
+	}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: remote, Arguments: args})
 	if err != nil {
 		p.logger.WarnContext(ctx, "MCP tool call failed", "tool", name, "error", err)
 		return ToolOutcome{}, fmt.Errorf("call %s: %w", name, err)

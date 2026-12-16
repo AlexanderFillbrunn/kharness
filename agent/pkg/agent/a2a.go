@@ -47,6 +47,10 @@ type A2AConfig struct {
 	// and the card's url field is the JSON-RPC endpoint.
 	BaseURL string `yaml:"base_url"`
 
+	// Cache, when set, serves the agent card without re-fetching within its
+	// TTL and falls back to a stale entry when the remote is unreachable.
+	Cache *SourceCache `yaml:"-"`
+
 	// HTTPClient is the client for the card fetch and every RPC. When nil,
 	// one is built with a transport that resolves AuthKey per request and
 	// adds Headers; pass one to control TLS, proxies, timeouts — a given
@@ -116,14 +120,35 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	baseURL := strings.TrimRight(cfg.BaseURL, "/")
-	resolver := agentcard.NewResolver(httpClient)
-	card, err := resolver.Resolve(ctx, baseURL)
-	if err != nil {
-		// Older agents publish the card at agent.json.
-		card, err = resolver.Resolve(ctx, baseURL, agentcard.WithPath("/.well-known/agent.json"))
+
+	var card *a2a.AgentCard
+	var staleCard *a2a.AgentCard
+	if cfg.Cache != nil {
+		if cached, fresh, stale := cfg.Cache.Card(baseURL, cfg.AuthKey); fresh {
+			card = cached
+			logger.InfoContext(ctx, "A2A agent card served from cache", "endpoint", baseURL)
+		} else if stale {
+			staleCard = cached
+		}
 	}
-	if err != nil {
-		return TaskSourceResult{}, fmt.Errorf("fetch card of A2A agent %s: %w", cfg.Name, err)
+	if card == nil {
+		resolver := agentcard.NewResolver(httpClient)
+		var err error
+		card, err = resolver.Resolve(ctx, baseURL)
+		if err != nil {
+			// Older agents publish the card at agent.json.
+			card, err = resolver.Resolve(ctx, baseURL, agentcard.WithPath("/.well-known/agent.json"))
+		}
+		if err != nil {
+			if staleCard != nil {
+				logger.WarnContext(ctx, "card fetch failed, serving the stale cached card", "error", err)
+				card = staleCard
+			} else {
+				return TaskSourceResult{}, fmt.Errorf("fetch card of A2A agent %s: %w", cfg.Name, err)
+			}
+		} else if cfg.Cache != nil {
+			cfg.Cache.SetCard(baseURL, cfg.AuthKey, card)
+		}
 	}
 	if card.URL == "" {
 		card.URL = baseURL
