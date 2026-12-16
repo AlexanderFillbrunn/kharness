@@ -15,7 +15,6 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // fakeController records what it was asked to do and answers with whatever it
@@ -107,7 +106,7 @@ func taskSourceWith(t *testing.T, controller common.TaskController, names ...str
 	return &fakeTaskSource{kinds: kinds, TaskController: controller}
 }
 
-func toolNames(tools []*mcp.Tool) []string {
+func toolNames(tools []*Tool) []string {
 	names := make([]string, 0, len(tools))
 	for _, tool := range tools {
 		names = append(names, tool.Name)

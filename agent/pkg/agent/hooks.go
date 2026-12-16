@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -365,7 +363,7 @@ func fireAfterArcClosed(ctx context.Context, state *agentState) {
 // the model. Its changes reach only this call, never the log; a Reply
 // short-circuits the model entirely and is returned for the caller to
 // record.
-func applyBeforeAssistant(ctx context.Context, req AssistantRequest, tools []*mcp.Tool, state *agentState) (AssistantRequest, []*mcp.Tool, *LLMResponse, error) {
+func applyBeforeAssistant(ctx context.Context, req AssistantRequest, tools []*Tool, state *agentState) (AssistantRequest, []*Tool, *LLMResponse, error) {
 	hook := state.hooks.BeforeAssistant
 	if hook == nil {
 		return req, tools, nil, nil
@@ -649,7 +647,7 @@ type AssistantRequest struct {
 	Modes           history.Modes
 	SystemPrompt    string
 	Transcript      *history.ModelTranscript // fresh projection per step; safe to mutate
-	Tools           []*mcp.Tool
+	Tools           []*Tool
 	EstimatedTokens int
 }
 
@@ -658,7 +656,7 @@ type AssistantRequest struct {
 type AssistantRequestChanges struct {
 	SystemPrompt *string
 	Transcript   *history.ModelTranscript
-	Tools        *[]*mcp.Tool
+	Tools        *[]*Tool
 	Reply        *LLMResponse
 }
 

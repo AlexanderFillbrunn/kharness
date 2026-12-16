@@ -227,7 +227,11 @@ func TestResponseEncodesPromptAndTools(t *testing.T) {
 		`"usage":{"prompt_tokens":80,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":0}}}`
 	llm := newTestLLM(t, newTestServer(t, body, &captured))
 
-	opts := &LLMOptions{SystemPrompt: "you are a cluster operator", Tools: mcpTools(t, registry)}
+	tools, err := registry.All(context.Background())
+	if err != nil {
+		t.Fatalf("registry.All: %v", err)
+	}
+	opts := &LLMOptions{SystemPrompt: "you are a cluster operator", Tools: tools}
 	response, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), opts)
 	if err != nil {
 		t.Fatalf("Response: %v", err)
@@ -478,9 +482,9 @@ func TestEncodeRendersAPushedTaskReportAsAPollCallAndResult(t *testing.T) {
 // with a native additional-tools channel keeps them in a separate list, any
 // other model gets them appended to the single list.
 func TestSplitRequestToolsSplitsOnTheAdditionalToolsCapability(t *testing.T) {
-	set := []*mcp.Tool{
+	set := []*Tool{
 		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
-		MarkDeferredTool(&mcp.Tool{Name: "extra", Description: "held back", InputSchema: map[string]any{"type": "object"}}, DeferredMetaActivated),
+		{Name: "extra", Description: "held back", InputSchema: map[string]any{"type": "object"}, Deferred: true},
 	}
 	top, deferred := splitRequestTools(set, Capabilities{AdditionalTools: new(true)})
 	if len(top) != 1 || top[0].Name != "top" {
@@ -495,7 +499,7 @@ func TestSplitRequestToolsSplitsOnTheAdditionalToolsCapability(t *testing.T) {
 	}
 }
 
-func mcpToolNames(tools []*mcp.Tool) []string {
+func mcpToolNames(tools []*Tool) []string {
 	names := make([]string, 0, len(tools))
 	for _, tool := range tools {
 		names = append(names, tool.Name)

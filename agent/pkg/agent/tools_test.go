@@ -11,17 +11,6 @@ import (
 )
 
 // registryWith returns a registry holding one tool under the given handler.
-// mcpTools returns a registry's tools' metadata, as the wire takes it.
-func mcpTools(t *testing.T, r *ToolRegistry) []*mcp.Tool {
-	t.Helper()
-	tools := regTools(t, r).All()
-	out := make([]*mcp.Tool, 0, len(tools))
-	for _, tool := range tools {
-		out = append(out, mcpToolFor(*tool))
-	}
-	return out
-}
-
 // invokeReg invokes one tool of a registry by name, as the loop does.
 func invokeReg(t *testing.T, r *ToolRegistry, name string, args any) (ToolOutcome, error) {
 	t.Helper()

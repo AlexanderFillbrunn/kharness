@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"log/slog"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
@@ -15,7 +14,7 @@ import (
 // LLMOptions holds information for an LLM to control how new prompts are handled.
 type LLMOptions struct {
 	SystemPrompt string
-	Tools        []*mcp.Tool
+	Tools        []*Tool
 
 	// Media resolves the media references a transcript carries, for an encoder
 	// that sends content parts. It is the run's session-scoped store, minted

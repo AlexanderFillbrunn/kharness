@@ -21,6 +21,13 @@ type Tool = common.Tool
 // ToolOutcome is what a tool produced, in the terms the log records it in.
 type ToolOutcome = common.ToolOutcome
 
+// DeferredToolMetaKey is the mcp.Tool _meta key that carries the deferred
+// marker on the wire: toolFromMCP reads it when loading a tool from an MCP
+// server, mcpToolFor writes it when materializing the wire form. The
+// marker never reaches the model: encoders read only name, description and
+// schema.
+const DeferredToolMetaKey = "kharness/deferred"
+
 // toolMetaFromMCP converts a wire tool to the provider-free declaration.
 func toolFromMCP(t *mcp.Tool) common.Tool {
 	m := common.Tool{
@@ -68,9 +75,17 @@ func mcpToolFor(m common.Tool) *mcp.Tool {
 		},
 	}
 	if m.Deferred {
-		t.Meta = mcp.Meta{DeferredToolMetaKey: DeferredMetaBinding}
+		t.Meta = mcp.Meta{DeferredToolMetaKey: "deferred"}
 	}
 	return t
+}
+
+// schemaMap coerces a declared input schema to the map form Tool carries.
+func schemaMap(schema any) map[string]any {
+	if m, ok := schema.(map[string]any); ok {
+		return m
+	}
+	return nil
 }
 
 // ToolRegistry is one in-process source of tools: each registered tool is a

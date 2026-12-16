@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared"
@@ -248,7 +247,7 @@ func (o *OpenAIResponses) CompactTranscript(ctx context.Context, t history.Model
 // prepended as a system message. Notes are not, since a note belongs at the
 // position it was raised. It decides how the transcript is carried, never what
 // the model is told.
-func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string, set []*mcp.Tool) (responses.ResponseInputParam, error) {
+func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string, set []*Tool) (responses.ResponseInputParam, error) {
 	vendorIDs := vendorToolCallIDs(transcript)
 	input := make(responses.ResponseInputParam, 0, len(transcript.Messages)+1)
 	if systemPrompt != "" {
@@ -269,7 +268,7 @@ func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *hist
 // function_call item per call, a tool result becomes a function_call_output
 // item addressed by call_id, and an activation becomes an additional_tools
 // item at this position.
-func encodeResponsesMessage(ctx context.Context, o *OpenAIResponses, vendorIDs map[string]string, set []*mcp.Tool, message history.ModelMessage) ([]responses.ResponseInputItemUnionParam, error) {
+func encodeResponsesMessage(ctx context.Context, o *OpenAIResponses, vendorIDs map[string]string, set []*Tool, message history.ModelMessage) ([]responses.ResponseInputItemUnionParam, error) {
 	switch m := message.(type) {
 	case history.ModelTextMessage:
 		role := responses.EasyInputMessageRoleUser
@@ -375,11 +374,11 @@ func (o *OpenAIResponses) encodeTextItem(ctx context.Context, role responses.Eas
 // request's tool set and renders them as an additional_tools input item. With
 // no tool set (compaction), or where the model's capabilities name no native
 // channel, there is nothing to transcribe here.
-func additionalToolsItem(o *OpenAIResponses, set []*mcp.Tool, names []string) *responses.ResponseInputItemUnionParam {
+func additionalToolsItem(o *OpenAIResponses, set []*Tool, names []string) *responses.ResponseInputItemUnionParam {
 	if set == nil || !o.capabilities.SupportsAdditionalTools() {
 		return nil
 	}
-	var defs []*mcp.Tool
+	var defs []*Tool
 	for _, tool := range set {
 		for _, name := range names {
 			if tool.Name == name {
@@ -401,7 +400,7 @@ func additionalToolsItem(o *OpenAIResponses, set []*mcp.Tool, names []string) *r
 // the top-level array's prefix stays byte-identical across activations, which
 // is what the provider's prefix cache keys on. Without the channel, the
 // activated tools are appended to the top-level array.
-func (o *OpenAIResponses) encodeTools(set []*mcp.Tool) []responses.ToolUnionParam {
+func (o *OpenAIResponses) encodeTools(set []*Tool) []responses.ToolUnionParam {
 	topLevel, deferred := splitRequestTools(set, o.capabilities)
 	if o.capabilities.SupportsAdditionalTools() {
 		// Activated deferred tools are transcribed as additional_tools input
@@ -413,7 +412,7 @@ func (o *OpenAIResponses) encodeTools(set []*mcp.Tool) []responses.ToolUnionPara
 }
 
 // encodeResponseToolList renders one tool list in the Responses wire format.
-func encodeResponseToolList(tools []*mcp.Tool) []responses.ToolUnionParam {
+func encodeResponseToolList(tools []*Tool) []responses.ToolUnionParam {
 	out := make([]responses.ToolUnionParam, 0, len(tools))
 	for _, tool := range tools {
 		out = append(out, responses.ToolUnionParam{OfFunction: &responses.FunctionToolParam{

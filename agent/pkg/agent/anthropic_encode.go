@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"strings"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
@@ -256,7 +255,7 @@ func anthropicToolCallID(vendorIDs map[string]string, logID string) string {
 // encodeAnthropicTools renders the tool set as the request's tools array.
 // Anthropic has no separate channel for activated deferred tools, so they are
 // appended to the one list.
-func encodeAnthropicTools(set []*mcp.Tool) []anthropicTool {
+func encodeAnthropicTools(set []*Tool) []anthropicTool {
 	if set == nil {
 		return nil
 	}

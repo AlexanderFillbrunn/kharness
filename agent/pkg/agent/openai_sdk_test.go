@@ -9,8 +9,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
@@ -257,9 +255,9 @@ func TestOpenAIResponsesTranscribesActivationsAtTheirPosition(t *testing.T) {
 	}))
 	defer server.Close()
 
-	set := []*mcp.Tool{
+	set := []*Tool{
 		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
-		MarkDeferredTool(&mcp.Tool{Name: "extra", Description: "deferred", InputSchema: map[string]any{"type": "object"}}, DeferredMetaActivated),
+		{Name: "extra", Description: "deferred", InputSchema: map[string]any{"type": "object"}, Deferred: true},
 	}
 	// The activation sits between the tool result and the follow-up user
 	// message, where its event happened.

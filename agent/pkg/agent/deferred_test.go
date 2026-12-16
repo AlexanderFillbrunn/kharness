@@ -20,7 +20,7 @@ func deferredTestLoop(t *testing.T, deferred ...string) AgentLoop {
 		}
 	}
 	for _, name := range deferred {
-		if err := registry.RegisterTool(MarkDeferredTool(&mcp.Tool{Name: name, Description: "deferred " + name}, DeferredMetaBinding), nil); err != nil {
+		if err := registry.RegisterTool(&mcp.Tool{Name: name, Description: "deferred " + name, Meta: mcp.Meta{DeferredToolMetaKey: "deferred"}}, nil); err != nil {
 			t.Fatalf("register %s: %v", name, err)
 		}
 	}
@@ -31,7 +31,7 @@ func deferredTestLoop(t *testing.T, deferred ...string) AgentLoop {
 	return AgentLoop{tools: NewToolSet(tools)}
 }
 
-func toolNamesOf(tools []*mcp.Tool) []string {
+func toolNamesOf(tools []*Tool) []string {
 	names := make([]string, 0, len(tools))
 	for _, tool := range tools {
 		names = append(names, tool.Name)
@@ -83,12 +83,11 @@ func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
 }
 
 // SplitRequestTools separates the top-level list from the activated deferred
-// list by the marker, and drops a deferred tool that was not activated.
+// list by the Deferred field.
 func TestSplitRequestTools(t *testing.T) {
-	tools := []*mcp.Tool{
+	tools := []*Tool{
 		{Name: "read_file"},
-		MarkDeferredTool(&mcp.Tool{Name: "list_pods"}, DeferredMetaBinding), // not activated: dropped
-		MarkDeferredTool(&mcp.Tool{Name: "scale"}, DeferredMetaActivated),
+		{Name: "scale", Deferred: true},
 		{Name: events.SearchToolsToolName},
 	}
 	top, deferred := SplitRequestTools(tools)

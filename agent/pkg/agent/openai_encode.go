@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -93,7 +91,7 @@ func openAIMediaPlaceholder(mime string, key string) string {
 // additional list where the model's capabilities name a native
 // additional-tools channel; otherwise they are appended to the top-level list,
 // whose prefix then stays byte-identical across activations.
-func splitRequestTools(set []*mcp.Tool, caps Capabilities) (topLevel, deferred []*mcp.Tool) {
+func splitRequestTools(set []*Tool, caps Capabilities) (topLevel, deferred []*Tool) {
 	if set == nil {
 		return nil, nil
 	}

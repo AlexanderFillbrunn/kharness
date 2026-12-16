@@ -966,7 +966,7 @@ func TestBeforeAssistantReshapesRequest(t *testing.T) {
 			if req.ArcID != testArcID || req.EstimatedTokens <= 0 || len(req.Transcript.Messages) == 0 {
 				t.Errorf("hook saw request %+v (transcript %d messages)", req, len(req.Transcript.Messages))
 			}
-			var kept []*mcp.Tool
+			var kept []*Tool
 			for _, tool := range req.Tools {
 				if tool.Name != "write_b" {
 					kept = append(kept, tool)
