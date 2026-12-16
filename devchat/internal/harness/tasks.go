@@ -103,14 +103,13 @@ func newLocalTasks(options ...ingress.CoalesceOption) (*localTasks, error) {
 				},
 			},
 		},
-	},
 		// Progress reports are arc-opening and coalesced in a two-second
 		// window; detail notes are invisible to the model.
-		common.WithNotificationClasses(map[string]common.NotificationClass{
+		Notifications: map[string]common.NotificationClass{
 			"progress": {Visibility: events.LLMVisibilityAsMessage, GroupWindow: 2 * time.Second},
 			"detail":   {Visibility: events.LLMVisibilityNone},
-		}),
-	); err != nil {
+		},
+	}); err != nil {
 		return nil, err
 	}
 	l.starters[auditTaskName] = func(ref common.TaskRef, args any) error {

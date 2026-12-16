@@ -188,9 +188,9 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 		"message", messageID, "estimated_tokens", req.EstimatedTokens, "tools", len(tools))
 	sink, endMessage := state.tokenStream(messageID)
 	response, err := state.llm.StreamResponse(ctx, req.Transcript, &LLMOptions{
-		SystemPrompt: req.SystemPrompt,
-		Tools:        NewToolSet(tools),
-		TopLevelToolNames:     topLevel,
+		SystemPrompt:      req.SystemPrompt,
+		Tools:             NewToolSet(tools),
+		TopLevelToolNames: topLevel,
 	}, sink)
 	// The stream has ended however the call ended — success, partial reply,
 	// or error — so the end mark goes out now. It says the stream ended and

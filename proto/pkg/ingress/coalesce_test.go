@@ -15,16 +15,19 @@ import (
 // coalesceRegistry declares one task kind with an AsMessage class coalesced in
 // a short window, a None class and an InResult class, so a test can watch the
 // windows close without waiting.
-func coalesceRegistry(t *testing.T, window time.Duration, options ...common.TaskOption) *common.TaskSetBuilder {
+func coalesceRegistry(t *testing.T, window time.Duration, eventLimit int, policy common.OverflowPolicy) *common.TaskSetBuilder {
 	t.Helper()
 	registry := common.NewTaskSetBuilder()
-	classes := map[string]common.NotificationClass{
-		"progress": {Visibility: events.LLMVisibilityAsMessage, GroupWindow: window},
-		"detail":   {Visibility: events.LLMVisibilityNone},
-		"fold":     {Visibility: events.LLMVisibilityInResult},
-	}
-	options = append([]common.TaskOption{common.WithNotificationClasses(classes)}, options...)
-	err := registry.Add(common.Task{Name: "auditor"}, options...)
+	err := registry.Add(common.Task{
+		Name: "auditor",
+		Notifications: map[string]common.NotificationClass{
+			"progress": {Visibility: events.LLMVisibilityAsMessage, GroupWindow: window},
+			"detail":   {Visibility: events.LLMVisibilityNone},
+			"fold":     {Visibility: events.LLMVisibilityInResult},
+		},
+		EventLimit:     eventLimit,
+		OverflowPolicy: policy,
+	})
 	if err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}
@@ -91,7 +94,7 @@ func (l *reportLog) last() ingress.TaskReport {
 // always written whole.
 func TestCoalescingMergesOneClassPerWindow(t *testing.T) {
 	const window = 60 * time.Millisecond
-	registry := coalesceRegistry(t, window)
+	registry := coalesceRegistry(t, window, 0, "")
 	store := runningTaskStore(t)
 	enqueuer := &recordingEnqueuer{}
 	reports, err := ingress.NewTaskReports(store, store, registry, enqueuer)
@@ -211,7 +214,7 @@ func TestCoalescingMergesOneClassPerWindow(t *testing.T) {
 // results are always written whole and are not demoted.
 func TestPastTheEventLimitNotificationsAreDemoted(t *testing.T) {
 	const window = 40 * time.Millisecond
-	registry := coalesceRegistry(t, window, common.WithEventLimit(2), common.WithOverflowPolicy(common.OverflowFold))
+	registry := coalesceRegistry(t, window, 2, common.OverflowFold)
 	store := runningTaskStore(t)
 	enqueuer := &recordingEnqueuer{}
 	reports, err := ingress.NewTaskReports(store, store, registry, enqueuer)
@@ -283,7 +286,7 @@ func TestPastTheEventLimitNotificationsAreDemoted(t *testing.T) {
 // demoted to None, not folded.
 func TestTheDefaultOverflowPolicyIgnores(t *testing.T) {
 	const window = 40 * time.Millisecond
-	registry := coalesceRegistry(t, window, common.WithEventLimit(1))
+	registry := coalesceRegistry(t, window, 1, "")
 	def, _ := registry.Get("auditor")
 	coalescer := ingress.NewCoalescer()
 	log := &reportLog{}
@@ -304,7 +307,7 @@ func TestTheDefaultOverflowPolicyIgnores(t *testing.T) {
 // The global override in the agent config wins over the kind's declared limit.
 func TestTheGlobalEventLimitOverrideWins(t *testing.T) {
 	const window = 40 * time.Millisecond
-	registry := coalesceRegistry(t, window, common.WithEventLimit(5))
+	registry := coalesceRegistry(t, window, 5, "")
 	def, _ := registry.Get("auditor")
 	coalescer := ingress.NewCoalescer(ingress.WithEventLimitOverride(1))
 	log := &reportLog{}

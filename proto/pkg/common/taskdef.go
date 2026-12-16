@@ -211,45 +211,6 @@ func (m Task) withDefaults() Task {
 	return m
 }
 
-// TaskOption configures one kind of task's metadata at registration.
-type TaskOption func(*Task)
-
-// WithNotificationClasses declares the named notification classes the kind may
-// emit.
-func WithNotificationClasses(classes map[string]NotificationClass) TaskOption {
-	return func(m *Task) { m.Notifications = classes }
-}
-
-// WithInResultTrail sets how many InResult events the task's result message
-// carries; -1 is the whole trail.
-func WithInResultTrail(n int) TaskOption {
-	return func(m *Task) { m.InResultTrail = n }
-}
-
-// WithInResultTrailChars caps how many characters the InResult trail in the
-// task's result message carries; zero or negative means no cap.
-func WithInResultTrailChars(n int) TaskOption {
-	return func(m *Task) { m.InResultTrailChars = n }
-}
-
-// WithInResultTrailHeader gives each InResult trail entry in the task's
-// result message a header line with its index in the trail and its timestamp.
-func WithInResultTrailHeader() TaskOption {
-	return func(m *Task) { m.InResultTrailHeader = true }
-}
-
-// WithEventLimit caps the arc-opening notification events per task of this
-// kind; zero means no limit.
-func WithEventLimit(n int) TaskOption {
-	return func(m *Task) { m.EventLimit = n }
-}
-
-// WithOverflowPolicy declares what a past-limit AsMessage notification is
-// demoted to.
-func WithOverflowPolicy(policy OverflowPolicy) TaskOption {
-	return func(m *Task) { m.OverflowPolicy = policy }
-}
-
 // TaskSet is the read-only set of task kinds.
 type TaskSet = Set[Task]
 
@@ -293,13 +254,9 @@ func (r *TaskSetBuilder) Build() TaskSet {
 	return r.b.Build()
 }
 
-// Add adds one kind of task's metadata.
-func (r *TaskSetBuilder) Add(meta Task, options ...TaskOption) error {
-	for _, option := range options {
-		option(&meta)
-	}
-	meta = meta.withDefaults()
-	return r.b.Add(meta)
+// Add adds one kind of task's metadata, with unset fields defaulted.
+func (r *TaskSetBuilder) Add(meta Task) error {
+	return r.b.Add(meta.withDefaults())
 }
 
 // Get returns one kind of task's metadata by name.
