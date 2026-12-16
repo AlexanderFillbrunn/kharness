@@ -6,78 +6,16 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-// DeferredToolMetaKey is the mcp.Tool _meta key that marks a tool as deferred.
-// A tool source stamps it with deferredMetaBinding when the agent definition
-// binds the tool as deferred; the agent stamps the copy it offers the model
-// with deferredMetaActivated once an DEFERRED_TOOLS_DELTA record has
-// activated the tool on the arc. The marker never reaches the model: encoders
-// read only name, description and schema.
-const DeferredToolMetaKey = "kharness/deferred"
-
-const (
-	// DeferredMetaBinding marks a tool that is deferred at binding time: held
-	// back from the model until activated.
-	DeferredMetaBinding = "deferred"
-	// DeferredMetaActivated marks a deferred tool that this request declares
-	// to the model because the arc's fold says it was activated.
-	DeferredMetaActivated = "activated"
-)
-
-// IsDeferredTool reports whether the tool carries the deferred marker, whatever
-// its value.
-func IsDeferredTool(tool *mcp.Tool) bool {
-	_, ok := deferredMetaValue(tool)
-	return ok
-}
-
-func deferredMetaValue(tool *mcp.Tool) (string, bool) {
-	if tool == nil {
-		return "", false
-	}
-	value, ok := tool.Meta[DeferredToolMetaKey].(string)
-	return value, ok
-}
-
-// MarkDeferredTool returns a copy of the tool carrying the deferred marker with
-// the given value. The source's tool is never mutated, since it is shared by
-// every agent that binds it.
-func MarkDeferredTool(tool *mcp.Tool, value string) *mcp.Tool {
-	marked := *tool
-	meta := make(mcp.Meta, len(tool.Meta)+1)
-	for k, v := range tool.Meta {
-		meta[k] = v
-	}
-	meta[DeferredToolMetaKey] = value
-	marked.Meta = meta
-	return &marked
-}
-
-// DeferredTools returns copies of the tools with every one marked deferred:
-// the whole set is held back from the model's top-level list and reachable
-// only through search_tools, without marking each tool at its source or each
-// binding in the agent definition. The marker rides on the copies' metadata,
-// so the original tools are not mutated.
-func DeferredTools(tools []*Tool) []*Tool {
-	marked := make([]*Tool, 0, len(tools))
-	for _, tool := range tools {
-		cp := *tool
-		cp.Metadata = MarkDeferredTool(tool.Metadata, DeferredMetaBinding)
-		marked = append(marked, &cp)
-	}
-	return marked
-}
-
 // searchToolsTool and removeToolsTool are the synthesized tools a deferred
 // binding adds to the request: they activate and deactivate deferred tools.
 // Both are offered only when deferred tools exist.
-func searchToolsTool() *mcp.Tool {
-	return &mcp.Tool{
+func searchToolsTool() *Tool {
+	return &Tool{
 		Name: events.SearchToolsToolName,
 		Description: "Search the tools that are not currently available and activate the matching ones. " +
 			"Activated tools are declared to the model from the next turn on.",
@@ -91,12 +29,12 @@ func searchToolsTool() *mcp.Tool {
 			},
 			"required": []string{"query"},
 		},
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Annotations: common.ToolAnnotations{ReadOnlyHint: true},
 	}
 }
 
-func removeToolsTool() *mcp.Tool {
-	return &mcp.Tool{
+func removeToolsTool() *Tool {
+	return &Tool{
 		Name: events.RemoveToolsToolName,
 		Description: "Deactivate tools that were activated earlier, so they are no longer offered to you. " +
 			"Only activated deferred tools can be removed.",
@@ -111,77 +49,64 @@ func removeToolsTool() *mcp.Tool {
 			},
 			"required": []string{"names"},
 		},
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Annotations: common.ToolAnnotations{ReadOnlyHint: true},
 	}
 }
 
 // deferredTools lists the deferred tools the agent's provider holds, in the
 // provider's fixed order.
-func (a AgentLoop) deferredTools() []*mcp.Tool {
-	var deferred []*mcp.Tool
+func (a AgentLoop) deferredTools() []*Tool {
+	var deferred []*Tool
 	for _, tool := range a.toolsOrNil() {
-		if IsDeferredTool(tool.Metadata) {
-			deferred = append(deferred, tool.Metadata)
+		if tool.Deferred {
+			deferred = append(deferred, tool)
 		}
 	}
 	return deferred
 }
 
-// requestTools builds the tool list one request offers the model: the
-// non-deferred tools in their fixed order, then search_tools if any deferred
-// tools exist, then the arc's activated deferred tools, sorted by name and
-// stamped activated. The top-level prefix therefore never changes when tools
-// activate; only the appended tail grows.
-func (a AgentLoop) requestTools(state *agentState) []*mcp.Tool {
-	var all []*mcp.Tool
+// requestTools builds what one request offers the model: Tools holds every
+// tool definition — the top-level tools (non-deferred tools, search_tools and
+// remove_tools if any deferred tools exist, the task and interrupt tools) plus
+// the arc's activated deferred tools, sorted by name — and topLevel holds the
+// sorted names of the top-level tools, so a provider with a native
+// additional-tools channel can keep its tools array to those and prefix-stable.
+// The top-level set therefore never changes when tools activate.
+func (a AgentLoop) requestTools(state *agentState) (ToolSet, []string) {
+	var all []*Tool
+	var topLevel []string
+	var deferred []*Tool
 	for _, t := range a.toolsOrNil() {
-		all = append(all, t.Metadata)
-	}
-	all = append(all, taskToolSet{a.tasks}.All()...)
-	all = append(all, interruptToolSet{a.interruptSpecs}.All()...)
-	var top []*mcp.Tool
-	var deferred []*mcp.Tool
-	for _, tool := range all {
-		if IsDeferredTool(tool) {
-			deferred = append(deferred, tool)
+		if t.Deferred {
+			deferred = append(deferred, t)
 		} else {
-			top = append(top, tool)
+			topLevel = append(topLevel, t.Name)
+			all = append(all, t)
 		}
 	}
-	if len(deferred) == 0 {
-		return top
+	for _, tool := range (taskToolSet{a.tasks}).All() {
+		topLevel = append(topLevel, tool.Name)
+		all = append(all, tool)
 	}
-	top = append(top, searchToolsTool(), removeToolsTool())
-	activated := state.history.ActiveDeferredTools()
-	var active []*mcp.Tool
-	for _, tool := range deferred {
-		if activated[tool.Name] {
-			active = append(active, MarkDeferredTool(tool, DeferredMetaActivated))
+	for _, tool := range (interruptToolSet{a.interruptSpecs}).All() {
+		topLevel = append(topLevel, tool.Name)
+		all = append(all, tool)
+	}
+	if len(deferred) != 0 {
+		topLevel = append(topLevel, events.SearchToolsToolName, events.RemoveToolsToolName)
+		all = append(all, searchToolsTool(), removeToolsTool())
+		active := state.history.ActiveDeferredTools()
+		var activated []*Tool
+		for _, tool := range deferred {
+			if active[tool.Name] {
+				activated = append(activated, tool)
+			}
 		}
+		slices.SortFunc(activated, func(x, y *Tool) int { return strings.Compare(x.Name, y.Name) })
+		all = append(all, activated...)
 	}
-	slices.SortFunc(active, func(x, y *mcp.Tool) int { return strings.Compare(x.Name, y.Name) })
-	return append(top, active...)
-}
-
-// SplitRequestTools splits a request's tool list into the top-level tools and
-// the deferred tools activated for the request, by the deferred marker.
-// Encoders for APIs with a native additional-tools channel send the second
-// list there; encoders with a single tool array append it after the first, so
-// the top-level prefix stays stable.
-func SplitRequestTools(tools []*mcp.Tool) (topLevel, deferredActivated []*mcp.Tool) {
-	for _, tool := range tools {
-		if value, ok := deferredMetaValue(tool); ok && value == DeferredMetaActivated {
-			deferredActivated = append(deferredActivated, tool)
-		} else if ok {
-			// A binding-level deferred marker that was not activated must not
-			// reach the model at all; requestTools already filters those out,
-			// so one here is dropped rather than sent.
-			continue
-		} else {
-			topLevel = append(topLevel, tool)
-		}
-	}
-	return topLevel, deferredActivated
+	slices.Sort(topLevel)
+	return NewToolSet(all), topLevel
 }
 
 // searchDeferredTools runs a search_tools call: it matches the query against
@@ -213,9 +138,9 @@ func (a AgentLoop) searchDeferredTools(ctx context.Context, call *history.ToolCa
 // matchDeferredTools returns the deferred tools the query matches, sorted by
 // name. A tool already activated on the arc does not match again. The match is
 // a case-insensitive substring over the tool's name and description.
-func (a AgentLoop) matchDeferredTools(query string, activated map[string]bool) []*mcp.Tool {
+func (a AgentLoop) matchDeferredTools(query string, activated map[string]bool) []*Tool {
 	query = strings.ToLower(strings.TrimSpace(query))
-	var matches []*mcp.Tool
+	var matches []*Tool
 	for _, tool := range a.deferredTools() {
 		if activated[tool.Name] {
 			continue
@@ -226,11 +151,11 @@ func (a AgentLoop) matchDeferredTools(query string, activated map[string]bool) [
 			matches = append(matches, tool)
 		}
 	}
-	slices.SortFunc(matches, func(x, y *mcp.Tool) int { return strings.Compare(x.Name, y.Name) })
+	slices.SortFunc(matches, func(x, y *Tool) int { return strings.Compare(x.Name, y.Name) })
 	return matches
 }
 
-func searchResult(query string, matches []*mcp.Tool) string {
+func searchResult(query string, matches []*Tool) string {
 	if len(matches) == 0 {
 		return fmt.Sprintf("no deferred tool matches %q", query)
 	}

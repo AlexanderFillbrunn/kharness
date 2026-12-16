@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
@@ -86,22 +84,6 @@ func openAIResolveMedia(ctx context.Context, media common.MediaStore, part event
 // has no part for it: no store, or a mime the API does not carry.
 func openAIMediaPlaceholder(mime string, key string) string {
 	return fmt.Sprintf("[%s %s]", mime, key)
-}
-
-// splitRequestTools splits the request's tool set the way the provider's
-// prefix cache wants it: tools activated from the deferred set go to the
-// additional list where the model's capabilities name a native
-// additional-tools channel; otherwise they are appended to the top-level list,
-// whose prefix then stays byte-identical across activations.
-func splitRequestTools(set []*mcp.Tool, caps Capabilities) (topLevel, deferred []*mcp.Tool) {
-	if set == nil {
-		return nil, nil
-	}
-	topLevel, deferredActivated := SplitRequestTools(set)
-	if caps.SupportsAdditionalTools() {
-		return topLevel, deferredActivated
-	}
-	return append(topLevel, deferredActivated...), nil
 }
 
 // openAISchemaMap renders a tool's input schema as the parameters object both

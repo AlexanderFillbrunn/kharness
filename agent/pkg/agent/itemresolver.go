@@ -21,13 +21,13 @@ type Resolver[T any] interface {
 }
 
 // ToolResolver resolves tools by source and name.
-type ToolResolver = Resolver[Tool]
+type ToolResolver = Resolver[common.Tool]
 
 // SkillResolver resolves skills by source and name.
-type SkillResolver = Resolver[Skill]
+type SkillResolver = Resolver[common.Skill]
 
 // TaskResolver resolves task kinds by source and name.
-type TaskResolver = Resolver[common.TaskMetadata]
+type TaskResolver = Resolver[common.Task]
 
 // MapResolver is the default Resolver: each entry serves the source it is
 // keyed by, and dispatches on the source argument of Resolve.
@@ -62,10 +62,10 @@ func (m MapResolver[T]) ResolveFrom(ctx context.Context, source string) ([]*T, e
 }
 
 // MapToolResolvers dispatches tool resolution by source key.
-type MapToolResolvers = MapResolver[Tool]
+type MapToolResolvers = MapResolver[common.Tool]
 
 // MapSkillResolvers dispatches skill resolution by source key.
-type MapSkillResolvers = MapResolver[Skill]
+type MapSkillResolvers = MapResolver[common.Skill]
 
 // MapTaskResolvers dispatches task resolution by source key.
-type MapTaskResolvers = MapResolver[common.TaskMetadata]
+type MapTaskResolvers = MapResolver[common.Task]

@@ -19,17 +19,15 @@ const bashMaxOutputBytes = 50 * 1024
 // capture stdout+stderr, truncate the output.
 func bashTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
-			Name:        "bash",
-			Description: "Execute a shell command. Use for running tests, builds, git, etc. Output is truncated to 50KB.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"command": map[string]any{"type": "string", "description": "The shell command to execute"},
-					"timeout": map[string]any{"type": "number", "description": "Timeout in seconds (default 60)"},
-				},
-				"required": []any{"command"},
+		Name:        "bash",
+		Description: "Execute a shell command. Use for running tests, builds, git, etc. Output is truncated to 50KB.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"command": map[string]any{"type": "string", "description": "The shell command to execute"},
+				"timeout": map[string]any{"type": "number", "description": "Timeout in seconds (default 60)"},
 			},
+			"required": []any{"command"},
 		},
 		Invoke: func(ctx context.Context, args any) (agent.ToolOutcome, error) {
 			command, _ := argString(args, "command")

@@ -2,7 +2,6 @@ package common
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -145,12 +144,12 @@ const (
 	OverflowFold OverflowPolicy = "FOLD"
 )
 
-// TaskMetadata is what a kind of task is, independent of any process: its
+// Task is what a kind of task is, independent of any process: its
 // name, how it is described to the model, what it accepts, and what its
 // notifications mean. It is the part of a task declaration every package can
 // read — the ingress resolves reports against it, the agent derives its tool
 // surface and result trail from it.
-type TaskMetadata struct {
+type Task struct {
 	// Name is the task's name: the tool name the model calls and the key the
 	// registry holds it under.
 	Name string `json:"name" yaml:"name"`
@@ -195,8 +194,11 @@ type TaskMetadata struct {
 	OverflowPolicy OverflowPolicy `json:"overflow_policy,omitempty" yaml:"overflow_policy,omitempty"`
 }
 
+// GetName implements Named.
+func (m Task) GetName() string { return m.Name }
+
 // withDefaults fills in the declarations a registration left unset.
-func (m TaskMetadata) withDefaults() TaskMetadata {
+func (m Task) withDefaults() Task {
 	if m.InResultTrail == 0 {
 		m.InResultTrail = -1
 	}
@@ -209,131 +211,60 @@ func (m TaskMetadata) withDefaults() TaskMetadata {
 	return m
 }
 
-// TaskOption configures one kind of task's metadata at registration.
-type TaskOption func(*TaskMetadata)
-
-// WithNotificationClasses declares the named notification classes the kind may
-// emit.
-func WithNotificationClasses(classes map[string]NotificationClass) TaskOption {
-	return func(m *TaskMetadata) { m.Notifications = classes }
-}
-
-// WithInResultTrail sets how many InResult events the task's result message
-// carries; -1 is the whole trail.
-func WithInResultTrail(n int) TaskOption {
-	return func(m *TaskMetadata) { m.InResultTrail = n }
-}
-
-// WithInResultTrailChars caps how many characters the InResult trail in the
-// task's result message carries; zero or negative means no cap.
-func WithInResultTrailChars(n int) TaskOption {
-	return func(m *TaskMetadata) { m.InResultTrailChars = n }
-}
-
-// WithInResultTrailHeader gives each InResult trail entry in the task's
-// result message a header line with its index in the trail and its timestamp.
-func WithInResultTrailHeader() TaskOption {
-	return func(m *TaskMetadata) { m.InResultTrailHeader = true }
-}
-
-// WithEventLimit caps the arc-opening notification events per task of this
-// kind; zero means no limit.
-func WithEventLimit(n int) TaskOption {
-	return func(m *TaskMetadata) { m.EventLimit = n }
-}
-
-// WithOverflowPolicy declares what a past-limit AsMessage notification is
-// demoted to.
-func WithOverflowPolicy(policy OverflowPolicy) TaskOption {
-	return func(m *TaskMetadata) { m.OverflowPolicy = policy }
-}
+// TaskSet is the read-only set of task kinds.
+type TaskSet = Set[Task]
 
 // NewTaskSet presents a plain slice as a TaskSet.
-func NewTaskSet(metas []TaskMetadata) TaskSet { return taskSetSlice(metas) }
-
-type taskSetSlice []TaskMetadata
-
-func (s taskSetSlice) All() []TaskMetadata { return s }
-
-func (s taskSetSlice) Get(name string) (TaskMetadata, bool) {
-	for _, m := range s {
-		if m.Name == name {
-			return m, true
-		}
-	}
-	return TaskMetadata{}, false
-}
-
-// TaskSet is the metadata of a set of task kinds — the task-side ToolSet:
-// what a caller offers from it, in a fixed order and by name. Running a task
-// is not here; that is the TaskController's, and a TaskSource is the two
-// together.
-type TaskSet interface {
-	// All returns every kind in the set, in a fixed order, so that two
-	// callers built from the same set offer the same kinds in the same order.
-	All() []TaskMetadata
-
-	// Get returns one kind by name.
-	Get(name string) (TaskMetadata, bool)
-}
+func NewTaskSet(tasks []Task) TaskSet { return NewSet(tasks) }
 
 // MetadataSource answers task metadata by name. It is the sliver of a TaskSet
 // the ingress needs: the producer side resolves reports against the
 // declarations and never starts anything.
 type MetadataSource interface {
-	Get(name string) (TaskMetadata, bool)
+	Get(name string) (Task, bool)
 }
 
-// TaskSetBuilder accumulates the metadata of every kind of task, keyed by
-// name: the write side of a TaskSet. It is filled before any run begins, so one
-// can be shared by every package in a process — the agent and the ingress each
-// hold a reference to the same built set.
+// TaskSetBuilder is the write side of a TaskSet: it validates task metadata
+// (name, no duplicate, not a reserved task tool name, notification classes
+// with a visibility) and builds the read-only set.
 type TaskSetBuilder struct {
-	tasks map[string]TaskMetadata
+	b *SetBuilder[Task]
 }
 
 // NewTaskSetBuilder returns an empty builder ready to take task metadata.
 func NewTaskSetBuilder() *TaskSetBuilder {
-	return &TaskSetBuilder{tasks: map[string]TaskMetadata{}}
+	return &TaskSetBuilder{b: NewSetBuilder[Task](validateTask)}
+}
+
+func validateTask(m Task) error {
+	if m.Name == events.CancelTaskToolName || m.Name == events.ProvideTaskInputToolName ||
+		m.Name == events.PollTaskStateToolName {
+		return fmt.Errorf("task name %s is one of the tools every task set offers", m.Name)
+	}
+	for class, classDef := range m.Notifications {
+		if classDef.Visibility == "" || !classDef.Visibility.Valid() {
+			return fmt.Errorf("notification class %s of task %s declares no visibility", class, m.Name)
+		}
+	}
+	return nil
 }
 
 // Build returns the accumulated metadata as a read-only TaskSet.
 func (r *TaskSetBuilder) Build() TaskSet {
-	return NewTaskSet(r.All())
+	return r.b.Build()
 }
 
-// Add adds one kind of task's metadata, validating it: a name, no duplicate, not a reserved task tool name, and notification classes with a visibility.
-func (r *TaskSetBuilder) Add(meta TaskMetadata, options ...TaskOption) error {
-	if meta.Name == "" {
-		return errors.New("a task needs a name")
-	}
-	if _, exists := r.tasks[meta.Name]; exists {
-		return fmt.Errorf("a task with name %s has already been registered", meta.Name)
-	}
-	if meta.Name == events.CancelTaskToolName || meta.Name == events.ProvideTaskInputToolName ||
-		meta.Name == events.PollTaskStateToolName {
-		return fmt.Errorf("task name %s is one of the tools every task registry offers", meta.Name)
-	}
-
-	for _, option := range options {
-		option(&meta)
-	}
-	for class, classDef := range meta.Notifications {
-		if classDef.Visibility == "" || !classDef.Visibility.Valid() {
-			return fmt.Errorf("notification class %s of task %s declares no visibility", class, meta.Name)
-		}
-	}
-	r.tasks[meta.Name] = meta.withDefaults()
-	return nil
+// Add adds one kind of task's metadata, with unset fields defaulted.
+func (r *TaskSetBuilder) Add(meta Task) error {
+	return r.b.Add(meta.withDefaults())
 }
 
 // Get returns one kind of task's metadata by name.
-func (r *TaskSetBuilder) Get(name string) (TaskMetadata, bool) {
+func (r *TaskSetBuilder) Get(name string) (Task, bool) {
 	if r == nil {
-		return TaskMetadata{}, false
+		return Task{}, false
 	}
-	meta, ok := r.tasks[name]
-	return meta, ok
+	return r.b.Build().Get(name)
 }
 
 // Names returns every registered task name, in a fixed order.
@@ -341,26 +272,19 @@ func (r *TaskSetBuilder) Names() []string {
 	if r == nil {
 		return nil
 	}
-	names := make([]string, 0, len(r.tasks))
-	for name := range r.tasks {
-		names = append(names, name)
+	names := make([]string, 0, len(r.b.items))
+	for _, m := range r.b.items {
+		names = append(names, m.Name)
 	}
 	slices.Sort(names)
 	return names
 }
 
-// All returns every registered kind's metadata, in the fixed order Names
-// gives, so a registry is a TaskSet as it stands.
-func (r *TaskSetBuilder) All() []TaskMetadata {
+// All returns every added kind's metadata, sorted by name, so a builder is a
+// TaskSet as it stands.
+func (r *TaskSetBuilder) All() []Task {
 	if r == nil {
 		return nil
 	}
-	names := r.Names()
-	kinds := make([]TaskMetadata, 0, len(names))
-	for _, name := range names {
-		if meta, ok := r.tasks[name]; ok {
-			kinds = append(kinds, meta)
-		}
-	}
-	return kinds
+	return r.b.Build().All()
 }

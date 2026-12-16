@@ -16,19 +16,17 @@ import (
 // replace_all set, every match is replaced.
 func editTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
-			Name:        "edit",
-			Description: "Make precise file edits with exact text replacement. old_string must match exactly; with multiple matches it fails unless replace_all is set.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"path":        map[string]any{"type": "string", "description": "Path to the file to edit (relative or absolute)"},
-					"old_string":  map[string]any{"type": "string", "description": "Exact text to replace"},
-					"new_string":  map[string]any{"type": "string", "description": "Replacement text"},
-					"replace_all": map[string]any{"type": "boolean", "description": "Replace every match instead of failing on multiple matches"},
-				},
-				"required": []any{"path", "old_string", "new_string"},
+		Name:        "edit",
+		Description: "Make precise file edits with exact text replacement. old_string must match exactly; with multiple matches it fails unless replace_all is set.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path":        map[string]any{"type": "string", "description": "Path to the file to edit (relative or absolute)"},
+				"old_string":  map[string]any{"type": "string", "description": "Exact text to replace"},
+				"new_string":  map[string]any{"type": "string", "description": "Replacement text"},
+				"replace_all": map[string]any{"type": "boolean", "description": "Replace every match instead of failing on multiple matches"},
 			},
+			"required": []any{"path", "old_string", "new_string"},
 		},
 		Invoke: func(ctx context.Context, args any) (agent.ToolOutcome, error) {
 			path, _ := argString(args, "path")

@@ -237,7 +237,12 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 		}
 	}
 	var agentOpts []agent.AgentOption
-	if tools := agent.CombineToolSources(toolSrcs...); tools != nil {
+	tools, err := agent.CombineToolSources(toolSrcs...)
+	if err != nil {
+		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+		return ExitUsage
+	}
+	if len(tools.All()) > 0 {
 		agentOpts = append(agentOpts, agent.WithTools(tools))
 	}
 	taskSet, taskController, err := agent.CombineTaskSources(taskSrcs...)

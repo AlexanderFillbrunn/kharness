@@ -181,7 +181,7 @@ func (r *TaskReports) Report(ctx context.Context, ref common.TaskRef, agentID st
 // reportEvent turns a report into the record of it. It returns the event and
 // whether the event opens an arc, in which case its correlation ID is the
 // fresh arc ID the caller enqueues.
-func reportEvent(ref common.TaskRef, state *common.TaskState, metadata common.TaskMetadata, report TaskReport) (*events.Event, bool, error) {
+func reportEvent(ref common.TaskRef, state *common.TaskState, metadata common.Task, report TaskReport) (*events.Event, bool, error) {
 	ev := &events.Event{SessionID: ref.SessionID}
 	if state.Actor != nil {
 		// The actor is copied forward: every event the task emits carries the

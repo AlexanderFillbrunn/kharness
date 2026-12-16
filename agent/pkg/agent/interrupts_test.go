@@ -52,7 +52,7 @@ type offeredLLM struct {
 func (l *offeredLLM) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, sink common.Sink[Token]) (*LLMResponse, error) {
 	if opts != nil && opts.Tools != nil {
 		var names []string
-		for _, tool := range opts.Tools {
+		for _, tool := range opts.Tools.All() {
 			names = append(names, tool.Name)
 		}
 		l.offered = append(l.offered, names)
@@ -88,8 +88,8 @@ func TestInterruptSpecBecomesATool(t *testing.T) {
 	if len(tools) != 1 || tools[0].Name != "ask_user" || tools[0].Description != askUserSpec.Description {
 		t.Fatalf("tool = %+v", tools)
 	}
-	schema, ok := tools[0].InputSchema.(map[string]any)
-	if !ok || schema["type"] != "object" {
+	schema := tools[0].InputSchema
+	if schema["type"] != "object" {
 		t.Errorf("input schema = %#v, want the request schema verbatim", tools[0].InputSchema)
 	}
 }

@@ -9,8 +9,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
@@ -257,9 +255,11 @@ func TestOpenAIResponsesTranscribesActivationsAtTheirPosition(t *testing.T) {
 	}))
 	defer server.Close()
 
-	set := []*mcp.Tool{
+	top := []*Tool{
 		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
-		MarkDeferredTool(&mcp.Tool{Name: "extra", Description: "deferred", InputSchema: map[string]any{"type": "object"}}, DeferredMetaActivated),
+	}
+	activated := []*Tool{
+		{Name: "extra", Description: "deferred", InputSchema: map[string]any{"type": "object"}, Deferred: true},
 	}
 	// The activation sits between the tool result and the follow-up user
 	// message, where its event happened.
@@ -271,7 +271,7 @@ func TestOpenAIResponsesTranscribesActivationsAtTheirPosition(t *testing.T) {
 	}}
 
 	llm := NewOpenAIResponses("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server.URL), WithCapabilities(Capabilities{AdditionalTools: new(true)}))
-	if _, err := llm.Response(context.Background(), transcript, &LLMOptions{Tools: set}); err != nil {
+	if _, err := llm.Response(context.Background(), transcript, &LLMOptions{Tools: NewToolSet(append(top, activated...)), TopLevelToolNames: []string{"top"}}); err != nil {
 		t.Fatalf("Response: %v", err)
 	}
 	if len(gotBody.Tools) != 1 || gotBody.Tools[0].Name != "top" {
@@ -313,7 +313,7 @@ func TestOpenAIResponsesTranscribesActivationsAtTheirPosition(t *testing.T) {
 	}))
 	defer server2.Close()
 	llm = NewOpenAIResponses("k", "gpt-5", inmeminfra.NewMemMediaStore(), WithBaseURL(server2.URL))
-	if _, err := llm.Response(context.Background(), transcript, &LLMOptions{Tools: set}); err != nil {
+	if _, err := llm.Response(context.Background(), transcript, &LLMOptions{Tools: NewToolSet(append(top, activated...)), TopLevelToolNames: []string{"top"}}); err != nil {
 		t.Fatalf("Response: %v", err)
 	}
 	if len(gotBody2.Tools) != 2 {

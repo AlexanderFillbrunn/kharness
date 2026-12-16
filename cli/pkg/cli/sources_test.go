@@ -3,8 +3,6 @@ package cli
 import (
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 )
 
@@ -65,15 +63,15 @@ func TestSelectToolsFiltersByBinding(t *testing.T) {
 	src := agent.ToolSourceResult{
 		Prefix: "jira",
 		Tools: agent.NewToolSet([]*agent.Tool{
-			{Metadata: toolMeta("jira/create_issue")},
-			{Metadata: toolMeta("jira/list_issues")},
+			{Name: "jira/create_issue"},
+			{Name: "jira/list_issues"},
 		}),
 	}
 	out, err := selectTools(src, []ToolBinding{{Name: "create_issue"}})
 	if err != nil {
 		t.Fatalf("selectTools: %v", err)
 	}
-	if tools := out.Tools.All(); len(tools) != 1 || tools[0].Metadata.Name != "jira/create_issue" {
+	if tools := out.Tools.All(); len(tools) != 1 || tools[0].Name != "jira/create_issue" {
 		t.Errorf("tools = %v, want only jira/create_issue", toolNamesOf(tools))
 	}
 	if _, err := selectTools(src, []ToolBinding{{Name: "nosuch"}}); err == nil {
@@ -84,12 +82,10 @@ func TestSelectToolsFiltersByBinding(t *testing.T) {
 	}
 }
 
-func toolMeta(name string) *mcp.Tool { return &mcp.Tool{Name: name} }
-
 func toolNamesOf(tools []*agent.Tool) []string {
 	var out []string
 	for _, t := range tools {
-		out = append(out, t.Metadata.Name)
+		out = append(out, t.Name)
 	}
 	return out
 }

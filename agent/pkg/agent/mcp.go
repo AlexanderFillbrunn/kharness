@@ -73,24 +73,15 @@ type ToolSourceResult struct {
 	Tools  ToolSet
 }
 
-// CombineToolSources presents several tool sources as one flat set; duplicate
-// tool names are refused (NewAgentLoop checks them again at build).
-func CombineToolSources(srcs ...ToolSourceResult) ToolSet {
-	var all []*Tool
-	seen := map[string]bool{}
+// CombineToolSources presents several tool sources as one flat set; a tool
+// name two sources produce is an error, since the model picks by name and the
+// agent routes by name.
+func CombineToolSources(srcs ...ToolSourceResult) (ToolSet, error) {
+	sets := make([]ToolSet, 0, len(srcs))
 	for _, src := range srcs {
-		for _, t := range src.Tools.All() {
-			if seen[t.Metadata.Name] {
-				continue
-			}
-			seen[t.Metadata.Name] = true
-			all = append(all, t)
-		}
+		sets = append(sets, src.Tools)
 	}
-	if len(all) == 0 {
-		return nil
-	}
-	return NewToolSet(all)
+	return common.Merge[*Tool](sets...)
 }
 
 // MCPServerSource builds one MCP server as a tool source: its tools are
@@ -199,13 +190,12 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	logger.InfoContext(ctx, "MCP server connected", "tools", len(provider.tools))
 	tools := make([]*Tool, 0, len(provider.tools))
 	for _, meta := range provider.tools {
+		decl := toolFromMCP(meta)
 		meta := meta
-		tools = append(tools, &Tool{
-			Metadata: meta,
-			Invoke: func(ctx context.Context, args any) (ToolOutcome, error) {
-				return provider.invoke(ctx, meta.Name, args)
-			},
-		})
+		decl.Invoke = func(ctx context.Context, args any) (ToolOutcome, error) {
+			return provider.invoke(ctx, meta.Name, args)
+		}
+		tools = append(tools, &decl)
 	}
 	return ToolSourceResult{Prefix: cfg.Name, Tools: NewToolSet(tools)}, nil
 }

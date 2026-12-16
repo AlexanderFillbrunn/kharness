@@ -10,7 +10,6 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // This file holds the model-facing half of async tasks: the source of what may
@@ -42,8 +41,7 @@ type TaskSourceResult struct {
 // prefixes that ambiguity is real, not hypothetical.
 func CombineTaskSources(srcs ...TaskSourceResult) (common.TaskSet, common.TaskController, error) {
 	byPrefix := map[string]common.TaskController{}
-	var all []common.TaskMetadata
-	seen := map[string]bool{}
+	var sets []common.TaskSet
 	for _, src := range srcs {
 		if src.Prefix == "" {
 			continue
@@ -52,21 +50,22 @@ func CombineTaskSources(srcs ...TaskSourceResult) (common.TaskSet, common.TaskCo
 			return nil, nil, fmt.Errorf("task source prefix %q is registered twice", src.Prefix)
 		}
 		byPrefix[src.Prefix] = src.Controller
+		var kinds []common.Task
 		for _, m := range src.Tasks.All() {
-			if !strings.HasPrefix(m.Name, src.Prefix+"/") {
-				continue
+			if strings.HasPrefix(m.Name, src.Prefix+"/") {
+				kinds = append(kinds, m)
 			}
-			if seen[m.Name] {
-				return nil, nil, fmt.Errorf("task name %s is produced by two sources", m.Name)
-			}
-			seen[m.Name] = true
-			all = append(all, m)
 		}
+		sets = append(sets, common.NewTaskSet(kinds))
 	}
-	if len(all) == 0 {
+	merged, err := common.Merge[common.Task](sets...)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(merged.All()) == 0 {
 		return nil, nil, nil
 	}
-	return common.NewTaskSet(all), common.CombineControllers(byPrefix), nil
+	return merged, common.CombineControllers(byPrefix), nil
 }
 
 // taskToolSet offers a task metadata set's kinds to the model, plus the two
@@ -78,13 +77,13 @@ type taskToolSet struct {
 
 // All returns one tool per kind of task, plus the three that address a task
 // already running.
-func (s taskToolSet) All() []*mcp.Tool {
+func (s taskToolSet) All() []*Tool {
 	if s.tasks == nil || len(s.tasks.All()) == 0 {
 		// With no tasks to start there is nothing to cancel, answer or poll.
 		return nil
 	}
 	kinds := s.tasks.All()
-	tools := make([]*mcp.Tool, 0, len(kinds)+3)
+	tools := make([]*Tool, 0, len(kinds)+3)
 	for _, task := range kinds {
 		tools = append(tools, toolFor(task))
 	}
@@ -95,16 +94,16 @@ func (s taskToolSet) All() []*mcp.Tool {
 // metadata. The metadata is plain data, so a kind can be declared in a
 // settings file; the provider-shaped tool is derived here, where the
 // provider's types live, rather than stored in the shared declaration.
-func toolFor(meta common.TaskMetadata) *mcp.Tool {
-	return &mcp.Tool{
+func toolFor(meta common.Task) *Tool {
+	return &Tool{
 		Name:        meta.Name,
 		Description: meta.Description,
-		InputSchema: meta.InputSchema,
+		InputSchema: schemaMap(meta.InputSchema),
 	}
 }
 
-func cancelTaskTool() *mcp.Tool {
-	return &mcp.Tool{
+func cancelTaskTool() *Tool {
+	return &Tool{
 		Name: events.CancelTaskToolName,
 		Description: "Ask a running task to stop. The task reports what became of it, " +
 			"so a cancelled task may still have done some of its work.",
@@ -125,8 +124,8 @@ func cancelTaskTool() *mcp.Tool {
 	}
 }
 
-func provideTaskInputTool() *mcp.Tool {
-	return &mcp.Tool{
+func provideTaskInputTool() *Tool {
+	return &Tool{
 		Name: events.ProvideTaskInputToolName,
 		Description: "Answer a question a running task has asked. Only for a question you have " +
 			"been given: a task you expect to ask something has not asked it yet, and a guess " +
@@ -162,8 +161,8 @@ const pollTaskStateNoUpdates = "no updates: task reports are pushed to you on th
 // result of. Calling it returns no updates, by design: the pushes are the
 // delivery mechanism, and the description says so before the model ever
 // calls it.
-func pollTaskStateTool() *mcp.Tool {
-	return &mcp.Tool{
+func pollTaskStateTool() *Tool {
+	return &Tool{
 		Name: events.PollTaskStateToolName,
 		Description: "Check a running task for updates. Task reports are delivered automatically as " +
 			"results of this tool, so calling it yourself always returns no updates; do not call it " +

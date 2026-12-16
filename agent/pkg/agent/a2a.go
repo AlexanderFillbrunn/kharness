@@ -133,7 +133,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 	}
 
 	prefix := cfg.Name + "/"
-	kinds := make([]common.TaskMetadata, 0, len(card.Skills))
+	kinds := make([]common.Task, 0, len(card.Skills))
 	seen := map[string]bool{}
 	for _, skill := range card.Skills {
 		name := skill.ID
@@ -151,7 +151,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 		if description == "" {
 			description = card.Description
 		}
-		kinds = append(kinds, common.TaskMetadata{
+		kinds = append(kinds, common.Task{
 			Name:        prefix + name,
 			Description: description,
 			InputSchema: a2aLaunchSchema(),

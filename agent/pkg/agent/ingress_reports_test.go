@@ -155,11 +155,13 @@ func (e *recordingEnqueuer) refs() []common.ArcRef {
 func taskRegistry(t *testing.T) *common.TaskSetBuilder {
 	t.Helper()
 	registry := common.NewTaskSetBuilder()
-	err := registry.Add(common.TaskMetadata{Name: "auditor"},
-		common.WithNotificationClasses(map[string]common.NotificationClass{
+	err := registry.Add(common.Task{
+		Name: "auditor",
+		Notifications: map[string]common.NotificationClass{
 			"progress": {Visibility: events.LLMVisibilityAsMessage, GroupWindow: time.Hour},
 			"detail":   {Visibility: events.LLMVisibilityNone},
-		}))
+		},
+	})
 	if err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}

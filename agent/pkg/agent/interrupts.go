@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
@@ -52,16 +50,16 @@ type interruptToolSet struct {
 }
 
 // All returns one tool per interrupt, in declaration order.
-func (s interruptToolSet) All() []*mcp.Tool {
+func (s interruptToolSet) All() []*Tool {
 	if len(s.specs) == 0 {
 		return nil
 	}
-	tools := make([]*mcp.Tool, 0, len(s.specs))
+	tools := make([]*Tool, 0, len(s.specs))
 	for _, spec := range s.specs {
-		tools = append(tools, &mcp.Tool{
+		tools = append(tools, &Tool{
 			Name:        spec.Name,
 			Description: spec.Description,
-			InputSchema: spec.RequestSchema,
+			InputSchema: schemaMap(spec.RequestSchema),
 		})
 	}
 	return tools

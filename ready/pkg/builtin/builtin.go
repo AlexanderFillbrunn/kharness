@@ -35,7 +35,7 @@ func (r resolver) tools() []*agent.Tool {
 
 func (r resolver) Resolve(_ context.Context, _, name string) (*agent.Tool, error) {
 	for _, t := range r.tools() {
-		if t.Metadata.Name == name {
+		if t.Name == name {
 			return t, nil
 		}
 	}

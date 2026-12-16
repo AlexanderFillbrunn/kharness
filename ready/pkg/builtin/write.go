@@ -15,17 +15,15 @@ import (
 // an existing file, and reports the outcome as text.
 func writeTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
-			Name:        "write",
-			Description: "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"path":    map[string]any{"type": "string", "description": "Path to the file to write (relative or absolute)"},
-					"content": map[string]any{"type": "string", "description": "Content to write to the file"},
-				},
-				"required": []any{"path", "content"},
+		Name:        "write",
+		Description: "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path":    map[string]any{"type": "string", "description": "Path to the file to write (relative or absolute)"},
+				"content": map[string]any{"type": "string", "description": "Content to write to the file"},
 			},
+			"required": []any{"path", "content"},
 		},
 		Invoke: func(ctx context.Context, args any) (agent.ToolOutcome, error) {
 			path, _ := argString(args, "path")

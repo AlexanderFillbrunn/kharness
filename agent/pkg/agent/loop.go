@@ -47,9 +47,9 @@ func (a *AgentLoop) getTool(name string) (*Tool, bool) {
 }
 
 // getTask returns one of the agent's task kinds by name.
-func (a *AgentLoop) getTask(name string) (common.TaskMetadata, bool) {
+func (a *AgentLoop) getTask(name string) (common.Task, bool) {
 	if a.tasks == nil {
-		return common.TaskMetadata{}, false
+		return common.Task{}, false
 	}
 	return a.tasks.Get(name)
 }

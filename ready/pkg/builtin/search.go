@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"io/fs"
 	"os"
@@ -27,20 +28,18 @@ const (
 // returning matching lines with file and line number, truncated.
 func grepTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
-			Name:        "grep",
-			Description: `Search file contents for a pattern. Returns matching lines with file paths and line numbers. Output is truncated to 100 matches or 50KB (whichever is hit first). Long lines are truncated to 500 chars.`,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"pattern": map[string]any{"type": "string", "description": "Regex pattern to search for"},
-					"path":    map[string]any{"type": "string", "description": "File or directory to search in (relative or absolute, default: cwd)"},
-					"include": map[string]any{"type": "string", "description": "Glob to include files (e.g. '*.go')"},
-					"limit":   map[string]any{"type": "integer", "description": "Max matches to return (default 100)"},
-				},
-				"required": []any{"pattern"},
+		Name:        "grep",
+		Description: `Search file contents for a pattern. Returns matching lines with file paths and line numbers. Output is truncated to 100 matches or 50KB (whichever is hit first). Long lines are truncated to 500 chars.`,
+		Annotations: common.ToolAnnotations{ReadOnlyHint: true},
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"pattern": map[string]any{"type": "string", "description": "Regex pattern to search for"},
+				"path":    map[string]any{"type": "string", "description": "File or directory to search in (relative or absolute, default: cwd)"},
+				"include": map[string]any{"type": "string", "description": "Glob to include files (e.g. '*.go')"},
+				"limit":   map[string]any{"type": "integer", "description": "Max matches to return (default 100)"},
 			},
+			"required": []any{"pattern"},
 		},
 		Invoke: func(ctx context.Context, args any) (agent.ToolOutcome, error) {
 			pattern, _ := argString(args, "pattern")
@@ -120,19 +119,17 @@ func grepTool(cwd string) *agent.Tool {
 // findTool mirrors Pi's find tool: find files by name pattern under path.
 func findTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
-			Name:        "find",
-			Description: `Find files by name pattern under a directory. Returns matching file paths sorted.`,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"pattern": map[string]any{"type": "string", "description": "Glob pattern for the file name (e.g. '*.go')"},
-					"path":    map[string]any{"type": "string", "description": "Directory to search in (default: cwd)"},
-					"limit":   map[string]any{"type": "integer", "description": "Max results (default 100)"},
-				},
-				"required": []any{"pattern"},
+		Name:        "find",
+		Description: `Find files by name pattern under a directory. Returns matching file paths sorted.`,
+		Annotations: common.ToolAnnotations{ReadOnlyHint: true},
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"pattern": map[string]any{"type": "string", "description": "Glob pattern for the file name (e.g. '*.go')"},
+				"path":    map[string]any{"type": "string", "description": "Directory to search in (default: cwd)"},
+				"limit":   map[string]any{"type": "integer", "description": "Max results (default 100)"},
 			},
+			"required": []any{"pattern"},
 		},
 		Invoke: func(ctx context.Context, args any) (agent.ToolOutcome, error) {
 			pattern, _ := argString(args, "pattern")
@@ -175,15 +172,13 @@ func findTool(cwd string) *agent.Tool {
 // lsTool mirrors Pi's ls tool: list a directory, dirs first, with sizes.
 func lsTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
-			Name:        "ls",
-			Description: `List directory contents. Shows files and directories with sizes, directories first.`,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"path": map[string]any{"type": "string", "description": "Directory to list (default: cwd)"},
-				},
+		Name:        "ls",
+		Description: `List directory contents. Shows files and directories with sizes, directories first.`,
+		Annotations: common.ToolAnnotations{ReadOnlyHint: true},
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path": map[string]any{"type": "string", "description": "Directory to list (default: cwd)"},
 			},
 		},
 		Invoke: func(ctx context.Context, args any) (agent.ToolOutcome, error) {

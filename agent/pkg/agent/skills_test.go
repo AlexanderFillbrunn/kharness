@@ -117,18 +117,18 @@ func TestLoadSkillToolCarriesTheSkillNames(t *testing.T) {
 	if !ok {
 		t.Fatal("load_skill is not registered")
 	}
-	if !ReadOnly(tool.Metadata) || !SafeToRepeat(tool.Metadata) {
+	if !tool.ReadOnly() || !tool.SafeToRepeat() {
 		t.Error("load_skill is not declared read-only and safe to repeat")
 	}
-	schema := tool.Metadata.InputSchema.(map[string]any)
+	schema := tool.InputSchema
 	name := schema["properties"].(map[string]any)["name"].(map[string]any)
 	enum := name["enum"].([]any)
 	got := make([]string, 0, len(enum))
 	for _, v := range enum {
 		got = append(got, v.(string))
 	}
-	if !slices.Equal(got, []string{"git-workflow", "deploy"}) {
-		t.Errorf("name enum = %v, want the configured skill names", got)
+	if !slices.Equal(got, []string{"deploy", "git-workflow"}) {
+		t.Errorf("name enum = %v, want the skill names sorted", got)
 	}
 	if _, ok := schema["properties"].(map[string]any)["path"]; !ok {
 		t.Error("the schema has no path property for reference files")
@@ -218,7 +218,7 @@ func TestARunSendsTheCatalogAndOffersLoadSkill(t *testing.T) {
 	if !strings.Contains(llm.opts.SystemPrompt, "<available_skills>") {
 		t.Errorf("the run's prompt has no skills catalog:\n%s", llm.opts.SystemPrompt)
 	}
-	names := toolNames(llm.opts.Tools)
+	names := toolNames(llm.opts.Tools.All())
 	if !slices.Contains(names, LoadSkillToolName) {
 		t.Errorf("the offered tools %v do not include %s", names, LoadSkillToolName)
 	}
@@ -228,7 +228,7 @@ func TestARunSendsTheCatalogAndOffersLoadSkill(t *testing.T) {
 // set offered through two agents carries the same schema.
 func TestLoadSkillToolSchemaIsStable(t *testing.T) {
 	first, second := loadSkillTool(skillSlice(testSkillSet())), loadSkillTool(skillSlice(testSkillSet()))
-	if fmt.Sprintf("%v", first.Metadata.InputSchema) != fmt.Sprintf("%v", second.Metadata.InputSchema) {
+	if fmt.Sprintf("%v", first.InputSchema) != fmt.Sprintf("%v", second.InputSchema) {
 		t.Error("two agents over the same set built different load_skill schemas")
 	}
 }

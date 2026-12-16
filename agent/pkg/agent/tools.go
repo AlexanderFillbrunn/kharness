@@ -15,12 +15,77 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 )
 
-// Tool is one callable tool: the wire metadata the model is offered, and how a
-// call to it runs. The metadata is the *mcp.Tool the SDKs send; Invoke is only
-// needed in this process, at the call site.
-type Tool struct {
-	Metadata *mcp.Tool
-	Invoke   func(ctx context.Context, args any) (ToolOutcome, error)
+// Tool is one tool: its declaration and how a call runs.
+type Tool = common.Tool
+
+// ToolOutcome is what a tool produced, in the terms the log records it in.
+type ToolOutcome = common.ToolOutcome
+
+// DeferredToolMetaKey is the mcp.Tool _meta key that carries the deferred
+// marker on the wire: toolFromMCP reads it when loading a tool from an MCP
+// server, mcpToolFor writes it when materializing the wire form. The
+// marker never reaches the model: encoders read only name, description and
+// schema.
+const DeferredToolMetaKey = "kharness/deferred"
+
+// toolMetaFromMCP converts a wire tool to the provider-free declaration.
+func toolFromMCP(t *mcp.Tool) common.Tool {
+	m := common.Tool{
+		Name:        t.Name,
+		Description: t.Description,
+	}
+	if schema, ok := t.InputSchema.(map[string]any); ok {
+		m.InputSchema = schema
+	}
+	if _, marked := t.Meta[DeferredToolMetaKey]; marked {
+		m.Deferred = true
+	}
+	if a := t.Annotations; a != nil {
+		m.Annotations = common.ToolAnnotations{
+			Title:           a.Title,
+			ReadOnlyHint:    a.ReadOnlyHint,
+			DestructiveHint: a.DestructiveHint != nil && *a.DestructiveHint,
+			IdempotentHint:  a.IdempotentHint,
+			OpenWorldHint:   a.OpenWorldHint != nil && *a.OpenWorldHint,
+		}
+	}
+	return m
+}
+
+// mcpToolFor materializes the wire form of one tool declaration for a
+// request's tool list; a deferred declaration carries the runtime marker.
+func boolPtr(b bool) *bool {
+	if !b {
+		return nil
+	}
+	return &b
+}
+
+func mcpToolFor(m common.Tool) *mcp.Tool {
+	t := &mcp.Tool{
+		Name:        m.Name,
+		Description: m.Description,
+		InputSchema: m.InputSchema,
+		Annotations: &mcp.ToolAnnotations{
+			Title:           m.Annotations.Title,
+			ReadOnlyHint:    m.Annotations.ReadOnlyHint,
+			DestructiveHint: boolPtr(m.Annotations.DestructiveHint),
+			IdempotentHint:  m.Annotations.IdempotentHint,
+			OpenWorldHint:   boolPtr(m.Annotations.OpenWorldHint),
+		},
+	}
+	if m.Deferred {
+		t.Meta = mcp.Meta{DeferredToolMetaKey: "deferred"}
+	}
+	return t
+}
+
+// schemaMap coerces a declared input schema to the map form Tool carries.
+func schemaMap(schema any) map[string]any {
+	if m, ok := schema.(map[string]any); ok {
+		return m
+	}
+	return nil
 }
 
 // ToolRegistry is one in-process source of tools: each registered tool is a
@@ -28,51 +93,37 @@ type Tool struct {
 // single-source ToolResolver — the source argument is the key it is registered
 // under in a MapToolResolvers, and is ignored here.
 type ToolRegistry struct {
-	tools map[string]*Tool
+	b *common.SetBuilder[*Tool]
 }
 
 // NewToolRegistry returns an empty registry ready to take tools.
 func NewToolRegistry() *ToolRegistry {
-	return &ToolRegistry{tools: map[string]*Tool{}}
+	return &ToolRegistry{b: common.NewSetBuilder[*Tool](nil)}
 }
 
 func (r *ToolRegistry) RegisterTool(tool *mcp.Tool, handler mcp.ToolHandler) error {
-	_, nok := r.tools[tool.Name]
-	if nok {
-		return fmt.Errorf("a tool with name %s has already been registered", tool.Name)
-	}
-
-	r.tools[tool.Name] = &Tool{Metadata: tool, Invoke: invokeHandler(tool.Name, handler)}
-
-	return nil
+	decl := toolFromMCP(tool)
+	decl.Invoke = invokeHandler(tool.Name, handler)
+	return r.b.Add(&decl)
 }
 
 // Get returns one registered tool by name.
 func (r *ToolRegistry) Get(name string) (*Tool, bool) {
-	t, ok := r.tools[name]
-	return t, ok
+	return r.b.Build().Get(name)
 }
 
 // All returns every registered tool, ordered by name so that two requests
 // built from the same registry carry the same prefix.
 func (r *ToolRegistry) All(ctx context.Context) ([]*Tool, error) {
-	names := make([]string, 0, len(r.tools))
-	for name := range r.tools {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-
-	tools := make([]*Tool, 0, len(names))
-	for _, name := range names {
-		tools = append(tools, r.tools[name])
-	}
-	return tools, nil
+	all := r.b.Build().All()
+	slices.SortFunc(all, func(x, y *Tool) int { return strings.Compare(x.GetName(), y.GetName()) })
+	return all, nil
 }
 
 // Resolve implements ToolResolver for this registry as a single source: the
 // source argument is ignored, the map dispatches on it.
 func (r *ToolRegistry) Resolve(ctx context.Context, _, name string) (*Tool, error) {
-	t, ok := r.tools[name]
+	t, ok := r.Get(name)
 	if !ok {
 		return nil, fmt.Errorf("tool not registered: %s", name)
 	}
@@ -83,36 +134,6 @@ func (r *ToolRegistry) Resolve(ctx context.Context, _, name string) (*Tool, erro
 // returns all of its tools whatever the source argument.
 func (r *ToolRegistry) ResolveFrom(ctx context.Context, _ string) ([]*Tool, error) {
 	return r.All(ctx)
-}
-
-// SafeToRepeat reports whether running a tool twice with the same arguments
-// is as good as running it once. It answers from the tool's own annotations,
-// so a tool that declares neither hint is not safe to repeat.
-func SafeToRepeat(tool *mcp.Tool) bool {
-	if tool == nil || tool.Annotations == nil {
-		return false
-	}
-	return tool.Annotations.ReadOnlyHint || tool.Annotations.IdempotentHint
-}
-
-// ReadOnly reports whether a tool declares that it only reads, so calls to it
-// may run beside each other. It answers from the tool's own annotations, so a
-// tool that declares no hint is not read-only.
-//
-// This is deliberately narrower than SafeToRepeat: an idempotent call may
-// still mutate, and two of those racing is what parallel waves exist to
-// prevent. See docs/PARALLEL-TOOLS.md.
-func ReadOnly(tool *mcp.Tool) bool {
-	if tool == nil || tool.Annotations == nil {
-		return false
-	}
-	return tool.Annotations.ReadOnlyHint
-}
-
-// ToolOutcome is what a tool produced, in the terms the log records it in.
-type ToolOutcome struct {
-	Result  any
-	IsError bool
 }
 
 // invokeHandler wraps an mcp.ToolHandler as a Tool's Invoke: the log holds

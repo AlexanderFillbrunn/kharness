@@ -102,7 +102,7 @@ var scriptedModels = agent.MapModelResolvers{
 // toolByName finds one selected tool by name.
 func toolByName(tools []*agent.Tool, name string) (*agent.Tool, bool) {
 	for _, t := range tools {
-		if t.Metadata.Name == name {
+		if t.Name == name {
 			return t, true
 		}
 	}
@@ -122,7 +122,7 @@ func skillByName(skills []*agent.Skill, name string) (*agent.Skill, bool) {
 func toolNamesOf(tools []*agent.Tool) []string {
 	names := make([]string, 0, len(tools))
 	for _, t := range tools {
-		names = append(names, t.Metadata.Name)
+		names = append(names, t.Name)
 	}
 	return names
 }
@@ -170,8 +170,8 @@ func TestSelectToolsOffersTheNamedToolsFromTheirSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SelectTools: %v", err)
 	}
-	if got := toolNamesOf(selected.All()); !slices.Equal(got, []string{"restart_deployment", "list_pods"}) {
-		t.Errorf("offered %v, want the named tools in the named order", got)
+	if got := toolNamesOf(selected.All()); !slices.Equal(got, []string{"list_pods", "restart_deployment"}) {
+		t.Errorf("offered %v, want the named tools sorted", got)
 	}
 
 	// A tool the definition did not name is not offered and not callable.
@@ -486,41 +486,41 @@ func (c *fakeController) ProvideInput(context.Context, common.TaskAddress, strin
 // taskLoader adapts a fakeTaskSource to agent.TaskLoader as one source.
 type taskResolver struct{ src *fakeTaskSource }
 
-func (l taskResolver) Resolve(_ context.Context, _, name string) (*common.TaskMetadata, error) {
+func (l taskResolver) Resolve(_ context.Context, _, name string) (*common.Task, error) {
 	meta, ok := l.src.Get(name)
 	if !ok {
 		return nil, fmt.Errorf("task %s not held", name)
 	}
 	return &meta, nil
 }
-func (l taskResolver) All(_ context.Context) ([]*common.TaskMetadata, error) {
-	var out []*common.TaskMetadata
+func (l taskResolver) All(_ context.Context) ([]*common.Task, error) {
+	var out []*common.Task
 	for _, m := range l.src.All() {
 		m := m
 		out = append(out, &m)
 	}
 	return out, nil
 }
-func (l taskResolver) ResolveFrom(ctx context.Context, _ string) ([]*common.TaskMetadata, error) {
+func (l taskResolver) ResolveFrom(ctx context.Context, _ string) ([]*common.Task, error) {
 	return l.All(ctx)
 }
 
 // fakeTaskSource is one task source: the kinds it holds, and the controller
 // that starts and reaches them.
 type fakeTaskSource struct {
-	kinds map[string]common.TaskMetadata
+	kinds map[string]common.Task
 	common.TaskController
 }
 
-func (s *fakeTaskSource) All() []common.TaskMetadata {
-	all := make([]common.TaskMetadata, 0, len(s.kinds))
+func (s *fakeTaskSource) All() []common.Task {
+	all := make([]common.Task, 0, len(s.kinds))
 	for _, meta := range s.kinds {
 		all = append(all, meta)
 	}
 	return all
 }
 
-func (s *fakeTaskSource) Get(name string) (common.TaskMetadata, bool) {
+func (s *fakeTaskSource) Get(name string) (common.Task, bool) {
 	meta, ok := s.kinds[name]
 	return meta, ok
 }
@@ -528,7 +528,7 @@ func (s *fakeTaskSource) Get(name string) (common.TaskMetadata, bool) {
 // testTaskSource returns one task source holding two canned kinds.
 func testTaskSource() *fakeTaskSource {
 	return &fakeTaskSource{
-		kinds: map[string]common.TaskMetadata{
+		kinds: map[string]common.Task{
 			"auditor":  {Name: "auditor"},
 			"migrator": {Name: "migrator"},
 		},
@@ -552,8 +552,8 @@ func TestSelectTasksOffersTheNamedTasksFromTheirSources(t *testing.T) {
 	for _, task := range selected.All() {
 		names = append(names, task.Name)
 	}
-	if !slices.Equal(names, []string{"migrator", "auditor"}) {
-		t.Errorf("offered %v, want the named tasks in the named order", names)
+	if !slices.Equal(names, []string{"auditor", "migrator"}) {
+		t.Errorf("offered %v, want the named tasks sorted", names)
 	}
 	for _, task := range selected.All() {
 		if task.Name == "other" {
@@ -584,8 +584,8 @@ func TestSelectedTasksRouteCancelToTheStartingSource(t *testing.T) {
 	a := &fakeController{}
 	b := &fakeController{}
 	sources := agent.MapTaskResolvers{
-		"a": taskResolver{&fakeTaskSource{kinds: map[string]common.TaskMetadata{"a/ta": {Name: "a/ta"}}, TaskController: a}},
-		"b": taskResolver{&fakeTaskSource{kinds: map[string]common.TaskMetadata{"b/tb": {Name: "b/tb"}}, TaskController: b}},
+		"a": taskResolver{&fakeTaskSource{kinds: map[string]common.Task{"a/ta": {Name: "a/ta"}}, TaskController: a}},
+		"b": taskResolver{&fakeTaskSource{kinds: map[string]common.Task{"b/tb": {Name: "b/tb"}}, TaskController: b}},
 	}
 	selected, err := SelectTasks(context.Background(), []TaskBinding{{Source: "a", Name: "a/ta"}, {Source: "b", Name: "b/tb"}}, sources)
 	if err != nil {
