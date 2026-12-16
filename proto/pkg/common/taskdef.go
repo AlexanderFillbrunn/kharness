@@ -194,10 +194,10 @@ type Task struct {
 	OverflowPolicy OverflowPolicy `json:"overflow_policy,omitempty" yaml:"overflow_policy,omitempty"`
 }
 
-// withDefaults fills in the declarations a registration left unset.
 // GetName implements Named.
 func (m Task) GetName() string { return m.Name }
 
+// withDefaults fills in the declarations a registration left unset.
 func (m Task) withDefaults() Task {
 	if m.InResultTrail == 0 {
 		m.InResultTrail = -1
