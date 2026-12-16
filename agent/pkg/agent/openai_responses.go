@@ -99,7 +99,7 @@ func (o *OpenAIResponses) responsesParams(ctx context.Context, t *history.ModelT
 		Model: shared.ResponsesModel(o.Model),
 		Input: responses.ResponseNewParamsInputUnion{OfInputItemList: input},
 	}
-	if tools := o.encodeTools(opts.Tools, opts.TopLevel); len(tools) > 0 {
+	if tools := o.encodeTools(opts.Tools, opts.TopLevelToolNames); len(tools) > 0 {
 		params.Tools = tools
 	}
 	return params, nil

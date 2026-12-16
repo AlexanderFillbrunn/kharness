@@ -114,7 +114,7 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 		var captured capturedRequest
 		llm := newTestLLM(t, newTestServer(t, body, &captured))
 		tools, topLevel := loop.requestTools(state)
-		if _, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{Tools: tools, TopLevel: topLevel}); err != nil {
+		if _, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), &LLMOptions{Tools: tools, TopLevelToolNames: topLevel}); err != nil {
 			t.Fatalf("Response: %v", err)
 		}
 		names := make([]string, 0, len(captured.Tools))

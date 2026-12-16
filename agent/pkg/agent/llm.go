@@ -16,13 +16,13 @@ type LLMOptions struct {
 	SystemPrompt string
 	Tools        ToolSet
 
-	// TopLevel names the tools of the request's top-level array, sorted: Tools
+	// TopLevelToolNames names the tools of the request's top-level array, sorted: Tools
 	// holds every definition (top-level and activated deferred), and a provider
-	// with a native additional-tools channel sends only the TopLevel tools in
+	// with a native additional-tools channel sends only the TopLevelToolNames tools in
 	// its tools array, declaring the activated ones as per-activation items in
 	// the transcript, so the array's prefix stays stable. Single-array
 	// providers send all of Tools.
-	TopLevel []string
+	TopLevelToolNames []string
 
 	// Media resolves the media references a transcript carries, for an encoder
 	// that sends content parts. It is the run's session-scoped store, minted
@@ -190,7 +190,7 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	response, err := state.llm.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
 		Tools:        NewToolSet(tools),
-		TopLevel:     topLevel,
+		TopLevelToolNames:     topLevel,
 	}, sink)
 	// The stream has ended however the call ended — success, partial reply,
 	// or error — so the end mark goes out now. It says the stream ended and
