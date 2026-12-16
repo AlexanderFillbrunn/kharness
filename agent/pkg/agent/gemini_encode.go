@@ -201,11 +201,11 @@ func (e geminiEncoder) encodeAssistant(message history.ModelAssistantMessage) []
 // encodeGeminiTools renders the tool set as the request's tools array. Gemini
 // has no separate channel for activated deferred tools, so they are appended
 // to the one declaration list.
-func encodeGeminiTools(set []*Tool) []geminiTools {
+func encodeGeminiTools(set ToolSet) []geminiTools {
 	if set == nil {
 		return nil
 	}
-	all := set
+	all := set.All()
 	declarations := make([]geminiFunctionDeclaration, 0, len(all))
 	for _, tool := range all {
 		declarations = append(declarations, geminiFunctionDeclaration{

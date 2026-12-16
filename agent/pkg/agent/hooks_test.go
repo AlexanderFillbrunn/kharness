@@ -942,7 +942,7 @@ func (l *capturingLLM) StreamResponse(ctx context.Context, t *history.ModelTrans
 	if opts != nil {
 		l.prompts = append(l.prompts, opts.SystemPrompt)
 		var names []string
-		for _, tool := range opts.Tools {
+		for _, tool := range opts.Tools.All() {
 			names = append(names, tool.Name)
 		}
 		l.tools = append(l.tools, names)

@@ -75,7 +75,7 @@ func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
 	if !slices.Equal(topLevel, want) {
 		t.Errorf("topLevel = %v, want %v (sorted, nothing activated yet)", topLevel, want)
 	}
-	if got := toolNamesOf(tools); !slices.Equal(got, []string{events.SearchToolsToolName, events.RemoveToolsToolName}) {
+	if got := toolNamesOf(tools.All()); !slices.Equal(got, []string{events.SearchToolsToolName, events.RemoveToolsToolName}) {
 		t.Errorf("tools = %v, want [search_tools remove_tools] in insertion order", got)
 	}
 }
@@ -93,7 +93,7 @@ func TestRequestToolsCarriesTopLevelNamesApart(t *testing.T) {
 		t.Errorf("topLevel = %v, want %v (sorted)", topLevel, wantTop)
 	}
 	wantTools := []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName, "scale"}
-	if got := toolNamesOf(tools); !slices.Equal(got, wantTools) {
+	if got := toolNamesOf(tools.All()); !slices.Equal(got, wantTools) {
 		t.Errorf("tools = %v, want %v (top-level in order plus the activated scale)", got, wantTools)
 	}
 }

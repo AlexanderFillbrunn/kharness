@@ -247,7 +247,7 @@ func (o *OpenAIResponses) CompactTranscript(ctx context.Context, t history.Model
 // prepended as a system message. Notes are not, since a note belongs at the
 // position it was raised. It decides how the transcript is carried, never what
 // the model is told.
-func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string, set []*Tool) (responses.ResponseInputParam, error) {
+func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *history.ModelTranscript, systemPrompt string, set ToolSet) (responses.ResponseInputParam, error) {
 	vendorIDs := vendorToolCallIDs(transcript)
 	input := make(responses.ResponseInputParam, 0, len(transcript.Messages)+1)
 	if systemPrompt != "" {
@@ -268,7 +268,7 @@ func (o *OpenAIResponses) encodeTranscript(ctx context.Context, transcript *hist
 // function_call item per call, a tool result becomes a function_call_output
 // item addressed by call_id, and an activation becomes an additional_tools
 // item at this position.
-func encodeResponsesMessage(ctx context.Context, o *OpenAIResponses, vendorIDs map[string]string, set []*Tool, message history.ModelMessage) ([]responses.ResponseInputItemUnionParam, error) {
+func encodeResponsesMessage(ctx context.Context, o *OpenAIResponses, vendorIDs map[string]string, set ToolSet, message history.ModelMessage) ([]responses.ResponseInputItemUnionParam, error) {
 	switch m := message.(type) {
 	case history.ModelTextMessage:
 		role := responses.EasyInputMessageRoleUser
@@ -374,16 +374,14 @@ func (o *OpenAIResponses) encodeTextItem(ctx context.Context, role responses.Eas
 // request's tool set and renders them as an additional_tools input item. With
 // no tool set (compaction), or where the model's capabilities name no native
 // channel, there is nothing to transcribe here.
-func additionalToolsItem(o *OpenAIResponses, set []*Tool, names []string) *responses.ResponseInputItemUnionParam {
-	if len(set) == 0 || !o.capabilities.SupportsAdditionalTools() {
+func additionalToolsItem(o *OpenAIResponses, set ToolSet, names []string) *responses.ResponseInputItemUnionParam {
+	if set == nil || !o.capabilities.SupportsAdditionalTools() {
 		return nil
 	}
 	var defs []*Tool
-	for _, tool := range set {
-		for _, name := range names {
-			if tool.Name == name {
-				defs = append(defs, tool)
-			}
+	for _, name := range names {
+		if tool, ok := set.Get(name); ok {
+			defs = append(defs, tool)
 		}
 	}
 	if len(defs) == 0 {
@@ -401,23 +399,22 @@ func additionalToolsItem(o *OpenAIResponses, set []*Tool, names []string) *respo
 // transcript, so the array's prefix stays byte-identical across activations,
 // which is what the provider's prefix cache keys on. Without the channel, the
 // activated tools are appended to the array.
-func (o *OpenAIResponses) encodeTools(set []*Tool, topLevel []string) []responses.ToolUnionParam {
+func (o *OpenAIResponses) encodeTools(set ToolSet, topLevel []string) []responses.ToolUnionParam {
+	if set == nil {
+		return nil
+	}
 	if o.capabilities.SupportsAdditionalTools() {
 		return encodeResponseToolList(topLevelTools(set, topLevel))
 	}
-	return encodeResponseToolList(set)
+	return encodeResponseToolList(set.All())
 }
 
-// topLevelTools maps the sorted top-level names over the request's tool
-// definitions, in that order.
-func topLevelTools(set []*Tool, names []string) []*Tool {
-	byName := make(map[string]*Tool, len(set))
-	for _, tool := range set {
-		byName[tool.Name] = tool
-	}
+// topLevelTools maps the sorted top-level names over the request's tool set,
+// in that order.
+func topLevelTools(set ToolSet, names []string) []*Tool {
 	out := make([]*Tool, 0, len(names))
 	for _, name := range names {
-		if tool, ok := byName[name]; ok {
+		if tool, ok := set.Get(name); ok {
 			out = append(out, tool)
 		}
 	}

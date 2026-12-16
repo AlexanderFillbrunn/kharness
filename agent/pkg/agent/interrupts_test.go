@@ -52,7 +52,7 @@ type offeredLLM struct {
 func (l *offeredLLM) StreamResponse(ctx context.Context, t *history.ModelTranscript, opts *LLMOptions, sink common.Sink[Token]) (*LLMResponse, error) {
 	if opts != nil && opts.Tools != nil {
 		var names []string
-		for _, tool := range opts.Tools {
+		for _, tool := range opts.Tools.All() {
 			names = append(names, tool.Name)
 		}
 		l.offered = append(l.offered, names)

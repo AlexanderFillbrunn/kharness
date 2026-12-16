@@ -182,7 +182,7 @@ func TestTheModelIsOfferedToolsAndTasksTogether(t *testing.T) {
 
 	want := []string{"list_pods", "auditor", events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName}
 	top, _ := agent.requestTools(&agentState{history: &history.History{}, arc: &history.Arc{ID: "a"}})
-	if got := toolNames(top); !slices.Equal(got, want) {
+	if got := toolNames(top.All()); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}
 }
@@ -240,7 +240,7 @@ func TestAnAgentWithoutTasksIsUnchanged(t *testing.T) {
 	}
 
 	top, _ := agent.requestTools(&agentState{history: &history.History{}, arc: &history.Arc{ID: "a"}})
-	if got := toolNames(top); !slices.Equal(got, []string{"list_pods"}) {
+	if got := toolNames(top.All()); !slices.Equal(got, []string{"list_pods"}) {
 		t.Errorf("tools = %v, want the one registered tool", got)
 	}
 	if classify(agent.tasks, events.CancelTaskToolName) != opTool {

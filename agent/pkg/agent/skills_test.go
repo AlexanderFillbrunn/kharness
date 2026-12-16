@@ -218,7 +218,7 @@ func TestARunSendsTheCatalogAndOffersLoadSkill(t *testing.T) {
 	if !strings.Contains(llm.opts.SystemPrompt, "<available_skills>") {
 		t.Errorf("the run's prompt has no skills catalog:\n%s", llm.opts.SystemPrompt)
 	}
-	names := toolNames(llm.opts.Tools)
+	names := toolNames(llm.opts.Tools.All())
 	if !slices.Contains(names, LoadSkillToolName) {
 		t.Errorf("the offered tools %v do not include %s", names, LoadSkillToolName)
 	}

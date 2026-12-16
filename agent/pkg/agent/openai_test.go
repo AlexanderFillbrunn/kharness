@@ -231,7 +231,7 @@ func TestResponseEncodesPromptAndTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("registry.All: %v", err)
 	}
-	opts := &LLMOptions{SystemPrompt: "you are a cluster operator", Tools: tools}
+	opts := &LLMOptions{SystemPrompt: "you are a cluster operator", Tools: NewToolSet(tools)}
 	response, err := llm.Response(context.Background(), projectLast(t, userArcHistory(t)), opts)
 	if err != nil {
 		t.Fatalf("Response: %v", err)
@@ -488,11 +488,11 @@ func TestEncodeToolsRespectsTheAdditionalToolsCapability(t *testing.T) {
 		{Name: "top", Description: "always offered", InputSchema: map[string]any{"type": "object"}},
 	}
 	withChannel := &OpenAIResponses{capabilities: Capabilities{AdditionalTools: new(true)}}
-	if got := withChannel.encodeTools(set, []string{"top"}); len(got) != 1 {
+	if got := withChannel.encodeTools(NewToolSet(set), []string{"top"}); len(got) != 1 {
 		t.Errorf("with the channel: tools array = %d tools, want only the top-level one", len(got))
 	}
 	without := &OpenAIResponses{capabilities: Capabilities{}}
-	if got := without.encodeTools(set, []string{"top"}); len(got) != 2 {
+	if got := without.encodeTools(NewToolSet(set), []string{"top"}); len(got) != 2 {
 		t.Errorf("without the channel: tools array = %d tools, want all definitions", len(got))
 	}
 }

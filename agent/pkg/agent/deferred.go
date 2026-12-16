@@ -87,41 +87,41 @@ func (a AgentLoop) deferredTools() []*Tool {
 // sorted names of the top-level tools, so a provider with a native
 // additional-tools channel can keep its tools array to those and prefix-stable.
 // The top-level set therefore never changes when tools activate.
-func (a AgentLoop) requestTools(state *agentState) (tools []*Tool, topLevel []string) {
+func (a AgentLoop) requestTools(state *agentState) (ToolSet, []string) {
+	var all []*Tool
+	var topLevel []string
 	var deferred []*Tool
 	for _, t := range a.toolsOrNil() {
 		if t.Deferred {
 			deferred = append(deferred, t)
 		} else {
 			topLevel = append(topLevel, t.Name)
-			tools = append(tools, t)
+			all = append(all, t)
 		}
 	}
 	for _, tool := range (taskToolSet{a.tasks}).All() {
 		topLevel = append(topLevel, tool.Name)
-		tools = append(tools, tool)
+		all = append(all, tool)
 	}
 	for _, tool := range (interruptToolSet{a.interruptSpecs}).All() {
 		topLevel = append(topLevel, tool.Name)
-		tools = append(tools, tool)
+		all = append(all, tool)
 	}
-	if len(deferred) == 0 {
-		slices.Sort(topLevel)
-		return tools, topLevel
-	}
-	topLevel = append(topLevel, events.SearchToolsToolName, events.RemoveToolsToolName)
-	tools = append(tools, searchToolsTool(), removeToolsTool())
-	active := state.history.ActiveDeferredTools()
-	var activated []*Tool
-	for _, tool := range deferred {
-		if active[tool.Name] {
-			activated = append(activated, tool)
+	if len(deferred) != 0 {
+		topLevel = append(topLevel, events.SearchToolsToolName, events.RemoveToolsToolName)
+		all = append(all, searchToolsTool(), removeToolsTool())
+		active := state.history.ActiveDeferredTools()
+		var activated []*Tool
+		for _, tool := range deferred {
+			if active[tool.Name] {
+				activated = append(activated, tool)
+			}
 		}
+		slices.SortFunc(activated, func(x, y *Tool) int { return strings.Compare(x.Name, y.Name) })
+		all = append(all, activated...)
 	}
-	slices.SortFunc(activated, func(x, y *Tool) int { return strings.Compare(x.Name, y.Name) })
-	tools = append(tools, activated...)
 	slices.Sort(topLevel)
-	return tools, topLevel
+	return NewToolSet(all), topLevel
 }
 
 // searchDeferredTools runs a search_tools call: it matches the query against

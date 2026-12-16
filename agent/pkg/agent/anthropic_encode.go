@@ -255,11 +255,11 @@ func anthropicToolCallID(vendorIDs map[string]string, logID string) string {
 // encodeAnthropicTools renders the tool set as the request's tools array.
 // Anthropic has no separate channel for activated deferred tools, so they are
 // appended to the one list.
-func encodeAnthropicTools(set []*Tool) []anthropicTool {
+func encodeAnthropicTools(set ToolSet) []anthropicTool {
 	if set == nil {
 		return nil
 	}
-	all := set
+	all := set.All()
 	encoded := make([]anthropicTool, 0, len(all))
 	for _, tool := range all {
 		encoded = append(encoded, anthropicTool{

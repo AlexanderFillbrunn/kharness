@@ -14,7 +14,7 @@ import (
 // LLMOptions holds information for an LLM to control how new prompts are handled.
 type LLMOptions struct {
 	SystemPrompt string
-	Tools        []*Tool
+	Tools        ToolSet
 
 	// TopLevel names the tools of the request's top-level array, sorted: Tools
 	// holds every definition (top-level and activated deferred), and a provider
@@ -157,11 +157,13 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	// the model's declared facts onto the client at construction, so the
 	// client's own defaults are the effective set.
 	caps := state.llm.Capabilities()
-	tools, topLevel := a.requestTools(state)
-	if !caps.SupportsTools() {
+	requestTools, topLevel := a.requestTools(state)
+	var toolList []*Tool
+	if caps.SupportsTools() {
+		toolList = requestTools.All()
+	} else {
 		// A model that accepts no tools array is offered none, rather than
 		// failing on the first request.
-		tools = nil
 		topLevel = nil
 	}
 	req := AssistantRequest{
@@ -169,13 +171,13 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 		Modes:           state.modes,
 		SystemPrompt:    a.systemPrompt,
 		Transcript:      transcript,
-		Tools:           tools,
+		Tools:           toolList,
 		EstimatedTokens: state.history.EstimateArc(state.arc),
 	}
 	// BeforeAssistant may reshape the request — its changes reach only this
 	// call, never the log — or replace the model entirely with a reply of its
 	// own, which is recorded like any other.
-	req, tools, shortCircuit, herr := applyBeforeAssistant(ctx, req, tools, state)
+	req, tools, shortCircuit, herr := applyBeforeAssistant(ctx, req, toolList, state)
 	if herr != nil {
 		return herr
 	}
@@ -187,7 +189,7 @@ func (a AgentLoop) llmStep(ctx context.Context, state *agentState) error {
 	sink, endMessage := state.tokenStream(messageID)
 	response, err := state.llm.StreamResponse(ctx, req.Transcript, &LLMOptions{
 		SystemPrompt: req.SystemPrompt,
-		Tools:        tools,
+		Tools:        NewToolSet(tools),
 		TopLevel:     topLevel,
 	}, sink)
 	// The stream has ended however the call ended — success, partial reply,

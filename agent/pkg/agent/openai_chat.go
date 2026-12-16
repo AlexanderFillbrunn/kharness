@@ -401,8 +401,11 @@ func (o *OpenAIChat) encodeTranscript(ctx context.Context, transcript *history.M
 // encodeChatTools renders the request's tool definitions as the single tools
 // array, since the Chat Completions API has no separate channel for activated
 // deferred tools.
-func encodeChatTools(set []*Tool) []openai.ChatCompletionToolUnionParam {
-	tools := set
+func encodeChatTools(set ToolSet) []openai.ChatCompletionToolUnionParam {
+	if set == nil {
+		return nil
+	}
+	tools := set.All()
 	out := make([]openai.ChatCompletionToolUnionParam, 0, len(tools))
 	for _, tool := range tools {
 		out = append(out, openai.ChatCompletionToolUnionParam{OfFunction: &openai.ChatCompletionFunctionToolParam{
