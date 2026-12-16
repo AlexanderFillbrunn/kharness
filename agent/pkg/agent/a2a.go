@@ -132,8 +132,9 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 		card.PreferredTransport = a2a.TransportProtocolJSONRPC
 	}
 
-	registry := common.NewTaskRegistry()
 	prefix := cfg.Name + "/"
+	kinds := make([]common.TaskMetadata, 0, len(card.Skills))
+	seen := map[string]bool{}
 	for _, skill := range card.Skills {
 		name := skill.ID
 		if name == "" {
@@ -142,17 +143,19 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 		if name == "" {
 			continue
 		}
+		if seen[name] {
+			return TaskSourceResult{}, fmt.Errorf("A2A agent %s: skill %q is listed twice on the card", cfg.Name, name)
+		}
+		seen[name] = true
 		description := skill.Description
 		if description == "" {
 			description = card.Description
 		}
-		if err := registry.RegisterTask(common.TaskMetadata{
+		kinds = append(kinds, common.TaskMetadata{
 			Name:        prefix + name,
 			Description: description,
 			InputSchema: a2aLaunchSchema(),
-		}); err != nil {
-			return TaskSourceResult{}, fmt.Errorf("A2A agent %s: %w", cfg.Name, err)
-		}
+		})
 	}
 
 	client, err := a2aclient.NewFromCard(ctx, card,
@@ -167,7 +170,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 	logger.InfoContext(ctx, "A2A agent card loaded", "skills", len(card.Skills), "endpoint", card.URL)
 
 	controller := &a2aController{client: client, timeout: timeout, logger: logger}
-	return TaskSourceResult{Prefix: cfg.Name, Tasks: common.NewTaskSet(registry.All()), Controller: controller}, nil
+	return TaskSourceResult{Prefix: cfg.Name, Tasks: common.NewTaskSet(kinds), Controller: controller}, nil
 }
 
 // a2aLaunchSchema is the model-facing args schema of an A2A skill: an
