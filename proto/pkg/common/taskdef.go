@@ -299,7 +299,7 @@ func (r *TaskSetBuilder) Add(meta Task, options ...TaskOption) error {
 		option(&meta)
 	}
 	meta = meta.withDefaults()
-	return r.b.Register(meta)
+	return r.b.Add(meta)
 }
 
 // Get returns one kind of task's metadata by name.
@@ -323,11 +323,11 @@ func (r *TaskSetBuilder) Names() []string {
 	return names
 }
 
-// All returns every registered kind's metadata, in the fixed order Names
-// gives, so a builder is a TaskSet as it stands.
+// All returns every added kind's metadata, sorted by name, so a builder is a
+// TaskSet as it stands.
 func (r *TaskSetBuilder) All() []Task {
 	if r == nil {
 		return nil
 	}
-	return r.b.items
+	return r.b.Build().All()
 }

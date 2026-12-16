@@ -180,7 +180,7 @@ func TestTheModelIsOfferedToolsAndTasksTogether(t *testing.T) {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
-	want := []string{"list_pods", "auditor", events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName}
+	want := []string{"auditor", events.CancelTaskToolName, "list_pods", events.PollTaskStateToolName, events.ProvideTaskInputToolName}
 	top, _ := agent.requestTools(&agentState{history: &history.History{}, arc: &history.Arc{ID: "a"}})
 	if got := toolNames(top.All()); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)

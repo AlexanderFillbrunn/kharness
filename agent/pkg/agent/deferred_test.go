@@ -75,8 +75,8 @@ func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
 	if !slices.Equal(topLevel, want) {
 		t.Errorf("topLevel = %v, want %v (sorted, nothing activated yet)", topLevel, want)
 	}
-	if got := toolNamesOf(tools.All()); !slices.Equal(got, []string{events.SearchToolsToolName, events.RemoveToolsToolName}) {
-		t.Errorf("tools = %v, want [search_tools remove_tools] in insertion order", got)
+	if got := toolNamesOf(tools.All()); !slices.Equal(got, []string{events.RemoveToolsToolName, events.SearchToolsToolName}) {
+		t.Errorf("tools = %v, want [remove_tools search_tools] sorted", got)
 	}
 }
 
@@ -92,9 +92,9 @@ func TestRequestToolsCarriesTopLevelNamesApart(t *testing.T) {
 	if !slices.Equal(topLevel, wantTop) {
 		t.Errorf("topLevel = %v, want %v (sorted)", topLevel, wantTop)
 	}
-	wantTools := []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName, "scale"}
+	wantTools := []string{"read_file", events.RemoveToolsToolName, "run_bash", "scale", events.SearchToolsToolName}
 	if got := toolNamesOf(tools.All()); !slices.Equal(got, wantTools) {
-		t.Errorf("tools = %v, want %v (top-level in order plus the activated scale)", got, wantTools)
+		t.Errorf("tools = %v, want %v (sorted: top-level plus the activated scale)", got, wantTools)
 	}
 }
 
@@ -123,9 +123,9 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 
 	plain := &agentState{history: &history.History{}, arc: &history.Arc{ID: "arc-1"}}
 	got := send(t, plain)
-	want := []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName}
+	want := []string{"read_file", events.RemoveToolsToolName, "run_bash", events.SearchToolsToolName}
 	if !slices.Equal(got, want) {
-		t.Errorf("wire tools without activations = %v, want %v", got, want)
+		t.Errorf("wire tools without activations = %v, want %v (sorted)", got, want)
 	}
 
 	activated := &agentState{
@@ -133,7 +133,7 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 		arc:     &history.Arc{ID: "arc-1"},
 	}
 	got = send(t, activated)
-	want = []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName, "restart_deployment", "scale"}
+	want = []string{"read_file", events.RemoveToolsToolName, "restart_deployment", "run_bash", "scale", events.SearchToolsToolName}
 	if !slices.Equal(got, want) {
 		t.Errorf("wire tools with activations = %v, want %v (delete_namespace stays off the wire)", got, want)
 	}
@@ -145,7 +145,7 @@ func TestRequestToolsReachTheProviderAPI(t *testing.T) {
 		arc:     &history.Arc{ID: "arc-1"},
 	}
 	got = send(t, afterRemoval)
-	want = []string{"read_file", "run_bash", events.SearchToolsToolName, events.RemoveToolsToolName, "scale"}
+	want = []string{"read_file", events.RemoveToolsToolName, "run_bash", "scale", events.SearchToolsToolName}
 	if !slices.Equal(got, want) {
 		t.Errorf("wire tools after removal = %v, want %v", got, want)
 	}

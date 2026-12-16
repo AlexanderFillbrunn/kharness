@@ -73,24 +73,19 @@ type ToolSourceResult struct {
 	Tools  ToolSet
 }
 
-// CombineToolSources presents several tool sources as one flat set; duplicate
-// tool names are refused (NewAgentLoop checks them again at build).
-func CombineToolSources(srcs ...ToolSourceResult) ToolSet {
-	var all []*Tool
-	seen := map[string]bool{}
+// CombineToolSources presents several tool sources as one flat set; a tool
+// name two sources produce is an error, since the model picks by name and the
+// agent routes by name.
+func CombineToolSources(srcs ...ToolSourceResult) (ToolSet, error) {
+	builder := common.NewSetBuilder[*Tool](nil)
 	for _, src := range srcs {
 		for _, t := range src.Tools.All() {
-			if seen[t.Name] {
-				continue
+			if err := builder.Add(t); err != nil {
+				return nil, err
 			}
-			seen[t.Name] = true
-			all = append(all, t)
 		}
 	}
-	if len(all) == 0 {
-		return nil
-	}
-	return NewToolSet(all)
+	return builder.Build(), nil
 }
 
 // MCPServerSource builds one MCP server as a tool source: its tools are

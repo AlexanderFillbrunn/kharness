@@ -104,7 +104,7 @@ func NewToolRegistry() *ToolRegistry {
 func (r *ToolRegistry) RegisterTool(tool *mcp.Tool, handler mcp.ToolHandler) error {
 	decl := toolFromMCP(tool)
 	decl.Invoke = invokeHandler(tool.Name, handler)
-	return r.b.Register(&decl)
+	return r.b.Add(&decl)
 }
 
 // Get returns one registered tool by name.

@@ -127,8 +127,8 @@ func TestLoadSkillToolCarriesTheSkillNames(t *testing.T) {
 	for _, v := range enum {
 		got = append(got, v.(string))
 	}
-	if !slices.Equal(got, []string{"git-workflow", "deploy"}) {
-		t.Errorf("name enum = %v, want the configured skill names", got)
+	if !slices.Equal(got, []string{"deploy", "git-workflow"}) {
+		t.Errorf("name enum = %v, want the skill names sorted", got)
 	}
 	if _, ok := schema["properties"].(map[string]any)["path"]; !ok {
 		t.Error("the schema has no path property for reference files")

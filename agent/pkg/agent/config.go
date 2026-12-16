@@ -111,11 +111,20 @@ func WithTasks(tasks common.TaskSet, controller common.TaskController) AgentOpti
 		if tasks == nil || len(tasks.All()) == 0 {
 			return errors.New("tasks need a set with metadata to offer")
 		}
-		var all []common.Task
+		builder := common.NewTaskSetBuilder()
 		if a.tasks != nil {
-			all = a.tasks.All()
+			for _, t := range a.tasks.All() {
+				if err := builder.Add(t); err != nil {
+					return err
+				}
+			}
 		}
-		a.tasks = common.NewTaskSet(append(all, tasks.All()...))
+		for _, t := range tasks.All() {
+			if err := builder.Add(t); err != nil {
+				return err
+			}
+		}
+		a.tasks = builder.Build()
 		if controller != nil {
 			if a.taskController != nil {
 				return errors.New("a second task controller: compose sources with CombineTaskSources and pass the pair once")
@@ -161,13 +170,34 @@ func WithTools(tools ToolSet) AgentOption {
 		if tools == nil {
 			return nil
 		}
-		var all []*Tool
-		if a.tools != nil {
-			all = a.tools.All()
+		merged, err := mergeTools(a.tools, tools)
+		if err != nil {
+			return err
 		}
-		a.tools = NewToolSet(append(all, tools.All()...))
+		a.tools = merged
 		return nil
 	}
+}
+
+// mergeTools unions two tool sets through a SetBuilder, so a name held by both
+// is refused there — the model picks by name and the agent routes by name, so
+// one name registered twice is a call that reaches whichever is checked
+// first.
+func mergeTools(a, b ToolSet) (ToolSet, error) {
+	builder := common.NewSetBuilder[*Tool](nil)
+	if a != nil {
+		for _, t := range a.All() {
+			if err := builder.Add(t); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, t := range b.All() {
+		if err := builder.Add(t); err != nil {
+			return nil, err
+		}
+	}
+	return builder.Build(), nil
 }
 
 func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, error) {
@@ -195,29 +225,19 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 		agent.logger = agent.logger.With("component", "agent")
 	}
 
-	// The skills' load_skill tool is one more tool by name, so a tool
-	// registered under that name collides with it the way two tools with one
-	// name do.
+	// The skills' load_skill tool is one more tool by name, added through the
+	// same builder union, so a tool registered under that name collides with
+	// it the way two tools with one name do.
 	if agent.skills != nil {
-		for _, t := range agent.toolsOrNil() {
-			if t.Name == LoadSkillToolName {
-				return nil, fmt.Errorf("%s is registered as a tool and is the tool skills are loaded with", LoadSkillToolName)
-			}
+		merged, err := mergeTools(agent.tools, NewToolSet([]*Tool{loadSkillTool(agent.skills)}))
+		if err != nil {
+			return nil, err
 		}
-		var all []*Tool
-		if agent.tools != nil {
-			all = agent.tools.All()
-		}
-		agent.tools = NewToolSet(append(all, loadSkillTool(agent.skills)))
+		agent.tools = merged
 	}
 
-	// The model picks by name and the agent routes by name, so one name
-	// registered twice is a call that reaches whichever is checked first.
 	toolNames := map[string]bool{}
 	for _, t := range agent.toolsOrNil() {
-		if toolNames[t.Name] {
-			return nil, fmt.Errorf("%s is registered as a tool twice, by two sources", t.Name)
-		}
 		toolNames[t.Name] = true
 	}
 	if agent.tasks != nil {

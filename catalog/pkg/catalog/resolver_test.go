@@ -170,8 +170,8 @@ func TestSelectToolsOffersTheNamedToolsFromTheirSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SelectTools: %v", err)
 	}
-	if got := toolNamesOf(selected.All()); !slices.Equal(got, []string{"restart_deployment", "list_pods"}) {
-		t.Errorf("offered %v, want the named tools in the named order", got)
+	if got := toolNamesOf(selected.All()); !slices.Equal(got, []string{"list_pods", "restart_deployment"}) {
+		t.Errorf("offered %v, want the named tools sorted", got)
 	}
 
 	// A tool the definition did not name is not offered and not callable.
@@ -552,8 +552,8 @@ func TestSelectTasksOffersTheNamedTasksFromTheirSources(t *testing.T) {
 	for _, task := range selected.All() {
 		names = append(names, task.Name)
 	}
-	if !slices.Equal(names, []string{"migrator", "auditor"}) {
-		t.Errorf("offered %v, want the named tasks in the named order", names)
+	if !slices.Equal(names, []string{"auditor", "migrator"}) {
+		t.Errorf("offered %v, want the named tasks sorted", names)
 	}
 	for _, task := range selected.All() {
 		if task.Name == "other" {
