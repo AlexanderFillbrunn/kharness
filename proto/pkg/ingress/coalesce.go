@@ -71,7 +71,7 @@ type coalesceKey struct {
 
 type coalesceWindow struct {
 	ref      common.TaskRef
-	def      common.TaskMetadata
+	def      common.Task
 	class    string
 	file     func(TaskReport)
 	openedAt time.Time
@@ -88,7 +88,7 @@ type coalesceWindow struct {
 // limit is held for coalescing, with one merged report flushed when its window
 // closes. A report naming a class the kind has not declared is passed on
 // unchanged, for the write path to refuse.
-func (c *Coalescer) Offer(ref common.TaskRef, metadata common.TaskMetadata, report TaskReport, file func(TaskReport)) {
+func (c *Coalescer) Offer(ref common.TaskRef, metadata common.Task, report TaskReport, file func(TaskReport)) {
 	class, ok := metadata.Notifications[report.Class]
 	if !ok || class.Visibility.Effective() != events.LLMVisibilityAsMessage {
 		// None and InResult notifications flow as they are.
