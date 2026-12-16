@@ -39,8 +39,8 @@ func toolNamesOf(tools []*Tool) []string {
 	return names
 }
 
-// DeferredTools marks every tool of the wrapped set deferred, on copies: the
-// wrapped set's own tools keep no marker.
+// Marking a whole set deferred happens on copies, the way a binding marks
+// one tool: the source's own tools keep no marker.
 func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
 	registry := NewToolRegistry()
 	for _, name := range []string{"list_pods", "restart_deployment"} {
@@ -48,21 +48,24 @@ func TestDeferredToolsStampsTheWholeSet(t *testing.T) {
 			t.Fatalf("register %s: %v", name, err)
 		}
 	}
-	wrapped := DeferredTools(regTools(t, registry).All())
+	// Marking a whole set deferred happens on copies, the way a binding marks
+	// one tool: the source's own tools keep no marker.
+	all := regTools(t, registry).All()
+	wrapped := make([]*Tool, 0, len(all))
+	for _, tool := range all {
+		cp := *tool
+		cp.Deferred = true
+		wrapped = append(wrapped, &cp)
+	}
 	for _, tool := range wrapped {
 		if !tool.Deferred {
 			t.Errorf("tool %s carries no deferred marker", tool.Name)
 		}
 	}
-	for _, tool := range regTools(t, registry).All() {
+	for _, tool := range all {
 		if tool.Deferred {
 			t.Errorf("the wrapped registry's own tool %s was mutated", tool.Name)
 		}
-	}
-
-	// A nil set contributes nothing.
-	if got := DeferredTools(nil); len(got) != 0 {
-		t.Errorf("DeferredTools(nil) = %v, want empty", got)
 	}
 
 	// Wrapping feeds requestTools: the whole set is deferred, so the request

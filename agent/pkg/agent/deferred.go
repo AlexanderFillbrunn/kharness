@@ -11,21 +11,6 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
 
-// DeferredTools returns copies of the tools with every one marked deferred:
-// the whole set is held back from the model's top-level list and reachable
-// only through search_tools, without marking each tool at its source or each
-// binding in the agent definition. The marker rides on the copies' metadata,
-// so the original tools are not mutated.
-func DeferredTools(tools []*Tool) []*Tool {
-	marked := make([]*Tool, 0, len(tools))
-	for _, tool := range tools {
-		cp := *tool
-		cp.Deferred = true
-		marked = append(marked, &cp)
-	}
-	return marked
-}
-
 // searchToolsTool and removeToolsTool are the synthesized tools a deferred
 // binding adds to the request: they activate and deactivate deferred tools.
 // Both are offered only when deferred tools exist.
