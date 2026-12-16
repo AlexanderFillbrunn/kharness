@@ -42,7 +42,7 @@ type TaskSourceResult struct {
 // prefixes that ambiguity is real, not hypothetical.
 func CombineTaskSources(srcs ...TaskSourceResult) (common.TaskSet, common.TaskController, error) {
 	byPrefix := map[string]common.TaskController{}
-	var all []common.TaskMetadata
+	var all []common.Task
 	seen := map[string]bool{}
 	for _, src := range srcs {
 		if src.Prefix == "" {
@@ -95,7 +95,7 @@ func (s taskToolSet) All() []*mcp.Tool {
 // metadata. The metadata is plain data, so a kind can be declared in a
 // settings file; the provider-shaped tool is derived here, where the
 // provider's types live, rather than stored in the shared declaration.
-func toolFor(meta common.TaskMetadata) *mcp.Tool {
+func toolFor(meta common.Task) *mcp.Tool {
 	return &mcp.Tool{
 		Name:        meta.Name,
 		Description: meta.Description,

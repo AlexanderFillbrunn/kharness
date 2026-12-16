@@ -38,8 +38,8 @@ func TestSelectToolsMarksDeferredBindings(t *testing.T) {
 	if !agent.IsDeferredTool(all[1].Metadata) {
 		t.Fatalf("restart_deployment carries no deferred marker")
 	}
-	if value := all[1].Metadata.Meta[agent.DeferredToolMetaKey]; value != agent.DeferredMetaBinding {
-		t.Errorf("marker = %v, want %q", value, agent.DeferredMetaBinding)
+	if !all[1].Metadata.Deferred {
+		t.Error("restart_deployment carries no deferred marker")
 	}
 
 	// The source's tool is unchanged: the marker lives on the copy.

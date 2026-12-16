@@ -131,7 +131,7 @@ func selectTasks(src agent.TaskSourceResult, names []string) (agent.TaskSourceRe
 		}
 		keep[n] = true
 	}
-	var out []common.TaskMetadata
+	var out []common.Task
 	for _, m := range src.Tasks.All() {
 		bare := m.Name[len(src.Prefix)+1:]
 		if keep[bare] {

@@ -440,9 +440,9 @@ type stubTaskSource struct {
 	meta *common.TaskSetBuilder
 }
 
-func (s *stubTaskSource) All() []common.TaskMetadata {
+func (s *stubTaskSource) All() []common.Task {
 	names := s.meta.Names()
-	kinds := make([]common.TaskMetadata, 0, len(names))
+	kinds := make([]common.Task, 0, len(names))
 	for _, name := range names {
 		if meta, ok := s.meta.Get(name); ok {
 			kinds = append(kinds, meta)
@@ -451,7 +451,7 @@ func (s *stubTaskSource) All() []common.TaskMetadata {
 	return kinds
 }
 
-func (s *stubTaskSource) Get(name string) (common.TaskMetadata, bool) { return s.meta.Get(name) }
+func (s *stubTaskSource) Get(name string) (common.Task, bool) { return s.meta.Get(name) }
 
 func (s *stubTaskSource) Start(_ context.Context, _ string, ref common.TaskRef, _ any) (*common.TaskLaunch, error) {
 	return &common.TaskLaunch{ExternalRef: ref.ID}, nil
@@ -485,7 +485,7 @@ func (l *countingLLM) StreamResponse(ctx context.Context, t *history.ModelTransc
 func TestPooledWiresTaskReportsToItsQueue(t *testing.T) {
 	llm := &countingLLM{fakeLLM: fakeLLM{reply: &agent.LLMResponse{ModelID: "fake", Content: "the audit found 3 things"}}}
 	registry := common.NewTaskSetBuilder()
-	if err := registry.Add(common.TaskMetadata{Name: "audit", Description: "audit the cluster"}); err != nil {
+	if err := registry.Add(common.Task{Name: "audit", Description: "audit the cluster"}); err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}
 	spec := testSpec()

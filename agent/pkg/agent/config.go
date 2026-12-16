@@ -111,7 +111,7 @@ func WithTasks(tasks common.TaskSet, controller common.TaskController) AgentOpti
 		if tasks == nil || len(tasks.All()) == 0 {
 			return errors.New("tasks need a set with metadata to offer")
 		}
-		var all []common.TaskMetadata
+		var all []common.Task
 		if a.tasks != nil {
 			all = a.tasks.All()
 		}

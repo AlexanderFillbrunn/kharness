@@ -17,7 +17,7 @@ func promptTestAgent(t *testing.T, cfg *AgentConfig) *AgentLoop {
 	if err := registry.RegisterTool(MarkDeferredTool(&mcp.Tool{Name: "scale", Description: "deferred"}, DeferredMetaBinding), nil); err != nil {
 		t.Fatalf("register deferred: %v", err)
 	}
-	tasks := &fakeTaskSource{kinds: map[string]common.TaskMetadata{"auditor": {Name: "auditor", Description: "audit the cluster"}}}
+	tasks := &fakeTaskSource{kinds: map[string]common.Task{"auditor": {Name: "auditor", Description: "audit the cluster"}}}
 	a, err := NewAgentLoop(cfg, WithTools(regTools(t, registry)),
 		WithSkills(skillSlice(testSkillSet())),
 		WithTasks(registryTasks(tasks), nil),

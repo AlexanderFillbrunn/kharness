@@ -702,13 +702,13 @@ func TestAFreshCallIsNotTreatedAsAbandoned(t *testing.T) {
 	if err := registry.RegisterTool(&mcp.Tool{Name: "list_pods"}, nil); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if SafeToRepeat(&mcp.Tool{Name: "list_pods"}) {
+	if SafeToRepeat(common.ToolMetadata{Name: "list_pods"}) {
 		t.Error("a tool with no annotations reads as safe to repeat")
 	}
-	if SafeToRepeat(nil) {
+	if SafeToRepeat(common.ToolMetadata{}) {
 		t.Error("no tool at all reads as safe to repeat")
 	}
-	if !SafeToRepeat(&mcp.Tool{Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}) {
+	if !SafeToRepeat(common.ToolMetadata{Annotations: common.ToolAnnotations{ReadOnlyHint: true}}) {
 		t.Error("a read-only tool reads as unsafe to repeat")
 	}
 }

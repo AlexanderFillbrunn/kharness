@@ -63,24 +63,24 @@ func (c *fakeController) ProvideInput(_ context.Context, addr common.TaskAddress
 // fakeTaskSource is one fake task source: the kinds it holds, and the
 // controller that starts and reaches them.
 type fakeTaskSource struct {
-	kinds map[string]common.TaskMetadata
+	kinds map[string]common.Task
 	common.TaskController
 }
 
-func (s *fakeTaskSource) All() []common.TaskMetadata {
+func (s *fakeTaskSource) All() []common.Task {
 	names := make([]string, 0, len(s.kinds))
 	for name := range s.kinds {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	all := make([]common.TaskMetadata, 0, len(names))
+	all := make([]common.Task, 0, len(names))
 	for _, name := range names {
 		all = append(all, s.kinds[name])
 	}
 	return all
 }
 
-func (s *fakeTaskSource) Get(name string) (common.TaskMetadata, bool) {
+func (s *fakeTaskSource) Get(name string) (common.Task, bool) {
 	meta, ok := s.kinds[name]
 	return meta, ok
 }
@@ -100,9 +100,9 @@ func registryTasks(r common.TaskSet) common.TaskSet {
 // started and reached through the controller given.
 func taskSourceWith(t *testing.T, controller common.TaskController, names ...string) *fakeTaskSource {
 	t.Helper()
-	kinds := make(map[string]common.TaskMetadata, len(names))
+	kinds := make(map[string]common.Task, len(names))
 	for _, name := range names {
-		kinds[name] = common.TaskMetadata{Name: name}
+		kinds[name] = common.Task{Name: name}
 	}
 	return &fakeTaskSource{kinds: kinds, TaskController: controller}
 }
@@ -141,7 +141,7 @@ func TestAnEmptySourceOffersNothing(t *testing.T) {
 func TestATaskCannotTakeTheNameOfTheToolsThatAddressTasks(t *testing.T) {
 	registry := common.NewTaskSetBuilder()
 	for _, name := range []string{events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName} {
-		if err := registry.Add(common.TaskMetadata{Name: name}); err == nil {
+		if err := registry.Add(common.Task{Name: name}); err == nil {
 			t.Fatalf("a task was registered under the reserved name %s", name)
 		}
 	}
@@ -194,7 +194,7 @@ func TestTheModelIsOfferedToolsAndTasksTogether(t *testing.T) {
 // records the launch as failed, and no tool call or result is written.
 func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 	tasks := common.NewTaskSetBuilder()
-	if err := tasks.Add(common.TaskMetadata{Name: "auditor", Description: "audits"}); err != nil {
+	if err := tasks.Add(common.Task{Name: "auditor", Description: "audits"}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 	llm := &scriptedLLM{replies: []*LLMResponse{
@@ -486,7 +486,7 @@ func TestTaskStartProjectsAsTheOriginalCall(t *testing.T) {
 func TestTheInvokeCarriesTheKindsTrailCaps(t *testing.T) {
 	controller := &fakeController{}
 	tasks := &fakeTaskSource{
-		kinds: map[string]common.TaskMetadata{"auditor": {
+		kinds: map[string]common.Task{"auditor": {
 			Name: "auditor", InResultTrail: 3, InResultTrailChars: 200, InResultTrailHeader: true,
 		}},
 		TaskController: controller,

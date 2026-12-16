@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"io/fs"
 	"os"
@@ -27,10 +28,10 @@ const (
 // returning matching lines with file and line number, truncated.
 func grepTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
+		Metadata: common.ToolMetadata{
 			Name:        "grep",
 			Description: `Search file contents for a pattern. Returns matching lines with file paths and line numbers. Output is truncated to 100 matches or 50KB (whichever is hit first). Long lines are truncated to 500 chars.`,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+			Annotations: common.ToolAnnotations{ReadOnlyHint: true},
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -120,10 +121,10 @@ func grepTool(cwd string) *agent.Tool {
 // findTool mirrors Pi's find tool: find files by name pattern under path.
 func findTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
+		Metadata: common.ToolMetadata{
 			Name:        "find",
 			Description: `Find files by name pattern under a directory. Returns matching file paths sorted.`,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+			Annotations: common.ToolAnnotations{ReadOnlyHint: true},
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -175,10 +176,10 @@ func findTool(cwd string) *agent.Tool {
 // lsTool mirrors Pi's ls tool: list a directory, dirs first, with sizes.
 func lsTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
+		Metadata: common.ToolMetadata{
 			Name:        "ls",
 			Description: `List directory contents. Shows files and directories with sizes, directories first.`,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+			Annotations: common.ToolAnnotations{ReadOnlyHint: true},
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

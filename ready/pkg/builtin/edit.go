@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"os"
 	"strings"
@@ -16,7 +17,7 @@ import (
 // replace_all set, every match is replaced.
 func editTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
+		Metadata: common.ToolMetadata{
 			Name:        "edit",
 			Description: "Make precise file edits with exact text replacement. old_string must match exactly; with multiple matches it fails unless replace_all is set.",
 			InputSchema: map[string]any{

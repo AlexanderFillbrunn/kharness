@@ -135,7 +135,7 @@ func TestA2AStartsRemoteTasks(t *testing.T) {
 	if !found {
 		t.Fatalf("task tools = %v, want the card's research skill", names)
 	}
-	var meta common.TaskMetadata
+	var meta common.Task
 	for _, task := range agent.tasks.All() {
 		if task.Name == "remote/research" {
 			meta = task
@@ -332,7 +332,7 @@ func TestA2AUnreachableFailsBuild(t *testing.T) {
 func TestA2ATaskNameCollisionFailsBuild(t *testing.T) {
 	fx := newA2AFixture(t)
 	local := common.NewTaskSetBuilder()
-	if err := local.Add(common.TaskMetadata{Name: "remote/research"}); err != nil {
+	if err := local.Add(common.Task{Name: "remote/research"}); err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}
 	_ = &scriptedLLM{}

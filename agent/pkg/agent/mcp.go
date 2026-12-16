@@ -201,7 +201,7 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	for _, meta := range provider.tools {
 		meta := meta
 		tools = append(tools, &Tool{
-			Metadata: meta,
+			Metadata: toolMetaFromMCP(meta),
 			Invoke: func(ctx context.Context, args any) (ToolOutcome, error) {
 				return provider.invoke(ctx, meta.Name, args)
 			},

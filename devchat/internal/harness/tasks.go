@@ -45,7 +45,7 @@ type localTasks struct {
 
 	// defs holds the metadata of each running task's kind, keyed by task
 	// ID, so the coalescer can resolve the class a notification names.
-	defs map[string]common.TaskMetadata
+	defs map[string]common.Task
 
 	// coalescer is this controller's buffer: notifications of each AsMessage
 	// class are coalesced per task, and past the kind's event limit demoted.
@@ -82,7 +82,7 @@ const auditTaskName = "audit_namespaces"
 func newLocalTasks(options ...ingress.CoalesceOption) (*localTasks, error) {
 	l := &localTasks{
 		running:   map[string]*localTask{},
-		defs:      map[string]common.TaskMetadata{},
+		defs:      map[string]common.Task{},
 		coalescer: ingress.NewCoalescer(options...),
 		meta:      common.NewTaskSetBuilder(),
 		starters:  map[string]func(common.TaskRef, any) error{},
@@ -90,7 +90,7 @@ func newLocalTasks(options ...ingress.CoalesceOption) (*localTasks, error) {
 	// The declaration is plain metadata — the agent generates the model-facing
 	// tool from it — and the launch is the harness's own, since the task runs
 	// in this process.
-	if err := l.meta.Add(common.TaskMetadata{
+	if err := l.meta.Add(common.Task{
 		Name: auditTaskName,
 		Description: "Audit every namespace for problems. This takes a while, runs on its own, " +
 			"and will ask which namespace to look at in detail.",
@@ -121,12 +121,12 @@ func newLocalTasks(options ...ingress.CoalesceOption) (*localTasks, error) {
 }
 
 // All returns every kind this source holds, in a fixed order.
-func (l *localTasks) All() []common.TaskMetadata {
+func (l *localTasks) All() []common.Task {
 	return l.set.All()
 }
 
 // Get returns one kind of task by name.
-func (l *localTasks) Get(name string) (common.TaskMetadata, bool) {
+func (l *localTasks) Get(name string) (common.Task, bool) {
 	return l.set.Get(name)
 }
 
@@ -337,15 +337,15 @@ func taskResolverOf(src common.TaskSet) agent.TaskResolver { return localTaskRes
 
 type localTaskResolver struct{ src common.TaskSet }
 
-func (l localTaskResolver) Resolve(_ context.Context, _, name string) (*common.TaskMetadata, error) {
+func (l localTaskResolver) Resolve(_ context.Context, _, name string) (*common.Task, error) {
 	meta, ok := l.src.Get(name)
 	if !ok {
 		return nil, fmt.Errorf("task %s not held by local", name)
 	}
 	return &meta, nil
 }
-func (l localTaskResolver) All(_ context.Context) ([]*common.TaskMetadata, error) {
-	var out []*common.TaskMetadata
+func (l localTaskResolver) All(_ context.Context) ([]*common.Task, error) {
+	var out []*common.Task
 	for _, m := range l.src.All() {
 		t, err := l.Resolve(context.Background(), "", m.Name)
 		if err != nil {
@@ -355,7 +355,7 @@ func (l localTaskResolver) All(_ context.Context) ([]*common.TaskMetadata, error
 	}
 	return out, nil
 }
-func (l localTaskResolver) ResolveFrom(ctx context.Context, _ string) ([]*common.TaskMetadata, error) {
+func (l localTaskResolver) ResolveFrom(ctx context.Context, _ string) ([]*common.Task, error) {
 	return l.All(ctx)
 }
 
@@ -365,7 +365,7 @@ func taskResolverTasks(l agent.TaskResolver) common.TaskSet {
 	if err != nil {
 		return nil
 	}
-	metas := make([]common.TaskMetadata, 0, len(tasks))
+	metas := make([]common.Task, 0, len(tasks))
 	for _, t := range tasks {
 		metas = append(metas, *t)
 	}

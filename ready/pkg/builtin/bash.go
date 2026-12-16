@@ -3,6 +3,7 @@ package builtin
 import (
 	"bytes"
 	"context"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"os/exec"
 	"time"
@@ -19,7 +20,7 @@ const bashMaxOutputBytes = 50 * 1024
 // capture stdout+stderr, truncate the output.
 func bashTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
+		Metadata: common.ToolMetadata{
 			Name:        "bash",
 			Description: "Execute a shell command. Use for running tests, builds, git, etc. Output is truncated to 50KB.",
 			InputSchema: map[string]any{

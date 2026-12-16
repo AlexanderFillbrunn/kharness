@@ -120,7 +120,7 @@ func TestLoadSkillToolCarriesTheSkillNames(t *testing.T) {
 	if !ReadOnly(tool.Metadata) || !SafeToRepeat(tool.Metadata) {
 		t.Error("load_skill is not declared read-only and safe to repeat")
 	}
-	schema := tool.Metadata.InputSchema.(map[string]any)
+	schema := tool.Metadata.InputSchema
 	name := schema["properties"].(map[string]any)["name"].(map[string]any)
 	enum := name["enum"].([]any)
 	got := make([]string, 0, len(enum))

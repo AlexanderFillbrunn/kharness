@@ -193,7 +193,7 @@ func SelectTools(ctx context.Context, bindings []ToolBinding, resolver agent.Too
 		seen[name] = true
 		if ref.Deferred {
 			cp := *tool
-			cp.Metadata = agent.MarkDeferredTool(tool.Metadata, agent.DeferredMetaBinding)
+			cp.Metadata.Deferred = true
 			tool = &cp
 		}
 		out = append(out, tool)
@@ -240,7 +240,7 @@ func SelectSkills(ctx context.Context, bindings []SkillBinding, resolver agent.S
 // SelectTasks resolves the task kinds a definition names through the loader,
 // with the same refusal rules as SelectTools.
 func SelectTasks(ctx context.Context, bindings []TaskBinding, resolver agent.TaskResolver) (common.TaskSet, error) {
-	var out []common.TaskMetadata
+	var out []common.Task
 	seen := map[string]bool{}
 	for _, ref := range bindings {
 		meta, err := resolver.Resolve(ctx, ref.Source, ref.Name)

@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 // an existing file, and reports the outcome as text.
 func writeTool(cwd string) *agent.Tool {
 	return &agent.Tool{
-		Metadata: &mcp.Tool{
+		Metadata: common.ToolMetadata{
 			Name:        "write",
 			Description: "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.",
 			InputSchema: map[string]any{

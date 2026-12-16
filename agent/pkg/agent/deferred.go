@@ -8,6 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
@@ -29,11 +30,9 @@ const (
 	DeferredMetaActivated = "activated"
 )
 
-// IsDeferredTool reports whether the tool carries the deferred marker, whatever
-// its value.
-func IsDeferredTool(tool *mcp.Tool) bool {
-	_, ok := deferredMetaValue(tool)
-	return ok
+// IsDeferredTool reports whether the tool declaration marks the tool deferred.
+func IsDeferredTool(meta common.ToolMetadata) bool {
+	return meta.Deferred
 }
 
 func deferredMetaValue(tool *mcp.Tool) (string, bool) {
@@ -67,7 +66,7 @@ func DeferredTools(tools []*Tool) []*Tool {
 	marked := make([]*Tool, 0, len(tools))
 	for _, tool := range tools {
 		cp := *tool
-		cp.Metadata = MarkDeferredTool(tool.Metadata, DeferredMetaBinding)
+		cp.Metadata.Deferred = true
 		marked = append(marked, &cp)
 	}
 	return marked
@@ -121,7 +120,7 @@ func (a AgentLoop) deferredTools() []*mcp.Tool {
 	var deferred []*mcp.Tool
 	for _, tool := range a.toolsOrNil() {
 		if IsDeferredTool(tool.Metadata) {
-			deferred = append(deferred, tool.Metadata)
+			deferred = append(deferred, mcpToolFor(tool.Metadata))
 		}
 	}
 	return deferred
@@ -135,14 +134,14 @@ func (a AgentLoop) deferredTools() []*mcp.Tool {
 func (a AgentLoop) requestTools(state *agentState) []*mcp.Tool {
 	var all []*mcp.Tool
 	for _, t := range a.toolsOrNil() {
-		all = append(all, t.Metadata)
+		all = append(all, mcpToolFor(t.Metadata))
 	}
 	all = append(all, taskToolSet{a.tasks}.All()...)
 	all = append(all, interruptToolSet{a.interruptSpecs}.All()...)
 	var top []*mcp.Tool
 	var deferred []*mcp.Tool
 	for _, tool := range all {
-		if IsDeferredTool(tool) {
+		if _, ok := deferredMetaValue(tool); ok {
 			deferred = append(deferred, tool)
 		} else {
 			top = append(top, tool)

@@ -1,53 +1,18 @@
 package agent
 
-import ()
+import (
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
+)
 
 // ToolSet is what the agent runs on: the tools a request offers the model, and
-// the lookup a call by name goes through. The items carry their behavior, so
-// Get returns something callable, not just metadata. Built by the resolver
-// from the bindings a definition names — see the catalog's SelectTools.
-type ToolSet interface {
-	// All returns every tool, in a fixed order, so that two requests built
-	// from the same set carry the same prefix.
-	All() []*Tool
-	// Get returns one tool by name.
-	Get(name string) (*Tool, bool)
-}
+// the lookup a call by name goes through.
+type ToolSet = common.Set[*Tool]
 
 // NewToolSet presents a plain slice as a ToolSet.
-func NewToolSet(tools []*Tool) ToolSet { return toolSetOf(tools) }
-
-type toolSetOf []*Tool
-
-func (s toolSetOf) All() []*Tool { return s }
-
-func (s toolSetOf) Get(name string) (*Tool, bool) {
-	for _, t := range s {
-		if t.Metadata.Name == name {
-			return t, true
-		}
-	}
-	return nil, false
-}
+func NewToolSet(tools []*Tool) ToolSet { return common.NewSet(tools) }
 
 // SkillSet is the skills the agent's load_skill tool answers from.
-type SkillSet interface {
-	All() []*Skill
-	Get(name string) (*Skill, bool)
-}
+type SkillSet = common.Set[*Skill]
 
 // NewSkillSet presents a plain slice as a SkillSet.
-func NewSkillSet(skills []*Skill) SkillSet { return skillSetOf(skills) }
-
-type skillSetOf []*Skill
-
-func (s skillSetOf) All() []*Skill { return s }
-
-func (s skillSetOf) Get(name string) (*Skill, bool) {
-	for _, sk := range s {
-		if sk.Name == name {
-			return sk, true
-		}
-	}
-	return nil, false
-}
+func NewSkillSet(skills []*Skill) SkillSet { return common.NewSet(skills) }

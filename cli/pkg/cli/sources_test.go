@@ -3,9 +3,8 @@ package cli
 import (
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
 func cliFileWith(mcpNames, a2aNames []string) *CLIFile {
@@ -84,7 +83,7 @@ func TestSelectToolsFiltersByBinding(t *testing.T) {
 	}
 }
 
-func toolMeta(name string) *mcp.Tool { return &mcp.Tool{Name: name} }
+func toolMeta(name string) common.ToolMetadata { return common.ToolMetadata{Name: name} }
 
 func toolNamesOf(tools []*agent.Tool) []string {
 	var out []string
