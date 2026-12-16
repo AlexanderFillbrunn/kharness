@@ -90,7 +90,7 @@ func newLocalTasks(options ...ingress.CoalesceOption) (*localTasks, error) {
 	// The declaration is plain metadata — the agent generates the model-facing
 	// tool from it — and the launch is the harness's own, since the task runs
 	// in this process.
-	if err := l.meta.RegisterTask(common.TaskMetadata{
+	if err := l.meta.Add(common.TaskMetadata{
 		Name: auditTaskName,
 		Description: "Audit every namespace for problems. This takes a while, runs on its own, " +
 			"and will ask which namespace to look at in detail.",

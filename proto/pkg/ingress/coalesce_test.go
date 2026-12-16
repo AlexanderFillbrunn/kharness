@@ -24,7 +24,7 @@ func coalesceRegistry(t *testing.T, window time.Duration, options ...common.Task
 		"fold":     {Visibility: events.LLMVisibilityInResult},
 	}
 	options = append([]common.TaskOption{common.WithNotificationClasses(classes)}, options...)
-	err := registry.RegisterTask(common.TaskMetadata{Name: "auditor"}, options...)
+	err := registry.Add(common.TaskMetadata{Name: "auditor"}, options...)
 	if err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}

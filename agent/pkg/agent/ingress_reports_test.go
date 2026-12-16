@@ -3,11 +3,12 @@ package agent_test
 import (
 	"context"
 	"errors"
-	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 
 	"fillbrunn.ai/kube-agent/agent/pkg/agent"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
@@ -154,7 +155,7 @@ func (e *recordingEnqueuer) refs() []common.ArcRef {
 func taskRegistry(t *testing.T) *common.TaskSetBuilder {
 	t.Helper()
 	registry := common.NewTaskSetBuilder()
-	err := registry.RegisterTask(common.TaskMetadata{Name: "auditor"},
+	err := registry.Add(common.TaskMetadata{Name: "auditor"},
 		common.WithNotificationClasses(map[string]common.NotificationClass{
 			"progress": {Visibility: events.LLMVisibilityAsMessage, GroupWindow: time.Hour},
 			"detail":   {Visibility: events.LLMVisibilityNone},

@@ -3,12 +3,13 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+
+	"fillbrunn.ai/kube-agent/inmeminfra/pkg/inmeminfra"
 
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
@@ -331,7 +332,7 @@ func TestA2AUnreachableFailsBuild(t *testing.T) {
 func TestA2ATaskNameCollisionFailsBuild(t *testing.T) {
 	fx := newA2AFixture(t)
 	local := common.NewTaskSetBuilder()
-	if err := local.RegisterTask(common.TaskMetadata{Name: "remote/research"}); err != nil {
+	if err := local.Add(common.TaskMetadata{Name: "remote/research"}); err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}
 	_ = &scriptedLLM{}

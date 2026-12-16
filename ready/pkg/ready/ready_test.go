@@ -485,7 +485,7 @@ func (l *countingLLM) StreamResponse(ctx context.Context, t *history.ModelTransc
 func TestPooledWiresTaskReportsToItsQueue(t *testing.T) {
 	llm := &countingLLM{fakeLLM: fakeLLM{reply: &agent.LLMResponse{ModelID: "fake", Content: "the audit found 3 things"}}}
 	registry := common.NewTaskSetBuilder()
-	if err := registry.RegisterTask(common.TaskMetadata{Name: "audit", Description: "audit the cluster"}); err != nil {
+	if err := registry.Add(common.TaskMetadata{Name: "audit", Description: "audit the cluster"}); err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}
 	spec := testSpec()

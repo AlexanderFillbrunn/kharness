@@ -302,8 +302,8 @@ func (r *TaskSetBuilder) Build() TaskSet {
 	return NewTaskSet(r.All())
 }
 
-// RegisterTask adds one kind of task's metadata, validating it: a name, no duplicate, not a reserved task tool name, and notification classes with a visibility.
-func (r *TaskSetBuilder) RegisterTask(meta TaskMetadata, options ...TaskOption) error {
+// Add adds one kind of task's metadata, validating it: a name, no duplicate, not a reserved task tool name, and notification classes with a visibility.
+func (r *TaskSetBuilder) Add(meta TaskMetadata, options ...TaskOption) error {
 	if meta.Name == "" {
 		return errors.New("a task needs a name")
 	}
