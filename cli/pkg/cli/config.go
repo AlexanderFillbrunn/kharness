@@ -46,9 +46,18 @@ type InterruptSpec struct {
 type CLIFile struct {
 	MCPServers []MCPServer `yaml:"mcp_servers"`
 	A2AAgents  []A2AAgent  `yaml:"a2a_agents"`
+	// A2ACallback selects how remote A2A agents report task progress:
+	// in_process (default, loopback webhook), api (public api_url) or stream.
+	A2ACallback A2ACallbackConfig `yaml:"a2a_callback,omitempty"`
 	// ModelSourcesRaw carries the raw model_sources document for
 	// catalog.ParseModelCatalog.
 	ModelSourcesRaw yaml.Node `yaml:"model_sources"`
+}
+
+// A2ACallbackConfig mirrors agent.A2ACallback's file shape.
+type A2ACallbackConfig struct {
+	Mode   string `yaml:"mode,omitempty"`
+	APIURL string `yaml:"api_url,omitempty"`
 }
 
 // MCPServer mirrors the agent's MCPServerConfig file shape: one MCP server

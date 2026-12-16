@@ -331,7 +331,7 @@ func (l *localTasks) report(ref common.TaskRef, report ingress.TaskReport) {
 
 // taskResolverOf adapts the local task runner's kind registry to
 // agent.TaskResolver as the single "local" source. The runner's controller
-// side reaches the tasks at run time via WithTaskController/WithAgentTaskController.
+// side reaches the tasks at run time via the FileResolver's task controller.
 func taskResolverOf(src common.TaskSet) agent.TaskResolver { return localTaskResolver{src} }
 
 type localTaskResolver struct{ src common.TaskSet }

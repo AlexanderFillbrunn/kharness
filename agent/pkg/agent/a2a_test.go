@@ -21,13 +21,15 @@ import (
 type a2aFixture struct {
 	server *httptest.Server
 
-	mu       sync.Mutex
-	calls    []string
-	lastSend map[string]any
-	cancelID string
-	auth     string
-	auths    []string
-	tenant   string
+	mu        sync.Mutex
+	calls     []string
+	lastSend  map[string]any
+	cancelID  string
+	pushURL   string
+	streaming bool
+	auth      string
+	auths     []string
+	tenant    string
 }
 
 func newA2AFixture(t *testing.T) *a2aFixture {
@@ -69,11 +71,56 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 		_ = json.Unmarshal(req.Params, &params)
 		f.mu.Lock()
 		f.calls = append(f.calls, req.Method)
+		streaming := f.streaming && req.Method == "message/stream"
+		if streaming {
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "text/event-stream")
+			ev := func(state string, final bool) {
+				raw, _ := json.Marshal(map[string]any{
+					"jsonrpc": "2.0", "id": "1",
+					"result": map[string]any{
+						"kind": "status-update", "taskId": "srv-task-1", "contextId": "ctx-1",
+						"status": map[string]any{"state": state}, "final": final,
+					},
+				})
+				_, _ = w.Write([]byte("data: " + string(raw) + "\n\n"))
+				if fl, ok := w.(http.Flusher); ok {
+					fl.Flush()
+				}
+			}
+			ev("working", false)
+			ev("completed", true)
+			return
+		}
+		if false {
+			w.Header().Set("Content-Type", "text/event-stream")
+			ev := func(state string, final bool) {
+				raw, _ := json.Marshal(map[string]any{
+					"jsonrpc": "2.0", "id": "1",
+					"result": map[string]any{
+						"kind": "status-update", "taskId": "srv-task-1", "contextId": "ctx-1",
+						"status": map[string]any{"state": state}, "final": final,
+					},
+				})
+				_, _ = w.Write([]byte("data: " + string(raw) + "\n\n"))
+				if f, ok := w.(http.Flusher); ok {
+					f.Flush()
+				}
+			}
+			ev("working", false)
+			ev("completed", true)
+			return
+		}
 		if req.Method == "message/send" {
 			f.lastSend, _ = params["message"].(map[string]any)
 		}
 		if req.Method == "tasks/cancel" {
 			f.cancelID, _ = params["id"].(string)
+		}
+		if req.Method == "tasks/pushNotificationConfig/set" {
+			if cfg, ok := params["pushNotificationConfig"].(map[string]any); ok {
+				f.pushURL, _ = cfg["url"].(string)
+			}
 		}
 		f.mu.Unlock()
 
@@ -89,6 +136,8 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 				"kind": "task", "id": "srv-task-1",
 				"status": map[string]any{"state": "canceled"},
 			}
+		case "tasks/pushNotificationConfig/set":
+			result = params
 		default:
 			result = map[string]any{}
 		}

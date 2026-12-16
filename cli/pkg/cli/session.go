@@ -185,6 +185,15 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 		return ExitUsage
 	}
 	secrets := common.SecretStore(common.EnvSecretStore{})
+	callback, err := a2aCallback(cfg.cliFile.A2ACallback)
+	if err != nil {
+		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+		return ExitUsage
+	}
+	webhook, webhookCleanup := startA2AWebhook(ctx, callback, h, persistor, stderr)
+	if webhookCleanup != nil {
+		defer webhookCleanup()
+	}
 	mcpServers, err := selectedMCPServers(cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
@@ -222,6 +231,9 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 	for _, a := range a2aAgents {
 		src, err := agent.A2ASource(ctx, secrets, agent.A2AConfig{
 			Name: a.Name, BaseURL: a.BaseURL, AuthKey: a.AuthKey, Headers: a.Headers,
+			Callback:   callback,
+			WebhookURL: webhook,
+			StreamSink: a2aStreamSink(persistor),
 		})
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)

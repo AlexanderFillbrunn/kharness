@@ -63,7 +63,7 @@ func (c *CatalogResolver) ResolveAgent(ctx context.Context, agentID string) (age
 	if def.Model == "" {
 		return agent.AgentSpec{}, fmt.Errorf("the definition of agent %q names no model to ask", agentID)
 	}
-	spec, err := buildSpec(ctx, *def, c.tools, c.skills, c.tasks, c.modelCatalog, c.secrets, c.options...)
+	spec, err := buildSpec(ctx, *def, c.tools, c.skills, c.tasks, c.modelCatalog, c.secrets, nil, c.options...)
 	if err != nil {
 		return agent.AgentSpec{}, fmt.Errorf("the agent %q does not build: %w", agentID, err)
 	}
