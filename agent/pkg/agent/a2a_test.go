@@ -330,7 +330,7 @@ func TestA2AUnreachableFailsBuild(t *testing.T) {
 // A remote skill whose name a local task kind already took fails the build.
 func TestA2ATaskNameCollisionFailsBuild(t *testing.T) {
 	fx := newA2AFixture(t)
-	local := common.NewTaskRegistry()
+	local := common.NewTaskSetBuilder()
 	if err := local.RegisterTask(common.TaskMetadata{Name: "remote/research"}); err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}

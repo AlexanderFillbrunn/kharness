@@ -138,7 +138,7 @@ func TestAnEmptySourceOffersNothing(t *testing.T) {
 }
 
 func TestATaskCannotTakeTheNameOfTheToolsThatAddressTasks(t *testing.T) {
-	registry := common.NewTaskRegistry()
+	registry := common.NewTaskSetBuilder()
 	for _, name := range []string{events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName} {
 		if err := registry.RegisterTask(common.TaskMetadata{Name: name}); err == nil {
 			t.Fatalf("a task was registered under the reserved name %s", name)
@@ -192,7 +192,7 @@ func TestTheModelIsOfferedToolsAndTasksTogether(t *testing.T) {
 // controller cannot start anything: the invoke is recorded, the launch-result event
 // records the launch as failed, and no tool call or result is written.
 func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
-	tasks := common.NewTaskRegistry()
+	tasks := common.NewTaskSetBuilder()
 	if err := tasks.RegisterTask(common.TaskMetadata{Name: "auditor", Description: "audits"}); err != nil {
 		t.Fatalf("register: %v", err)
 	}

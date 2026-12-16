@@ -437,7 +437,7 @@ func stubTasks(src *stubTaskSource) common.TaskSet {
 // kind's metadata and launches tasks by recording nothing — the launch is
 // under way by definition.
 type stubTaskSource struct {
-	meta *common.TaskRegistry
+	meta *common.TaskSetBuilder
 }
 
 func (s *stubTaskSource) All() []common.TaskMetadata {
@@ -484,7 +484,7 @@ func (l *countingLLM) StreamResponse(ctx context.Context, t *history.ModelTransc
 // by whoever reported.
 func TestPooledWiresTaskReportsToItsQueue(t *testing.T) {
 	llm := &countingLLM{fakeLLM: fakeLLM{reply: &agent.LLMResponse{ModelID: "fake", Content: "the audit found 3 things"}}}
-	registry := common.NewTaskRegistry()
+	registry := common.NewTaskSetBuilder()
 	if err := registry.RegisterTask(common.TaskMetadata{Name: "audit", Description: "audit the cluster"}); err != nil {
 		t.Fatalf("RegisterTask: %v", err)
 	}

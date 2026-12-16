@@ -151,9 +151,9 @@ func (e *recordingEnqueuer) refs() []common.ArcRef {
 
 // taskRegistry declares the one kind of task the fixtures run, with a
 // coalescible AsMessage class and a None class.
-func taskRegistry(t *testing.T) *common.TaskRegistry {
+func taskRegistry(t *testing.T) *common.TaskSetBuilder {
 	t.Helper()
-	registry := common.NewTaskRegistry()
+	registry := common.NewTaskSetBuilder()
 	err := registry.RegisterTask(common.TaskMetadata{Name: "auditor"},
 		common.WithNotificationClasses(map[string]common.NotificationClass{
 			"progress": {Visibility: events.LLMVisibilityAsMessage, GroupWindow: time.Hour},

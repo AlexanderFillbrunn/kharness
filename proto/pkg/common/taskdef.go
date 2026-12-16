@@ -284,20 +284,26 @@ type MetadataSource interface {
 	Get(name string) (TaskMetadata, bool)
 }
 
-// TaskRegistry holds the metadata of every kind of task, keyed by name. It is
-// written before any run begins, so one can be shared by every package in a
-// process — the agent and the ingress each hold a reference to the same one.
-type TaskRegistry struct {
+// TaskSetBuilder accumulates the metadata of every kind of task, keyed by
+// name: the write side of a TaskSet. It is filled before any run begins, so one
+// can be shared by every package in a process — the agent and the ingress each
+// hold a reference to the same built set.
+type TaskSetBuilder struct {
 	tasks map[string]TaskMetadata
 }
 
-// NewTaskRegistry returns an empty registry ready to take task metadata.
-func NewTaskRegistry() *TaskRegistry {
-	return &TaskRegistry{tasks: map[string]TaskMetadata{}}
+// NewTaskSetBuilder returns an empty builder ready to take task metadata.
+func NewTaskSetBuilder() *TaskSetBuilder {
+	return &TaskSetBuilder{tasks: map[string]TaskMetadata{}}
 }
 
-// RegisterTask adds one kind of task's metadata.
-func (r *TaskRegistry) RegisterTask(meta TaskMetadata, options ...TaskOption) error {
+// Build returns the accumulated metadata as a read-only TaskSet.
+func (r *TaskSetBuilder) Build() TaskSet {
+	return NewTaskSet(r.All())
+}
+
+// RegisterTask adds one kind of task's metadata, validating it: a name, no duplicate, not a reserved task tool name, and notification classes with a visibility.
+func (r *TaskSetBuilder) RegisterTask(meta TaskMetadata, options ...TaskOption) error {
 	if meta.Name == "" {
 		return errors.New("a task needs a name")
 	}
@@ -322,7 +328,7 @@ func (r *TaskRegistry) RegisterTask(meta TaskMetadata, options ...TaskOption) er
 }
 
 // Get returns one kind of task's metadata by name.
-func (r *TaskRegistry) Get(name string) (TaskMetadata, bool) {
+func (r *TaskSetBuilder) Get(name string) (TaskMetadata, bool) {
 	if r == nil {
 		return TaskMetadata{}, false
 	}
@@ -331,7 +337,7 @@ func (r *TaskRegistry) Get(name string) (TaskMetadata, bool) {
 }
 
 // Names returns every registered task name, in a fixed order.
-func (r *TaskRegistry) Names() []string {
+func (r *TaskSetBuilder) Names() []string {
 	if r == nil {
 		return nil
 	}
@@ -345,7 +351,7 @@ func (r *TaskRegistry) Names() []string {
 
 // All returns every registered kind's metadata, in the fixed order Names
 // gives, so a registry is a TaskSet as it stands.
-func (r *TaskRegistry) All() []TaskMetadata {
+func (r *TaskSetBuilder) All() []TaskMetadata {
 	if r == nil {
 		return nil
 	}
