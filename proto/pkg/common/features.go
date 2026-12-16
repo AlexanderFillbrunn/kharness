@@ -25,6 +25,24 @@ type Tool struct {
 // GetName implements Named.
 func (t *Tool) GetName() string { return t.Name }
 
+// SafeToRepeat reports whether running the tool twice with the same arguments
+// is as good as running it once. It answers from the tool's own annotations,
+// so a tool that declares neither hint is not safe to repeat.
+func (t Tool) SafeToRepeat() bool {
+	return t.Annotations.ReadOnlyHint || t.Annotations.IdempotentHint
+}
+
+// ReadOnly reports whether the tool declares that it only reads, so calls to
+// it may run beside each other. It answers from the tool's own annotations, so
+// a tool that declares no hint is not read-only.
+//
+// This is deliberately narrower than SafeToRepeat: an idempotent call may
+// still mutate, and two of those racing is what parallel waves exist to
+// prevent. See docs/PARALLEL-TOOLS.md.
+func (t Tool) ReadOnly() bool {
+	return t.Annotations.ReadOnlyHint
+}
+
 // ToolAnnotations are the hints the wire protocol also carries.
 type ToolAnnotations struct {
 	Title           string `json:"title,omitempty" yaml:"title,omitempty"`

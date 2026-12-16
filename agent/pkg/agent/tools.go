@@ -121,24 +121,6 @@ func (r *ToolRegistry) ResolveFrom(ctx context.Context, _ string) ([]*Tool, erro
 	return r.All(ctx)
 }
 
-// SafeToRepeat reports whether running a tool twice with the same arguments
-// is as good as running it once. It answers from the tool's own annotations,
-// so a tool that declares neither hint is not safe to repeat.
-func SafeToRepeat(t common.Tool) bool {
-	return t.Annotations.ReadOnlyHint || t.Annotations.IdempotentHint
-}
-
-// ReadOnly reports whether a tool declares that it only reads, so calls to it
-// may run beside each other. It answers from the tool's own annotations, so a
-// tool that declares no hint is not read-only.
-//
-// This is deliberately narrower than SafeToRepeat: an idempotent call may
-// still mutate, and two of those racing is what parallel waves exist to
-// prevent. See docs/PARALLEL-TOOLS.md.
-func ReadOnly(t common.Tool) bool {
-	return t.Annotations.ReadOnlyHint
-}
-
 // invokeHandler wraps an mcp.ToolHandler as a Tool's Invoke: the log holds
 // arguments as decoded JSON and a handler takes them raw.
 //

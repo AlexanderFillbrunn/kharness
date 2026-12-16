@@ -8,7 +8,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
 )
@@ -29,11 +28,6 @@ const (
 	// to the model because the arc's fold says it was activated.
 	DeferredMetaActivated = "activated"
 )
-
-// IsDeferredTool reports whether the tool declaration marks the tool deferred.
-func IsDeferredTool(t *common.Tool) bool {
-	return t.Deferred
-}
 
 func deferredMetaValue(tool *mcp.Tool) (string, bool) {
 	if tool == nil {
@@ -119,7 +113,7 @@ func removeToolsTool() *mcp.Tool {
 func (a AgentLoop) deferredTools() []*mcp.Tool {
 	var deferred []*mcp.Tool
 	for _, tool := range a.toolsOrNil() {
-		if IsDeferredTool(tool) {
+		if tool.Deferred {
 			deferred = append(deferred, mcpToolFor(*tool))
 		}
 	}

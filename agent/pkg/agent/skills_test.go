@@ -117,7 +117,7 @@ func TestLoadSkillToolCarriesTheSkillNames(t *testing.T) {
 	if !ok {
 		t.Fatal("load_skill is not registered")
 	}
-	if !ReadOnly(*tool) || !SafeToRepeat(*tool) {
+	if !tool.ReadOnly() || !tool.SafeToRepeat() {
 		t.Error("load_skill is not declared read-only and safe to repeat")
 	}
 	schema := tool.InputSchema
