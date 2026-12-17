@@ -1111,7 +1111,7 @@ func modelToolCall(call *ToolCall) ModelToolCall {
 // modelTaskCall renders a task's invoke as the tool call the model made to
 // start it: same name, same args, the task's ID as the call ID.
 func modelTaskCall(task *AsyncTask) ModelToolCall {
-	return ModelToolCall{ID: task.ID, Name: task.TaskName, Args: task.Args}
+	return ModelToolCall{ID: task.ID, Name: events.StartTaskToolPrefix + task.TaskName, Args: task.Args}
 }
 
 // taskStartResult renders a task's launch as the tool result the model saw

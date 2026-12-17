@@ -27,7 +27,7 @@ func (r *routedController) controllerForKind(kind string) (TaskController, error
 	// two (source, name) pairs produce is refused as a duplicate at build.
 	best := ""
 	for prefix := range r.byPrefix {
-		if prefix != "" && strings.HasPrefix(kind, prefix+"/") && len(prefix) > len(best) {
+		if prefix != "" && strings.HasPrefix(kind, prefix+SourceSeparator) && len(prefix) > len(best) {
 			best = prefix
 		}
 	}

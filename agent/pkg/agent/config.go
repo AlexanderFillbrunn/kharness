@@ -210,6 +210,9 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 
 	toolNames := map[string]bool{}
 	for _, t := range agent.toolsOrNil() {
+		if len(t.Name) > common.MaxToolNameLen {
+			return nil, fmt.Errorf("tool name %s is %d characters, over the %d limit", t.Name, len(t.Name), common.MaxToolNameLen)
+		}
 		toolNames[t.Name] = true
 	}
 	if agent.tasks != nil {
@@ -219,7 +222,7 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 				return nil, fmt.Errorf("%s is offered by two task sources", task.Name)
 			}
 			seen[task.Name] = true
-			if toolNames[task.Name] {
+			if toolNames[events.StartTaskToolPrefix+task.Name] {
 				return nil, fmt.Errorf("%s is registered as both a tool and a task", task.Name)
 			}
 		}

@@ -528,7 +528,7 @@ func TestBeforeTaskStartBlock(t *testing.T) {
 	controller := &fakeController{}
 	tasks := taskSourceWith(t, controller, "deploy_task")
 	llm := &scriptedLLM{replies: []*LLMResponse{
-		toolCallReply("call_1", "deploy_task", map[string]any{"env": "prod"}),
+		toolCallReply("call_1", events.StartTaskToolPrefix+"deploy_task", map[string]any{"env": "prod"}),
 		finalReply("not started"),
 	}}
 	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
@@ -596,7 +596,7 @@ func TestBeforeTaskStartAskThenApprovalStartsTask(t *testing.T) {
 	controller := &fakeController{}
 	tasks := taskSourceWith(t, controller, "deploy_task")
 	llm := &scriptedLLM{replies: []*LLMResponse{
-		toolCallReply("call_1", "deploy_task", map[string]any{"env": "prod"}),
+		toolCallReply("call_1", events.StartTaskToolPrefix+"deploy_task", map[string]any{"env": "prod"}),
 		finalReply("started"),
 	}}
 	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
@@ -1553,7 +1553,7 @@ func TestBeforeTaskStartResultRecordsTaskResult(t *testing.T) {
 	controller := &fakeController{}
 	tasks := taskSourceWith(t, controller, "deploy_task")
 	llm := &scriptedLLM{replies: []*LLMResponse{
-		toolCallReply("call_1", "deploy_task", map[string]any{"env": "prod"}),
+		toolCallReply("call_1", events.StartTaskToolPrefix+"deploy_task", map[string]any{"env": "prod"}),
 		finalReply("answered"),
 	}}
 	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
@@ -1612,7 +1612,7 @@ func TestBeforeTaskStartLaunchResultOverridesModelMessage(t *testing.T) {
 	controller := &fakeController{}
 	tasks := taskSourceWith(t, controller, "deploy_task")
 	llm := &scriptedLLM{replies: []*LLMResponse{
-		toolCallReply("call_1", "deploy_task", nil),
+		toolCallReply("call_1", events.StartTaskToolPrefix+"deploy_task", nil),
 		finalReply("ok"),
 	}}
 	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
@@ -1648,7 +1648,7 @@ func TestBeforeTaskStartLaunchResultIsError(t *testing.T) {
 	controller := &fakeController{}
 	tasks := taskSourceWith(t, controller, "deploy_task")
 	llm := &scriptedLLM{replies: []*LLMResponse{
-		toolCallReply("call_1", "deploy_task", nil),
+		toolCallReply("call_1", events.StartTaskToolPrefix+"deploy_task", nil),
 		finalReply("ok"),
 	}}
 	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
@@ -1691,7 +1691,7 @@ func TestBeforeTaskStartLaunchResultIsErrorSuppressesResult(t *testing.T) {
 	controller := &fakeController{}
 	tasks := taskSourceWith(t, controller, "deploy_task")
 	llm := &scriptedLLM{replies: []*LLMResponse{
-		toolCallReply("call_1", "deploy_task", nil),
+		toolCallReply("call_1", events.StartTaskToolPrefix+"deploy_task", nil),
 		finalReply("ok"),
 	}}
 	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
@@ -1729,7 +1729,7 @@ func TestBeforeTaskStartLaunchResultAloneLeavesEmptyResult(t *testing.T) {
 	controller := &fakeController{}
 	tasks := taskSourceWith(t, controller, "deploy_task")
 	llm := &scriptedLLM{replies: []*LLMResponse{
-		toolCallReply("call_1", "deploy_task", nil),
+		toolCallReply("call_1", events.StartTaskToolPrefix+"deploy_task", nil),
 		finalReply("ok"),
 	}}
 	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{
@@ -1774,7 +1774,7 @@ func TestBeforeTaskStartErrorNotShownToModel(t *testing.T) {
 	controller := &fakeController{}
 	tasks := taskSourceWith(t, controller, "deploy_task")
 	llm := &scriptedLLM{replies: []*LLMResponse{
-		toolCallReply("call_1", "deploy_task", nil),
+		toolCallReply("call_1", events.StartTaskToolPrefix+"deploy_task", nil),
 		finalReply("ok"),
 	}}
 	agent, err := NewAgentLoop(&AgentConfig{}, WithTasks(registryTasks(tasks), nil), WithHooks(Hooks{

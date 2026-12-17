@@ -237,9 +237,9 @@ func NewTaskSetBuilder() *TaskSetBuilder {
 }
 
 func validateTask(m Task) error {
-	if m.Name == events.CancelTaskToolName || m.Name == events.ProvideTaskInputToolName ||
-		m.Name == events.PollTaskStateToolName {
-		return fmt.Errorf("task name %s is one of the tools every task set offers", m.Name)
+	// The model-facing tool name carries the start-task prefix.
+	if n := len(events.StartTaskToolPrefix + m.Name); n > MaxToolNameLen {
+		return fmt.Errorf("task tool name %s is %d characters, over the %d limit", events.StartTaskToolPrefix+m.Name, n, MaxToolNameLen)
 	}
 	for class, classDef := range m.Notifications {
 		if classDef.Visibility == "" || !classDef.Visibility.Valid() {

@@ -42,6 +42,10 @@ const (
 // synthesized calls the projection renders for pushed task reports — so they
 // live here where every package that writes or reads the log can share them.
 const (
+	// StartTaskToolPrefix prefixes every task-launch tool's name, so a task
+	// kind never collides with the synthesized task-operation tools or an
+	// ordinary tool of the same name.
+	StartTaskToolPrefix      = "start_task_"
 	CancelTaskToolName       = "cancel_task"
 	ProvideTaskInputToolName = "provide_task_input"
 	PollTaskStateToolName    = "poll_task_state"

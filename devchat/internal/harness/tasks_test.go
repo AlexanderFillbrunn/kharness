@@ -162,7 +162,7 @@ func TestATaskAsksTheUserAndFinishes(t *testing.T) {
 	h := newHarness(t,
 		// The first turn starts the audit and says so.
 		&agent.LLMResponse{ModelID: "test", ToolCalls: []agent.LLMToolCall{
-			{VendorID: "call_1", ToolName: "audit_namespaces", Args: map[string]any{"depth": "full"}}}},
+			{VendorID: "call_1", ToolName: events.StartTaskToolPrefix + "audit_namespaces", Args: map[string]any{"depth": "full"}}}},
 		&agent.LLMResponse{ModelID: "test", Content: "the audit is running"},
 		// Woken by the task's question, it puts that question to the user.
 		&agent.LLMResponse{ModelID: "test", Content: "which namespace should I look at?"},
@@ -328,7 +328,7 @@ func (h *harness) scriptAnswer(taskID string) {
 func TestCancellingAnArcStopsItsTask(t *testing.T) {
 	h := newHarness(t,
 		&agent.LLMResponse{ModelID: "test", ToolCalls: []agent.LLMToolCall{
-			{VendorID: "call_1", ToolName: "audit_namespaces"}}},
+			{VendorID: "call_1", ToolName: events.StartTaskToolPrefix + "audit_namespaces"}}},
 		&agent.LLMResponse{ModelID: "test", Content: "the audit is running"},
 	)
 
