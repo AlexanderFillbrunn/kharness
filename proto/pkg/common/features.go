@@ -2,6 +2,11 @@ package common
 
 import "context"
 
+// MaxToolNameLen is the longest full tool name we offer the model: vendors
+// cap tool-name length (commonly 64 characters), so names are validated at
+// build time against this limit rather than failing at the provider.
+const MaxToolNameLen = 64
+
 // Tool is one tool: its declaration — free of any provider SDK type, the
 // agent converts to the wire form when it materializes a request's tool list,
 // and a bridge converts from the wire form at connect — and how a call runs.

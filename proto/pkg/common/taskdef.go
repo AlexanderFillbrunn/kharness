@@ -237,10 +237,6 @@ func NewTaskSetBuilder() *TaskSetBuilder {
 }
 
 func validateTask(m Task) error {
-	if m.Name == events.CancelTaskToolName || m.Name == events.ProvideTaskInputToolName ||
-		m.Name == events.PollTaskStateToolName {
-		return fmt.Errorf("task name %s is one of the tools every task set offers", m.Name)
-	}
 	for class, classDef := range m.Notifications {
 		if classDef.Visibility == "" || !classDef.Visibility.Valid() {
 			return fmt.Errorf("notification class %s of task %s declares no visibility", class, m.Name)

@@ -176,7 +176,7 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 		return ToolSourceResult{}, fmt.Errorf("list tools of MCP server %s: %w", cfg.Name, err)
 	}
 
-	prefix := cfg.Name + "/"
+	prefix := cfg.Name + common.SourceSeparator
 	provider := &mcpToolProvider{
 		session: session,
 		prefix:  prefix,

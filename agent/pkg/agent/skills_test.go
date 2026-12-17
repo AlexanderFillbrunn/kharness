@@ -180,9 +180,10 @@ func TestLoadSkillNameCollidesWithToolsAndTasks(t *testing.T) {
 		t.Error("an agent was built with load_skill as both a tool and the skills' tool")
 	}
 
+	// A task named load_skill is fine: its launch tool is start_task_load_skill.
 	tasks := taskSourceWith(t, &fakeController{}, LoadSkillToolName)
-	if _, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks), nil), WithSkills(skillSlice(testSkillSet()))); err == nil {
-		t.Error("an agent was built with load_skill as both a task and the skills' tool")
+	if _, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks), nil), WithSkills(skillSlice(testSkillSet()))); err != nil {
+		t.Errorf("task named load_skill collided: %v", err)
 	}
 }
 

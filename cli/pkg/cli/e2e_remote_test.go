@@ -254,7 +254,7 @@ func TestE2EMCPToolCallEndToEnd(t *testing.T) {
 func TestE2EA2ATaskLaunchEndToEnd(t *testing.T) {
 	a2a := newMockA2A(t)
 	llm := scriptedResponses(t,
-		sseToolCall("call_1", "remote/research", `{"args":{"topic":"kubernetes"}}`),
+		sseToolCall("call_1", "start_task_remote/research", `{"args":{"topic":"kubernetes"}}`),
 		sseText("resp_2", "research task started"),
 	)
 	agentPath, cliPath := writeE2EConfig(t, llm.URL, fmt.Sprintf("a2a_agents:\n  - name: remote\n    base_url: %s\n    auth_key: a2a_token\n", a2a.url))

@@ -208,18 +208,44 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 		agent.tools = merged
 	}
 
+	logger := agent.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	// Names come from remote sources we don't control, so an overlong one is
+	// dropped with a warning, not a build failure.
 	toolNames := map[string]bool{}
+	var tools []*Tool
 	for _, t := range agent.toolsOrNil() {
+		if len(t.Name) > common.MaxToolNameLen {
+			logger.Warn("dropping tool with an overlong name", "tool", t.Name, "len", len(t.Name), "limit", common.MaxToolNameLen)
+			continue
+		}
 		toolNames[t.Name] = true
+		tools = append(tools, t)
+	}
+	if len(tools) != len(agent.toolsOrNil()) {
+		agent.tools = NewToolSet(tools)
 	}
 	if agent.tasks != nil {
+		var kinds []common.Task
+		for _, task := range agent.tasks.All() {
+			if n := len(events.StartTaskToolPrefix + task.Name); n > common.MaxToolNameLen {
+				logger.Warn("dropping task kind with an overlong tool name", "task", task.Name, "len", n, "limit", common.MaxToolNameLen)
+				continue
+			}
+			kinds = append(kinds, task)
+		}
+		if len(kinds) != len(agent.tasks.All()) {
+			agent.tasks = common.NewTaskSet(kinds)
+		}
 		seen := map[string]bool{}
 		for _, task := range agent.tasks.All() {
 			if seen[task.Name] {
 				return nil, fmt.Errorf("%s is offered by two task sources", task.Name)
 			}
 			seen[task.Name] = true
-			if toolNames[task.Name] {
+			if toolNames[events.StartTaskToolPrefix+task.Name] {
 				return nil, fmt.Errorf("%s is registered as both a tool and a task", task.Name)
 			}
 		}

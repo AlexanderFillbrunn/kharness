@@ -132,7 +132,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 		card.PreferredTransport = a2a.TransportProtocolJSONRPC
 	}
 
-	prefix := cfg.Name + "/"
+	prefix := cfg.Name + common.SourceSeparator
 	kinds := make([]common.Task, 0, len(card.Skills))
 	seen := map[string]bool{}
 	for _, skill := range card.Skills {

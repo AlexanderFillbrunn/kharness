@@ -102,7 +102,7 @@ func selectTools(src agent.ToolSourceResult, bindings []ToolBinding) (agent.Tool
 	all := src.Tools.All()
 	var out []*agent.Tool
 	for _, t := range all {
-		bare := t.Name[len(src.Prefix)+1:]
+		bare := t.Name[len(src.Prefix)+len(common.SourceSeparator):]
 		if keep[bare] {
 			out = append(out, t)
 			delete(keep, bare)
@@ -133,7 +133,7 @@ func selectTasks(src agent.TaskSourceResult, names []string) (agent.TaskSourceRe
 	}
 	var out []common.Task
 	for _, m := range src.Tasks.All() {
-		bare := m.Name[len(src.Prefix)+1:]
+		bare := m.Name[len(src.Prefix)+len(common.SourceSeparator):]
 		if keep[bare] {
 			out = append(out, m)
 			delete(keep, bare)

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"testing"
 	"time"
 
@@ -120,7 +122,7 @@ func toolNames(tools []*Tool) []string {
 func TestASourceOffersOneToolPerTaskPlusThree(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor", "migrator")
 
-	want := []string{"auditor", "migrator", events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName}
+	want := []string{events.StartTaskToolPrefix + "auditor", events.StartTaskToolPrefix + "migrator", events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName}
 	if got := toolNames(taskToolSet{registryTasks(tasks)}.All()); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}
@@ -137,11 +139,13 @@ func TestAnEmptySourceOffersNothing(t *testing.T) {
 	}
 }
 
-func TestATaskCannotTakeTheNameOfTheToolsThatAddressTasks(t *testing.T) {
+func TestATaskCanTakeTheNameOfTheToolsThatAddressTasks(t *testing.T) {
+	// The model-facing launch tool carries the start-task prefix, so a task
+	// named like a task-operation tool no longer collides.
 	registry := common.NewTaskSetBuilder()
 	for _, name := range []string{events.CancelTaskToolName, events.ProvideTaskInputToolName, events.PollTaskStateToolName} {
-		if err := registry.Add(common.Task{Name: name}); err == nil {
-			t.Fatalf("a task was registered under the reserved name %s", name)
+		if err := registry.Add(common.Task{Name: name}); err != nil {
+			t.Fatalf("task under the name %s: %v", name, err)
 		}
 	}
 }
@@ -158,7 +162,7 @@ func TestTasksNeedASource(t *testing.T) {
 // The model picks a tool by name and the agent routes by the same name, so one
 // name meaning two things is a call that reaches whichever is checked first.
 func TestANameCannotBeBothAToolAndATask(t *testing.T) {
-	tools := registryWith(t, "auditor", nil)
+	tools := registryWith(t, events.StartTaskToolPrefix+"auditor", nil)
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
 	_ = &scriptedLLM{replies: nil}
@@ -180,7 +184,7 @@ func TestTheModelIsOfferedToolsAndTasksTogether(t *testing.T) {
 		t.Fatalf("NewAgentLoop: %v", err)
 	}
 
-	want := []string{"auditor", events.CancelTaskToolName, "list_pods", events.PollTaskStateToolName, events.ProvideTaskInputToolName}
+	want := []string{events.CancelTaskToolName, "list_pods", events.PollTaskStateToolName, events.ProvideTaskInputToolName, events.StartTaskToolPrefix + "auditor"}
 	top, _ := agent.requestTools(&agentState{history: &history.History{}, arc: &history.Arc{ID: "a"}})
 	if got := toolNames(top.All()); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
@@ -198,7 +202,7 @@ func TestATaskCallOnARunWithoutControllerFails(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	llm := &scriptedLLM{replies: []*LLMResponse{
-		toolCallReply("call_1", "auditor", map[string]any{"scope": "cluster"}),
+		toolCallReply("call_1", events.StartTaskToolPrefix+"auditor", map[string]any{"scope": "cluster"}),
 		finalReply("cannot"),
 	}}
 	agent, err := NewAgentLoop(nil, WithTasks(registryTasks(tasks), nil))
@@ -252,11 +256,12 @@ func TestClassifyNamesTheOperation(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 
 	for name, want := range map[string]taskOperation{
-		"auditor":                       opStart,
-		events.CancelTaskToolName:       opCancel,
-		events.ProvideTaskInputToolName: opProvideInput,
-		events.PollTaskStateToolName:    opPoll,
-		"list_pods":                     opTool,
+		events.StartTaskToolPrefix + "auditor": opStart,
+		"auditor":                              opTool,
+		events.CancelTaskToolName:              opCancel,
+		events.ProvideTaskInputToolName:        opProvideInput,
+		events.PollTaskStateToolName:           opPoll,
+		"list_pods":                            opTool,
 	} {
 		if got := classify(taskSlice(tasks), name); got != want {
 			t.Errorf("classify(%s) = %v, want %v", name, got, want)
@@ -387,7 +392,7 @@ func TestStartingATaskNamesItBeforeItRuns(t *testing.T) {
 
 	h := userArcHistory(t)
 	persistor := runCallInArc(t, h, testArcID, tasks, LLMToolCall{
-		VendorID: "call_1", ToolName: "auditor", Args: map[string]any{"namespace": "kube-system"}})
+		VendorID: "call_1", ToolName: events.StartTaskToolPrefix + "auditor", Args: map[string]any{"namespace": "kube-system"}})
 
 	if len(controller.startedRefs) != 1 {
 		t.Fatalf("started %d tasks, want the one", len(controller.startedRefs))
@@ -434,7 +439,7 @@ func TestTaskStartProjectsAsTheOriginalCall(t *testing.T) {
 
 	call := LLMToolCall{
 		VendorID: "call_1",
-		ToolName: "deploy_task",
+		ToolName: events.StartTaskToolPrefix + "deploy_task",
 		Args:     map[string]any{"env": "prod", "region": "eu"},
 	}
 	h := userArcHistory(t)
@@ -447,8 +452,8 @@ func TestTaskStartProjectsAsTheOriginalCall(t *testing.T) {
 	}
 	invoke := invokes[0]
 	pl := invoke.Payload.(events.AsyncTaskInvokePayload)
-	if pl.TaskName != call.ToolName || !reflect.DeepEqual(pl.Args, call.Args) {
-		t.Fatalf("invoke = %q %#v, want the call's %q %#v", pl.TaskName, pl.Args, call.ToolName, call.Args)
+	if pl.TaskName != "deploy_task" || !reflect.DeepEqual(pl.Args, call.Args) {
+		t.Fatalf("invoke = %q %#v, want the kind %q and the call's args", pl.TaskName, pl.Args, "deploy_task")
 	}
 
 	// event -> project -> call: the transcript's assistant message carries the
@@ -495,7 +500,7 @@ func TestTheInvokeCarriesTheKindsTrailCaps(t *testing.T) {
 
 	h := userArcHistory(t)
 	persistor := runCallInArc(t, h, testArcID, tasks, LLMToolCall{
-		VendorID: "call_1", ToolName: "auditor", Args: map[string]any{"namespace": "kube-system"}})
+		VendorID: "call_1", ToolName: events.StartTaskToolPrefix + "auditor", Args: map[string]any{"namespace": "kube-system"}})
 
 	invokes := persistedOfType(persistor, events.AsyncTaskInvokeEventType)
 	if len(invokes) != 1 {
@@ -521,7 +526,7 @@ func TestTheInvokeCarriesTheKindsTrailCaps(t *testing.T) {
 func TestTheStartResultOffersBothWaysToAnswerAnAsk(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 	h := userArcHistory(t)
-	runCallInArc(t, h, testArcID, tasks, LLMToolCall{VendorID: "call_1", ToolName: "auditor"})
+	runCallInArc(t, h, testArcID, tasks, LLMToolCall{VendorID: "call_1", ToolName: events.StartTaskToolPrefix + "auditor"})
 
 	task := h.TasksInOrder()[0]
 	text := events.PartsText(projectedTaskResult(t, h, testArcID, task.ID).Parts)
@@ -538,7 +543,7 @@ func TestTheStartResultOffersBothWaysToAnswerAnAsk(t *testing.T) {
 func TestAStartedTaskDoesNotHoldTheArcOpen(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{}, "auditor")
 	h := userArcHistory(t)
-	persistor := runCallInArc(t, h, testArcID, tasks, LLMToolCall{VendorID: "call_1", ToolName: "auditor"})
+	persistor := runCallInArc(t, h, testArcID, tasks, LLMToolCall{VendorID: "call_1", ToolName: events.StartTaskToolPrefix + "auditor"})
 
 	if status := h.Arcs[0].Status(); status != history.ArcStatusDone {
 		t.Errorf("arc is %s, want it closed while its task runs on", status)
@@ -557,7 +562,7 @@ func TestAStartedTaskDoesNotHoldTheArcOpen(t *testing.T) {
 func TestATaskThatCouldNotBeStartedIsSettledAsUnknown(t *testing.T) {
 	tasks := taskSourceWith(t, &fakeController{startFailure: errUnreachable}, "auditor")
 	h := userArcHistory(t)
-	persistor := runCallInArc(t, h, testArcID, tasks, LLMToolCall{VendorID: "call_1", ToolName: "auditor"})
+	persistor := runCallInArc(t, h, testArcID, tasks, LLMToolCall{VendorID: "call_1", ToolName: events.StartTaskToolPrefix + "auditor"})
 
 	want := "ASSISTANT_MESSAGE, ASYNC_TASK_INVOKE, TOOL_DISPATCHED, ASYNC_TASK_LAUNCH_RESULT, ASSISTANT_MESSAGE, ARC_CLOSED"
 	if got := typesOf(persistor.persisted); got != want {
@@ -802,7 +807,7 @@ func settleTask(t *testing.T, h *history.History, taskID string) {
 func TestTaskMetaCarriesTheRunnersExternalRef(t *testing.T) {
 	withRef := &fakeController{externalRef: "srv-42"}
 	h := userArcHistory(t)
-	persistor := runCallInArc(t, h, testArcID, taskSourceWith(t, withRef, "auditor"), LLMToolCall{VendorID: "call_1", ToolName: "auditor"})
+	persistor := runCallInArc(t, h, testArcID, taskSourceWith(t, withRef, "auditor"), LLMToolCall{VendorID: "call_1", ToolName: events.StartTaskToolPrefix + "auditor"})
 	metas := persistedOfType(persistor, events.AsyncTaskLaunchResultEventType)
 	if len(metas) != 1 {
 		t.Fatalf("persisted %d ASYNC_TASK_LAUNCH_RESULT events, want 1", len(metas))
@@ -817,7 +822,7 @@ func TestTaskMetaCarriesTheRunnersExternalRef(t *testing.T) {
 
 	withoutRef := &fakeController{}
 	h2 := userArcHistory(t)
-	persistor2 := runCallInArc(t, h2, testArcID, taskSourceWith(t, withoutRef, "auditor"), LLMToolCall{VendorID: "call_1", ToolName: "auditor"})
+	persistor2 := runCallInArc(t, h2, testArcID, taskSourceWith(t, withoutRef, "auditor"), LLMToolCall{VendorID: "call_1", ToolName: events.StartTaskToolPrefix + "auditor"})
 	meta2 := persistedOfType(persistor2, events.AsyncTaskLaunchResultEventType)[0].Payload.(events.AsyncTaskLaunchResultPayload)
 	invokes := persistedOfType(persistor2, events.AsyncTaskInvokeEventType)
 	if meta2.ExternalRef != invokes[0].ID {
@@ -997,5 +1002,36 @@ func TestWithTasksRefusesSecondController(t *testing.T) {
 	)
 	if err == nil {
 		t.Error("a second task controller was accepted")
+	}
+}
+
+func TestOverlongNamesAreDroppedWithAWarning(t *testing.T) {
+	// Names come from remote sources we don't control, so an overlong one is
+	// dropped, not a build failure.
+	long := strings.Repeat("x", common.MaxToolNameLen+1)
+	tasks := taskSourceWith(t, &fakeController{}, long, "auditor")
+	tools := NewToolRegistry()
+	if err := tools.RegisterTool(&mcp.Tool{Name: long}, nil); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if err := tools.RegisterTool(&mcp.Tool{Name: "list_pods"}, nil); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	_ = &scriptedLLM{replies: nil}
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, tools)), WithTasks(registryTasks(tasks), nil))
+	if err != nil {
+		t.Fatalf("NewAgentLoop with an overlong name: %v", err)
+	}
+	if _, ok := agent.getTool(long); ok {
+		t.Error("the overlong tool is still offered")
+	}
+	if _, ok := agent.getTool("list_pods"); !ok {
+		t.Error("the in-limit tool was dropped too")
+	}
+	if _, ok := agent.getTask(long); ok {
+		t.Error("the overlong task kind is still offered")
+	}
+	if _, ok := agent.getTask("auditor"); !ok {
+		t.Error("the in-limit task kind was dropped too")
 	}
 }

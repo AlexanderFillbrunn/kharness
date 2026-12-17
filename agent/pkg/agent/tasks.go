@@ -52,7 +52,7 @@ func CombineTaskSources(srcs ...TaskSourceResult) (common.TaskSet, common.TaskCo
 		byPrefix[src.Prefix] = src.Controller
 		var kinds []common.Task
 		for _, m := range src.Tasks.All() {
-			if strings.HasPrefix(m.Name, src.Prefix+"/") {
+			if strings.HasPrefix(m.Name, src.Prefix+common.SourceSeparator) {
 				kinds = append(kinds, m)
 			}
 		}
@@ -91,12 +91,11 @@ func (s taskToolSet) All() []*Tool {
 }
 
 // toolFor materializes the model-facing tool of one kind of task from its
-// metadata. The metadata is plain data, so a kind can be declared in a
-// settings file; the provider-shaped tool is derived here, where the
-// provider's types live, rather than stored in the shared declaration.
+// metadata, named with the start-task prefix so it never collides with an
+// ordinary tool or the task-operation tools.
 func toolFor(meta common.Task) *Tool {
 	return &Tool{
-		Name:        meta.Name,
+		Name:        events.StartTaskToolPrefix + meta.Name,
 		Description: meta.Description,
 		InputSchema: schemaMap(meta.InputSchema),
 	}
@@ -220,10 +219,18 @@ func classify(tasks common.TaskSet, name string) taskOperation {
 	case events.PollTaskStateToolName:
 		return opPoll
 	}
-	if _, ok := tasks.Get(name); ok {
-		return opStart
+	if kind, ok := strings.CutPrefix(name, events.StartTaskToolPrefix); ok {
+		if _, ok := tasks.Get(kind); ok {
+			return opStart
+		}
 	}
 	return opTool
+}
+
+// taskKindOf strips the start-task prefix from a model-facing tool name.
+func taskKindOf(toolName string) string {
+	kind, _ := strings.CutPrefix(toolName, events.StartTaskToolPrefix)
+	return kind
 }
 
 // TaskArgs is what a task start is given: a JSON object shaped by the task

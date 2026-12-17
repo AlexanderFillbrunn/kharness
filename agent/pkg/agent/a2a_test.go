@@ -117,7 +117,7 @@ func a2aSourceOpt(t *testing.T, ctx context.Context, secrets common.SecretStore,
 // the server's task ID comes back as the launch result's external ref.
 func TestA2AStartsRemoteTasks(t *testing.T) {
 	fx := newA2AFixture(t)
-	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "remote/research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
+	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", events.StartTaskToolPrefix+"remote/research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
 	agent, err := NewAgentLoop(nil, a2aSourceOpt(t, context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{Name: "remote", BaseURL: fx.server.URL}))
 	if err != nil {
 		t.Fatalf("NewAgentLoop: %v", err)
@@ -128,7 +128,7 @@ func TestA2AStartsRemoteTasks(t *testing.T) {
 	names := toolNames(taskToolSet{agent.tasks}.All())
 	found := false
 	for _, n := range names {
-		if n == "remote/research" {
+		if n == events.StartTaskToolPrefix+"remote/research" {
 			found = true
 		}
 	}
@@ -224,7 +224,7 @@ func TestA2AResolvesAuthPerCallActor(t *testing.T) {
 	}
 	alice := users.Actor{UserID: "alice", TenantID: "acme"}
 	bob := users.Actor{UserID: "bob", TenantID: "acme"}
-	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", "remote/research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
+	llm := &scriptedLLM{replies: []*LLMResponse{toolCallReply("call_1", events.StartTaskToolPrefix+"remote/research", map[string]any{"args": map[string]any{"topic": "kubernetes"}}), finalReply("started")}}
 	agent, err := NewAgentLoop(nil, a2aSourceOpt(t, users.ContextWithActor(context.Background(), alice), secrets, A2AConfig{
 		Name: "remote", BaseURL: fx.server.URL, AuthKey: "a2a_token",
 	}))

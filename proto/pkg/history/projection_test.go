@@ -2077,7 +2077,7 @@ func TestTaskStartProjectsAsCallAndResult(t *testing.T) {
 			}
 		}
 	}
-	if call == nil || call.Name != "auditor" {
+	if call == nil || call.Name != events.StartTaskToolPrefix+"auditor" {
 		t.Fatalf("no synthesized call for the task start, got %+v", call)
 	}
 	if result.Outcome != ModelToolOutcomeSuccess || !strings.Contains(events.PartsText(result.Parts), "id task-1") {

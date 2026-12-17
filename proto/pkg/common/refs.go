@@ -14,10 +14,17 @@ import (
 	"strings"
 )
 
-// SplitRef splits a "<source>/<name>" reference on the first "/". A ref
-// without "/" is an error, never a guess.
+// SourceSeparator separates a source name from an item name in a full
+// "<source>/<name>" reference: tool, skill and task names are all
+// "<source><SourceSeparator><name>", and routing matches on the source
+// prefix. Vendors restrict the characters allowed in tool names, so this is
+// the single place the separator is defined.
+const SourceSeparator = "/"
+
+// SplitRef splits a "<source>/<name>" reference on the first separator. A
+// ref without one is an error, never a guess.
 func SplitRef(ref string) (source, name string, err error) {
-	source, name, ok := strings.Cut(ref, "/")
+	source, name, ok := strings.Cut(ref, SourceSeparator)
 	if !ok || source == "" || name == "" {
 		return "", "", fmt.Errorf("catalog: %q is not a \"<source>/<name>\" reference", ref)
 	}

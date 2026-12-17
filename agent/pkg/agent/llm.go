@@ -312,16 +312,17 @@ func (a AgentLoop) recordResponse(ctx context.Context, response *LLMResponse, me
 		// launch carries the outcome, and the projection renders the call and
 		// its result to the model from the two.
 		if a.operation(call.ToolName) == opStart {
+			kind := taskKindOf(call.ToolName)
 			payload := events.AsyncTaskInvokePayload{
 				MessageID: messageID,
-				TaskName:  call.ToolName,
+				TaskName:  kind,
 				Args:      call.Args,
 				Actor:     taskActor(state.arc),
 			}
 			// The task kind's InResult trail settings ride on the invoke, so
 			// the fold carries them on the task record. Zero trail is unset
 			// and folds as the whole trail.
-			if task, ok := a.getTask(call.ToolName); ok {
+			if task, ok := a.getTask(kind); ok {
 				payload.InResultTrail = task.InResultTrail
 				payload.InResultTrailChars = task.InResultTrailChars
 				payload.InResultTrailHeader = task.InResultTrailHeader
