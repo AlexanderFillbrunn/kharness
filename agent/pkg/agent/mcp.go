@@ -39,11 +39,6 @@ type MCPServerConfig struct {
 	// servers that are not streamable-HTTP or for tests.
 	Transport mcp.Transport `yaml:"-"`
 
-	// Cache, when set and the server is endpoint-based, serves the tool list
-	// without connecting within its TTL; the session is then opened lazily on
-	// the first call. A stale entry is the fallback when the server is down.
-	Cache *SourceCache `yaml:"-"`
-
 	// HTTPClient is the client for HTTP transports. When nil, one is built
 	// with a transport that resolves AuthKey per request and adds Headers;
 	// pass one to control TLS, proxies, timeouts — a given client gets no
@@ -96,8 +91,12 @@ func CombineToolSources(srcs ...ToolSourceResult) (ToolSet, error) {
 // the build rather than a run. The session lives as long as the agent; the
 // AuthKey token is resolved per request for the calling actor, so a cached
 // agent still calls as whoever is calling.
-func MCPServerSource(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) (ToolSourceResult, error) {
-	return connectMCP(ctx, secrets, cfg)
+// MCPServerSource builds one MCP server as a tool source. cache, when non-nil
+// and the server is endpoint-based, serves the tool list without connecting
+// within its TTL (the session then opens lazily on the first call); a stale
+// entry is the fallback when the server is down.
+func MCPServerSource(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig, cache *common.TTLCache[[]*mcp.Tool]) (ToolSourceResult, error) {
+	return connectMCP(ctx, secrets, cfg, cache)
 }
 
 // headerTransport resolves the auth key on every request, for the actor on
@@ -130,7 +129,7 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // connectMCP dials the server and lists its tools once.
-func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) (ToolSourceResult, error) {
+func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig, cache *common.TTLCache[[]*mcp.Tool]) (ToolSourceResult, error) {
 	// The build-time gate: the handshake and the initial listing run under
 	// the building actor's token, so a missing credential or an unreachable
 	// server fails the build rather than a run. Calls resolve their own token
@@ -173,14 +172,15 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 
 	// Only endpoint-based servers are cacheable; a custom transport (stdio,
 	// in-memory) is always connected directly.
-	cacheable := cfg.Cache != nil && cfg.Transport == nil && cfg.Endpoint != ""
+	cacheable := cache != nil && cfg.Transport == nil && cfg.Endpoint != ""
 	var listed *mcp.ListToolsResult
 	var staleTools []*mcp.Tool
 	if cacheable {
-		if cached, fresh, stale := cfg.Cache.Tools(cfg.Endpoint, cfg.AuthKey); fresh {
+		key := cfg.Endpoint + "|" + cfg.AuthKey
+		if cached, fresh := cache.Get(key); fresh {
 			listed = &mcp.ListToolsResult{Tools: cached}
 			logger.InfoContext(ctx, "MCP tool list served from cache", "endpoint", cfg.Endpoint)
-		} else if stale {
+		} else if cache.Has(key) {
 			staleTools = cached
 		}
 	}
@@ -214,7 +214,7 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 			} else {
 				provider.session = session
 				if cacheable {
-					cfg.Cache.SetTools(cfg.Endpoint, cfg.AuthKey, listed.Tools)
+					cache.Set(cfg.Endpoint+"|"+cfg.AuthKey, listed.Tools)
 				}
 			}
 		}

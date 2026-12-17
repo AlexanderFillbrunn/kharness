@@ -104,7 +104,7 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 // offering its skills as kinds "<name>/<skill>" with the source's controller.
 func a2aSourceOpt(t *testing.T, ctx context.Context, secrets common.SecretStore, cfg A2AConfig) AgentOption {
 	t.Helper()
-	src, err := A2ASource(ctx, secrets, cfg)
+	src, err := A2ASource(ctx, secrets, cfg, nil)
 	if err != nil {
 		t.Fatalf("A2ASource: %v", err)
 	}
@@ -322,7 +322,7 @@ func TestA2AUnreachableFailsBuild(t *testing.T) {
 	_ = &scriptedLLM{}
 	_, err := A2ASource(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, A2AConfig{
 		Name: "down", BaseURL: srv.URL,
-	})
+	}, nil)
 	if err == nil || !strings.Contains(err.Error(), "fetch card") {
 		t.Errorf("A2ASource error = %v, want the card fetch to fail the build", err)
 	}

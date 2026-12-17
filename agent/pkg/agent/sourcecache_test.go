@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"fillbrunn.ai/kube-agent/proto/pkg/common"
 )
 
 // cardServer serves one A2A agent card and counts the fetches.
@@ -37,11 +40,11 @@ func cardServer(t *testing.T) (url string, fetches func() int) {
 
 func TestA2ACardIsFetchedOncePerCacheTTL(t *testing.T) {
 	url, fetches := cardServer(t)
-	cache := NewSourceCache(time.Minute)
-	cfg := func() A2AConfig { return A2AConfig{Name: "remote", BaseURL: url, Cache: cache} }
+	cache := common.NewTTLCache[*a2a.AgentCard](time.Minute)
+	cfg := func() A2AConfig { return A2AConfig{Name: "remote", BaseURL: url} }
 
 	for i := 0; i < 3; i++ {
-		src, err := A2ASource(context.Background(), testSecrets{}, cfg())
+		src, err := A2ASource(context.Background(), testSecrets{}, cfg(), cache)
 		if err != nil {
 			t.Fatalf("A2ASource %d: %v", i, err)
 		}
@@ -54,12 +57,12 @@ func TestA2ACardIsFetchedOncePerCacheTTL(t *testing.T) {
 	}
 
 	// Past the TTL the card is re-fetched once.
-	expiring := NewSourceCache(time.Millisecond)
-	if _, err := A2ASource(context.Background(), testSecrets{}, A2AConfig{Name: "remote", BaseURL: url, Cache: expiring}); err != nil {
+	expiring := common.NewTTLCache[*a2a.AgentCard](time.Millisecond)
+	if _, err := A2ASource(context.Background(), testSecrets{}, A2AConfig{Name: "remote", BaseURL: url}, expiring); err != nil {
 		t.Fatalf("A2ASource: %v", err)
 	}
 	time.Sleep(5 * time.Millisecond)
-	if _, err := A2ASource(context.Background(), testSecrets{}, A2AConfig{Name: "remote", BaseURL: url, Cache: expiring}); err != nil {
+	if _, err := A2ASource(context.Background(), testSecrets{}, A2AConfig{Name: "remote", BaseURL: url}, expiring); err != nil {
 		t.Fatalf("A2ASource after TTL: %v", err)
 	}
 	if got := fetches(); got != 3 {
@@ -69,9 +72,9 @@ func TestA2ACardIsFetchedOncePerCacheTTL(t *testing.T) {
 
 func TestA2AStaleCardFailsOpenWhenRemoteIsDown(t *testing.T) {
 	url, _ := cardServer(t)
-	expiring := NewSourceCache(time.Millisecond)
-	cfg := A2AConfig{Name: "remote", BaseURL: url, Cache: expiring}
-	if _, err := A2ASource(context.Background(), testSecrets{}, cfg); err != nil {
+	expiring := common.NewTTLCache[*a2a.AgentCard](time.Millisecond)
+	cfg := A2AConfig{Name: "remote", BaseURL: url}
+	if _, err := A2ASource(context.Background(), testSecrets{}, cfg, expiring); err != nil {
 		t.Fatalf("A2ASource: %v", err)
 	}
 	time.Sleep(5 * time.Millisecond) // let the entry go stale
@@ -81,15 +84,15 @@ func TestA2AStaleCardFailsOpenWhenRemoteIsDown(t *testing.T) {
 	dead := httptest.NewServer(http.NotFoundHandler())
 	deadURL := dead.URL
 	dead.Close()
-	if _, err := A2ASource(context.Background(), testSecrets{}, A2AConfig{Name: "remote", BaseURL: deadURL, Cache: expiring}); err == nil {
+	if _, err := A2ASource(context.Background(), testSecrets{}, A2AConfig{Name: "remote", BaseURL: deadURL}, expiring); err == nil {
 		t.Fatal("A2ASource against a dead server succeeded with an empty cache")
 	}
 	// Same key as the cached entry: re-key by using the original URL but with
 	// the server shut down is not possible here, so verify the fallback via
 	// the cache API directly: stale entry is returned after expiry.
-	card, fresh, stale := expiring.Card(url, "")
-	if card == nil || fresh || !stale {
-		t.Errorf("Card after TTL = (%v, fresh=%v, stale=%v), want a stale card", card != nil, fresh, stale)
+	card, fresh := expiring.Get(url + "|")
+	if card == nil || fresh || !expiring.Has(url+"|") {
+		t.Errorf("Get after TTL = (%v, fresh=%v), want a stale card", card != nil, fresh)
 	}
 }
 
@@ -120,10 +123,10 @@ func mcpHTTPServer(t *testing.T) (url string, connects func() int) {
 
 func TestMCPToolListIsCachedAndSessionIsLazy(t *testing.T) {
 	url, connects := mcpHTTPServer(t)
-	cache := NewSourceCache(time.Minute)
-	cfg := func() MCPServerConfig { return MCPServerConfig{Name: "mock", Endpoint: url, Cache: cache} }
+	cache := common.NewTTLCache[[]*mcp.Tool](time.Minute)
+	cfg := func() MCPServerConfig { return MCPServerConfig{Name: "mock", Endpoint: url} }
 
-	src, err := MCPServerSource(context.Background(), testSecrets{}, cfg())
+	src, err := MCPServerSource(context.Background(), testSecrets{}, cfg(), cache)
 	if err != nil {
 		t.Fatalf("MCPServerSource: %v", err)
 	}
@@ -133,7 +136,7 @@ func TestMCPToolListIsCachedAndSessionIsLazy(t *testing.T) {
 	first := connects()
 
 	// Second build within the TTL: no new connection, tools served from cache.
-	src2, err := MCPServerSource(context.Background(), testSecrets{}, cfg())
+	src2, err := MCPServerSource(context.Background(), testSecrets{}, cfg(), cache)
 	if err != nil {
 		t.Fatalf("MCPServerSource from cache: %v", err)
 	}
@@ -156,16 +159,16 @@ func TestMCPToolListIsCachedAndSessionIsLazy(t *testing.T) {
 
 func TestMCPStaleToolListFailsOpenWhenServerIsDown(t *testing.T) {
 	url, _ := mcpHTTPServer(t)
-	expiring := NewSourceCache(time.Millisecond)
-	cfg := MCPServerConfig{Name: "mock", Endpoint: url, Cache: expiring}
-	if _, err := MCPServerSource(context.Background(), testSecrets{}, cfg); err != nil {
+	expiring := common.NewTTLCache[[]*mcp.Tool](time.Millisecond)
+	cfg := MCPServerConfig{Name: "mock", Endpoint: url}
+	if _, err := MCPServerSource(context.Background(), testSecrets{}, cfg, expiring); err != nil {
 		t.Fatalf("MCPServerSource: %v", err)
 	}
 	time.Sleep(5 * time.Millisecond) // entry goes stale
 
 	// The expired entry is still there as the fail-open fallback.
-	tools, fresh, stale := expiring.Tools(url, "")
-	if len(tools) != 1 || fresh || !stale {
-		t.Errorf("Tools after TTL = (%d tools, fresh=%v, stale=%v), want one stale tool", len(tools), fresh, stale)
+	tools, fresh := expiring.Get(url + "|")
+	if len(tools) != 1 || fresh || !expiring.Has(url+"|") {
+		t.Errorf("Get after TTL = (%d tools, fresh=%v), want one stale tool", len(tools), fresh)
 	}
 }

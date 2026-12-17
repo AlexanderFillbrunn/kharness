@@ -60,7 +60,7 @@ func echoMCPServer(t *testing.T) *mcp.Server {
 // offering its tools, named "<name>/<tool>".
 func mcpSourceOpt(t *testing.T, ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig) AgentOption {
 	t.Helper()
-	src, err := MCPServerSource(ctx, secrets, cfg)
+	src, err := MCPServerSource(ctx, secrets, cfg, nil)
 	if err != nil {
 		t.Fatalf("MCPServerSource: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestWithMCPUnreachableFailsBuild(t *testing.T) {
 	_ = &scriptedLLM{}
 	_, err := MCPServerSource(context.Background(), testSecrets{"fs_mcp_token": "secret-token", "a2a_token": "secret"}, MCPServerConfig{
 		Name: "down", Endpoint: srv.URL, ConnectTimeout: 0,
-	})
+	}, nil)
 	if err == nil {
 		t.Error("MCPServerSource succeeded against a closed server")
 	}

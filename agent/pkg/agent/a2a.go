@@ -47,10 +47,6 @@ type A2AConfig struct {
 	// and the card's url field is the JSON-RPC endpoint.
 	BaseURL string `yaml:"base_url"`
 
-	// Cache, when set, serves the agent card without re-fetching within its
-	// TTL and falls back to a stale entry when the remote is unreachable.
-	Cache *SourceCache `yaml:"-"`
-
 	// HTTPClient is the client for the card fetch and every RPC. When nil,
 	// one is built with a transport that resolves AuthKey per request and
 	// adds Headers; pass one to control TLS, proxies, timeouts — a given
@@ -83,13 +79,16 @@ const DefaultA2ATimeout = 10 * time.Second
 // reaches them. The card is resolved while the source is built, so an
 // unreachable agent fails the build rather than a run. Combine the result
 // with other sources via CombineTaskSources and pass the pair to WithTasks.
-func A2ASource(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) (TaskSourceResult, error) {
-	return connectA2A(ctx, secrets, cfg)
+// A2ASource builds one remote A2A agent as a task source. cache, when
+// non-nil, serves the agent card without re-fetching within its TTL and falls
+// back to a stale entry when the remote is unreachable.
+func A2ASource(ctx context.Context, secrets common.SecretStore, cfg A2AConfig, cache *common.TTLCache[*a2a.AgentCard]) (TaskSourceResult, error) {
+	return connectA2A(ctx, secrets, cfg, cache)
 }
 
 // connectA2A resolves the card and builds the task source over an a2a-go
 // client speaking JSON-RPC.
-func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) (TaskSourceResult, error) {
+func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig, cache *common.TTLCache[*a2a.AgentCard]) (TaskSourceResult, error) {
 	// The build-time gate as in connectMCP: the card fetch runs under the
 	// building actor's token; each RPC resolves the calling actor's.
 	if _, err := resolveAuth(ctx, secrets, cfg.AuthKey); err != nil {
@@ -123,11 +122,12 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 
 	var card *a2a.AgentCard
 	var staleCard *a2a.AgentCard
-	if cfg.Cache != nil {
-		if cached, fresh, stale := cfg.Cache.Card(baseURL, cfg.AuthKey); fresh {
+	if cache != nil {
+		key := baseURL + "|" + cfg.AuthKey
+		if cached, fresh := cache.Get(key); fresh {
 			card = cached
 			logger.InfoContext(ctx, "A2A agent card served from cache", "endpoint", baseURL)
-		} else if stale {
+		} else if cache.Has(key) {
 			staleCard = cached
 		}
 	}
@@ -146,8 +146,8 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig) 
 			} else {
 				return TaskSourceResult{}, fmt.Errorf("fetch card of A2A agent %s: %w", cfg.Name, err)
 			}
-		} else if cfg.Cache != nil {
-			cfg.Cache.SetCard(baseURL, cfg.AuthKey, card)
+		} else if cache != nil {
+			cache.Set(baseURL+"|"+cfg.AuthKey, card)
 		}
 	}
 	if card.URL == "" {
