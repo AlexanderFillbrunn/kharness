@@ -237,10 +237,6 @@ func NewTaskSetBuilder() *TaskSetBuilder {
 }
 
 func validateTask(m Task) error {
-	// The model-facing tool name carries the start-task prefix.
-	if n := len(events.StartTaskToolPrefix + m.Name); n > MaxToolNameLen {
-		return fmt.Errorf("task tool name %s is %d characters, over the %d limit", events.StartTaskToolPrefix+m.Name, n, MaxToolNameLen)
-	}
 	for class, classDef := range m.Notifications {
 		if classDef.Visibility == "" || !classDef.Visibility.Valid() {
 			return fmt.Errorf("notification class %s of task %s declares no visibility", class, m.Name)

@@ -208,14 +208,37 @@ func NewAgentLoop(config *AgentConfig, options ...AgentOption) (*AgentLoop, erro
 		agent.tools = merged
 	}
 
+	logger := agent.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	// Names come from remote sources we don't control, so an overlong one is
+	// dropped with a warning, not a build failure.
 	toolNames := map[string]bool{}
+	var tools []*Tool
 	for _, t := range agent.toolsOrNil() {
 		if len(t.Name) > common.MaxToolNameLen {
-			return nil, fmt.Errorf("tool name %s is %d characters, over the %d limit", t.Name, len(t.Name), common.MaxToolNameLen)
+			logger.Warn("dropping tool with an overlong name", "tool", t.Name, "len", len(t.Name), "limit", common.MaxToolNameLen)
+			continue
 		}
 		toolNames[t.Name] = true
+		tools = append(tools, t)
+	}
+	if len(tools) != len(agent.toolsOrNil()) {
+		agent.tools = NewToolSet(tools)
 	}
 	if agent.tasks != nil {
+		var kinds []common.Task
+		for _, task := range agent.tasks.All() {
+			if n := len(events.StartTaskToolPrefix + task.Name); n > common.MaxToolNameLen {
+				logger.Warn("dropping task kind with an overlong tool name", "task", task.Name, "len", n, "limit", common.MaxToolNameLen)
+				continue
+			}
+			kinds = append(kinds, task)
+		}
+		if len(kinds) != len(agent.tasks.All()) {
+			agent.tasks = common.NewTaskSet(kinds)
+		}
 		seen := map[string]bool{}
 		for _, task := range agent.tasks.All() {
 			if seen[task.Name] {

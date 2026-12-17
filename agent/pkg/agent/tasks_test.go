@@ -1005,22 +1005,33 @@ func TestWithTasksRefusesSecondController(t *testing.T) {
 	}
 }
 
-func TestOverlongNamesAreRefusedAtBuild(t *testing.T) {
+func TestOverlongNamesAreDroppedWithAWarning(t *testing.T) {
+	// Names come from remote sources we don't control, so an overlong one is
+	// dropped, not a build failure.
 	long := strings.Repeat("x", common.MaxToolNameLen+1)
-	registry := common.NewTaskSetBuilder()
-	if err := registry.Add(common.Task{Name: long}); err == nil {
-		t.Error("an overlong task tool name was accepted")
-	}
-	if err := registry.Add(common.Task{Name: long[:common.MaxToolNameLen-len(events.StartTaskToolPrefix)]}); err != nil {
-		t.Errorf("a task at the limit was refused: %v", err)
-	}
-
+	tasks := taskSourceWith(t, &fakeController{}, long, "auditor")
 	tools := NewToolRegistry()
 	if err := tools.RegisterTool(&mcp.Tool{Name: long}, nil); err != nil {
 		t.Fatalf("register: %v", err)
 	}
+	if err := tools.RegisterTool(&mcp.Tool{Name: "list_pods"}, nil); err != nil {
+		t.Fatalf("register: %v", err)
+	}
 	_ = &scriptedLLM{replies: nil}
-	if _, err := NewAgentLoop(nil, WithTools(regTools(t, tools))); err == nil {
-		t.Error("an agent was built with an overlong tool name")
+	agent, err := NewAgentLoop(nil, WithTools(regTools(t, tools)), WithTasks(registryTasks(tasks), nil))
+	if err != nil {
+		t.Fatalf("NewAgentLoop with an overlong name: %v", err)
+	}
+	if _, ok := agent.getTool(long); ok {
+		t.Error("the overlong tool is still offered")
+	}
+	if _, ok := agent.getTool("list_pods"); !ok {
+		t.Error("the in-limit tool was dropped too")
+	}
+	if _, ok := agent.getTask(long); ok {
+		t.Error("the overlong task kind is still offered")
+	}
+	if _, ok := agent.getTask("auditor"); !ok {
+		t.Error("the in-limit task kind was dropped too")
 	}
 }
