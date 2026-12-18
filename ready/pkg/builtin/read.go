@@ -22,8 +22,8 @@ const (
 // maxBytes (whichever is hit first) and read with 1-indexed offset/limit;
 // images are returned as an image content part, which the agent's media
 // offload turns into a session-media reference.
-func readTool(cwd string) *agent.Tool {
-	return &agent.Tool{
+func readTool(cwd string) (*agent.Tool, func(ctx context.Context, args any) (agent.ToolOutcome, error)) {
+	decl := &agent.Tool{
 		Name:        "read",
 		Description: `Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete.`,
 		Annotations: common.ToolAnnotations{ReadOnlyHint: true},
@@ -36,38 +36,42 @@ func readTool(cwd string) *agent.Tool {
 			},
 			"required": []any{"path"},
 		},
-		Invoke: func(ctx context.Context, args any) (agent.ToolOutcome, error) {
-			path, _ := argString(args, "path")
-			if path == "" {
-				return agent.ToolOutcome{Result: "no path given", IsError: true}, nil
-			}
-			abs, err := findFile(path, cwd)
-			if err != nil {
-				return agent.ToolOutcome{Result: err.Error(), IsError: true}, nil
-			}
-			if isImagePath(abs) {
-				data, err := os.ReadFile(abs)
-				if err != nil {
-					return agent.ToolOutcome{Result: err.Error(), IsError: true}, nil
-				}
-				return agent.ToolOutcome{Result: []mcp.Content{
-					&mcp.ImageContent{Data: data, MIMEType: imageMimeType(abs)},
-					&mcp.TextContent{Text: fmt.Sprintf("Read image %s (%d bytes)", path, len(data))},
-				}}, nil
-			}
-			offset, _ := argInt(args, "offset")
-			limit, _ := argInt(args, "limit")
-			content, truncated, err := readTextFile(abs, offset, limit)
-			if err != nil {
-				return agent.ToolOutcome{Result: err.Error(), IsError: true}, nil
-			}
-			header := fmt.Sprintf("Read %s", path)
-			if truncated {
-				header += fmt.Sprintf(" (truncated to %d lines / %dKB)", defaultMaxLines, defaultMaxBytes/1024)
-			}
-			return agent.ToolOutcome{Result: []mcp.Content{&mcp.TextContent{Text: header + "\n" + content}}}, nil
-		},
 	}
+	invoke := func(ctx context.Context, args any) (agent.ToolOutcome, error) {
+		path, _ := argString(args, "path")
+		if path == "" {
+			return agent.ToolOutcome{Result: "no path given", IsError: true}, nil
+		}
+		abs, err := findFile(path, cwd)
+		if err != nil {
+			return agent.ToolOutcome{Result: err.Error(), IsError: true}, nil
+		}
+		if isImagePath(abs) {
+			data, err := os.ReadFile(abs)
+			if err != nil {
+				return agent.ToolOutcome{Result: err.Error(), IsError: true}, nil
+			}
+			return agent.ToolOutcome{Result: []mcp.Content{
+				&mcp.ImageContent{Data: data, MIMEType: imageMimeType(abs)},
+				&mcp.TextContent{Text: fmt.Sprintf("Read image %s (%d bytes)", path, len(data))},
+			}}, nil
+		}
+		offset, _ := argInt(args, "offset")
+		limit, _ := argInt(args, "limit")
+		content, truncated, err := readTextFile(abs, offset, limit)
+		if err != nil {
+			return agent.ToolOutcome{Result: err.Error(), IsError: true}, nil
+		}
+		header := fmt.Sprintf("Read %s", path)
+		if truncated {
+			header += fmt.Sprintf(" (truncated to %d lines / %dKB)", defaultMaxLines, defaultMaxBytes/1024)
+		}
+		return agent.ToolOutcome{Result: []mcp.Content{&mcp.TextContent{Text: header + "\n" + content}}}, nil
+	}
+	decl.Controller = common.ToolControllerFunc(func(ctx context.Context, _ string, args any) (agent.ToolOutcome, error) {
+		return invoke(ctx, args)
+	})
+	return decl, invoke
 }
 
 // readTextFile reads up to limit lines starting at the 1-indexed offset,

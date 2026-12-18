@@ -2,9 +2,10 @@ package common
 
 import "context"
 
-// Tool is one tool: its declaration — free of any provider SDK type, the
-// agent converts to the wire form when it materializes a request's tool list,
-// and a bridge converts from the wire form at connect — and how a call runs.
+// Tool is one tool's declaration — free of any provider SDK type, the agent
+// converts to the wire form when it materializes a request's tool list, and a
+// bridge converts from the wire form at connect. It carries no behavior: a
+// call runs through the ToolController of the source that declared the tool.
 type Tool struct {
 	Name        string         `json:"name" yaml:"name"`
 	Description string         `json:"description,omitempty" yaml:"description,omitempty"`
@@ -18,8 +19,23 @@ type Tool struct {
 
 	Annotations ToolAnnotations `json:"annotations,omitempty" yaml:"annotations,omitempty"`
 
-	// Invoke runs the call; only needed in this process, at the call site.
-	Invoke func(ctx context.Context, args any) (ToolOutcome, error) `json:"-" yaml:"-"`
+	// Controller runs a call to this tool; only needed in this process, at
+	// the call site.
+	Controller ToolController `json:"-" yaml:"-"`
+}
+
+// ToolController runs a tool call by the tool's full name. It is the
+// tool-side counterpart of TaskController.
+type ToolController interface {
+	Invoke(ctx context.Context, name string, args any) (ToolOutcome, error)
+}
+
+// ToolControllerFunc adapts a function to ToolController.
+type ToolControllerFunc func(ctx context.Context, name string, args any) (ToolOutcome, error)
+
+// Invoke implements ToolController.
+func (f ToolControllerFunc) Invoke(ctx context.Context, name string, args any) (ToolOutcome, error) {
+	return f(ctx, name, args)
 }
 
 // GetName implements Named.

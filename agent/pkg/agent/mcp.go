@@ -74,7 +74,8 @@ type MCPServerConfig struct {
 const DefaultMCPConnectTimeout = 10 * time.Second
 
 // ToolSourceResult is one tool source built by its factory: the prefix its
-// tools are named under and the tools themselves.
+// tools are named under and the tools themselves, each carrying the source's
+// controller.
 type ToolSourceResult struct {
 	Prefix string
 	Tools  ToolSet
@@ -252,10 +253,7 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	tools := make([]*Tool, 0, len(provider.tools))
 	for _, meta := range provider.tools {
 		decl := toolFromMCP(meta)
-		meta := meta
-		decl.Invoke = func(ctx context.Context, args any) (ToolOutcome, error) {
-			return provider.invoke(ctx, meta.Name, args)
-		}
+		decl.Controller = provider
 		tools = append(tools, &decl)
 	}
 	return ToolSourceResult{Prefix: cfg.Name, Tools: NewToolSet(tools)}, nil
@@ -323,7 +321,9 @@ func (p *mcpToolProvider) Get(name string) (*mcp.Tool, bool) {
 // Invoke runs the remote tool. The returned error means the call could not be
 // made; a tool reporting its own failure returns an IsError outcome, the
 // distinction MCP draws and ToolRegistry.Invoke keeps.
-func (p *mcpToolProvider) invoke(ctx context.Context, name string, args any) (ToolOutcome, error) {
+// Invoke implements common.ToolController: a call by full prefixed name goes
+// to the session under the name the server knows.
+func (p *mcpToolProvider) Invoke(ctx context.Context, name string, args any) (ToolOutcome, error) {
 	remote, ok := p.original(name)
 	if !ok {
 		return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)

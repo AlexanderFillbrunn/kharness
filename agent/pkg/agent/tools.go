@@ -93,18 +93,30 @@ func schemaMap(schema any) map[string]any {
 // single-source ToolResolver — the source argument is the key it is registered
 // under in a MapToolResolvers, and is ignored here.
 type ToolRegistry struct {
-	b *common.SetBuilder[*Tool]
+	b        *common.SetBuilder[*Tool]
+	handlers map[string]mcp.ToolHandler
 }
 
 // NewToolRegistry returns an empty registry ready to take tools.
 func NewToolRegistry() *ToolRegistry {
-	return &ToolRegistry{b: common.NewSetBuilder[*Tool](nil)}
+	return &ToolRegistry{b: common.NewSetBuilder[*Tool](nil), handlers: map[string]mcp.ToolHandler{}}
 }
 
 func (r *ToolRegistry) RegisterTool(tool *mcp.Tool, handler mcp.ToolHandler) error {
 	decl := toolFromMCP(tool)
-	decl.Invoke = invokeHandler(tool.Name, handler)
-	return r.b.Add(&decl)
+	name := decl.Name
+	decl.Controller = common.ToolControllerFunc(func(ctx context.Context, _ string, args any) (ToolOutcome, error) {
+		h, ok := r.handlers[name]
+		if !ok {
+			return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)
+		}
+		return invokeHandler(name, h)(ctx, args)
+	})
+	if err := r.b.Add(&decl); err != nil {
+		return err
+	}
+	r.handlers[tool.Name] = handler
+	return nil
 }
 
 // Get returns one registered tool by name.
