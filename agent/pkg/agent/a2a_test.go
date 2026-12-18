@@ -21,13 +21,18 @@ import (
 type a2aFixture struct {
 	server *httptest.Server
 
-	mu       sync.Mutex
-	calls    []string
-	lastSend map[string]any
-	cancelID string
-	auth     string
-	auths    []string
-	tenant   string
+	mu        sync.Mutex
+	calls     []string
+	lastSend  map[string]any
+	cancelID  string
+	pushURL   string
+	streaming bool
+	auth      string
+	auths     []string
+	tenant    string
+	getStates []string // scripted states for tasks/get, last one repeats
+	getMsgs   []string // optional status message per tasks/get
+	getCount  int
 }
 
 func newA2AFixture(t *testing.T) *a2aFixture {
@@ -69,11 +74,56 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 		_ = json.Unmarshal(req.Params, &params)
 		f.mu.Lock()
 		f.calls = append(f.calls, req.Method)
+		streaming := f.streaming && req.Method == "message/stream"
+		if streaming {
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "text/event-stream")
+			ev := func(state string, final bool) {
+				raw, _ := json.Marshal(map[string]any{
+					"jsonrpc": "2.0", "id": "1",
+					"result": map[string]any{
+						"kind": "status-update", "taskId": "srv-task-1", "contextId": "ctx-1",
+						"status": map[string]any{"state": state}, "final": final,
+					},
+				})
+				_, _ = w.Write([]byte("data: " + string(raw) + "\n\n"))
+				if fl, ok := w.(http.Flusher); ok {
+					fl.Flush()
+				}
+			}
+			ev("working", false)
+			ev("completed", true)
+			return
+		}
+		if false {
+			w.Header().Set("Content-Type", "text/event-stream")
+			ev := func(state string, final bool) {
+				raw, _ := json.Marshal(map[string]any{
+					"jsonrpc": "2.0", "id": "1",
+					"result": map[string]any{
+						"kind": "status-update", "taskId": "srv-task-1", "contextId": "ctx-1",
+						"status": map[string]any{"state": state}, "final": final,
+					},
+				})
+				_, _ = w.Write([]byte("data: " + string(raw) + "\n\n"))
+				if f, ok := w.(http.Flusher); ok {
+					f.Flush()
+				}
+			}
+			ev("working", false)
+			ev("completed", true)
+			return
+		}
 		if req.Method == "message/send" {
 			f.lastSend, _ = params["message"].(map[string]any)
 		}
 		if req.Method == "tasks/cancel" {
 			f.cancelID, _ = params["id"].(string)
+		}
+		if req.Method == "tasks/pushNotificationConfig/set" {
+			if cfg, ok := params["pushNotificationConfig"].(map[string]any); ok {
+				f.pushURL, _ = cfg["url"].(string)
+			}
 		}
 		f.mu.Unlock()
 
@@ -88,6 +138,32 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 			result = map[string]any{
 				"kind": "task", "id": "srv-task-1",
 				"status": map[string]any{"state": "canceled"},
+			}
+		case "tasks/pushNotificationConfig/set":
+			result = params
+		case "tasks/get":
+			state := "completed"
+			f.mu.Lock()
+			f.getCount++
+			i := f.getCount - 1
+			if len(f.getStates) > 0 {
+				if i >= len(f.getStates) {
+					i = len(f.getStates) - 1
+				}
+				state = f.getStates[i]
+			}
+			msg := ""
+			if len(f.getMsgs) > 0 {
+				msg = f.getMsgs[min(i, len(f.getMsgs)-1)]
+			}
+			f.mu.Unlock()
+			st := map[string]any{"state": state}
+			if msg != "" {
+				st["message"] = map[string]any{"role": "agent", "parts": []any{map[string]any{"kind": "text", "text": msg}}}
+			}
+			result = map[string]any{
+				"kind": "task", "id": "srv-task-1", "contextId": "ctx-1",
+				"status": st,
 			}
 		default:
 			result = map[string]any{}
@@ -185,10 +261,11 @@ func TestA2AStartsRemoteTasks(t *testing.T) {
 	calls := append([]string(nil), fx.calls...)
 	fx.mu.Unlock()
 	// The run had no controller of its own, so the agent's source stood in
-	// without a session binding: the taskId is ours, no contextId is sent, and
+	// without a session binding: no taskId is sent (the server assigns one and
+	// the reply's task ID became the ExternalRef), no contextId is sent, and
 	// the parts carry the envelope's inner args only.
-	if send["taskId"] != invokes[0].ID {
-		t.Errorf("message/send carried taskId=%v, want our task id %s", send["taskId"], invokes[0].ID)
+	if _, ok := send["taskId"]; ok {
+		t.Errorf("message/send carried taskId=%v, want none: the server assigns the task ID", send["taskId"])
 	}
 	if _, ok := send["contextId"]; ok {
 		t.Errorf("message/send carried contextId=%v, want none: the server generates a new context", send["contextId"])

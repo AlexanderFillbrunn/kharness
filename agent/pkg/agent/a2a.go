@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/a2aproject/a2a-go/a2a"
@@ -42,6 +44,18 @@ type A2AConfig struct {
 	// Name identifies the remote agent in errors and log lines.
 	Name string `yaml:"name"`
 
+	// Callback selects how the remote agent reports task progress back.
+	Callback A2ACallback `yaml:"callback,omitempty"`
+
+	// WebhookHandler serves A2A push notifications in in_process mode. The
+	// controller starts a loopback listener for it lazily, on the first task
+	// start, and Stop closes it. Nil in api and stream mode.
+	WebhookHandler http.Handler `yaml:"-"`
+
+	// StreamSink receives every event of a streamed task, in order, until
+	// the final one. Required in stream mode; a nil sink logs and drops.
+	StreamSink A2AStreamSink `yaml:"-"`
+
 	// BaseURL is the agent's base URL; the card is resolved from
 	// {BaseURL}/.well-known/agent-card.json (then /.well-known/agent.json),
 	// and the card's url field is the JSON-RPC endpoint.
@@ -73,6 +87,333 @@ type A2AConfig struct {
 
 // DefaultA2ATimeout is how long WithA2A waits for the card and each call.
 const DefaultA2ATimeout = 10 * time.Second
+
+// A2A callback modes: how the remote agent reports task progress.
+const (
+	// A2ACallbackInProcess is the default: the host serves a webhook on
+	// loopback and registers it per task as the push notification URL.
+	A2ACallbackInProcess = "in_process"
+	// A2ACallbackAPI advertises the api service's public /a2a/notify URL as
+	// the push notification URL; no local listener.
+	A2ACallbackAPI = "api"
+	// A2ACallbackStream keeps message/stream open and hands every event to
+	// the host's StreamSink; no callback URL at all.
+	A2ACallbackStream = "stream"
+	// A2ACallbackPoll polls tasks/get until a terminal state, for remotes
+	// that neither stream nor accept push registrations.
+	A2ACallbackPoll = "poll"
+	// A2ACallbackAuto picks the mode from the agent card's capabilities:
+	// stream when the card advertises streaming, in_process (or api when
+	// api_url is set) when it advertises push notifications, poll otherwise.
+	// It is the default when no mode is set.
+	A2ACallbackAuto = "auto"
+)
+
+// DefaultA2APollInterval is how often poll mode asks the remote for task
+// state when no interval is configured.
+const DefaultA2APollInterval = 2 * time.Second
+
+// DefaultA2ANotifyPath is the webhook path push modes register and serve.
+const DefaultA2ANotifyPath = "/a2a/notify"
+
+// notifyPath returns the configured webhook path, defaulted.
+func (c A2ACallback) notifyPath() string {
+	if c.NotifyPath == "" {
+		return DefaultA2ANotifyPath
+	}
+	return c.NotifyPath
+}
+
+// A2ACallback configures the callback mode of one remote agent.
+type A2ACallback struct {
+	// Mode is one of auto | in_process | api | stream | poll; empty and
+	// "auto" resolve from the agent card's capabilities.
+	Mode string `yaml:"mode,omitempty"`
+	// APIURL is the api service's public base URL, required in api mode.
+	APIURL string `yaml:"api_url,omitempty"`
+	// Interval is how often poll mode asks for task state; zero means
+	// DefaultA2APollInterval.
+	Interval time.Duration `yaml:"interval,omitempty"`
+	// NotifyPath is the webhook path push modes register and serve; zero
+	// means DefaultA2ANotifyPath ("/a2a/notify").
+	NotifyPath string `yaml:"notify_path,omitempty"`
+}
+
+// resolve picks the effective mode: an explicit mode wins; auto (the
+// default) reads the card's capabilities.
+func (c A2ACallback) resolve(card *a2a.AgentCard) string {
+	switch c.Mode {
+	case "", A2ACallbackAuto:
+		switch {
+		case card != nil && card.Capabilities.Streaming:
+			return A2ACallbackStream
+		case card != nil && card.Capabilities.PushNotifications:
+			if c.APIURL != "" {
+				return A2ACallbackAPI
+			}
+			return A2ACallbackInProcess
+		default:
+			return A2ACallbackPoll
+		}
+	default:
+		return c.Mode // the factory reports an unknown mode
+	}
+}
+
+// A2AStreamSink receives one event of a streamed A2A task, in stream order,
+// until the final event.
+type A2AStreamSink func(ctx context.Context, ref common.TaskRef, ev a2a.Event)
+
+// NewA2AController returns the controller for one connected remote agent,
+// chosen by cfg.Callback.Mode: pushController for in_process and api
+// (in_process serves cfg.WebhookHandler on a loopback listener started
+// lazily; api registers cfg.Callback.APIURL+"/a2a/notify"), streamController
+// for stream. An unknown mode is an error.
+func NewA2AController(client *a2aclient.Client, cfg A2AConfig, card *a2a.AgentCard, timeout time.Duration, logger *slog.Logger) (common.TaskController, error) {
+	base := &a2aController{client: client, timeout: timeout, logger: logger}
+	sink := cfg.StreamSink
+	if sink == nil {
+		sink = func(context.Context, common.TaskRef, a2a.Event) {}
+	}
+	switch mode := cfg.Callback.resolve(card); mode {
+	case A2ACallbackInProcess:
+		return &pushController{a2aController: base, handler: cfg.WebhookHandler, notifyPath: cfg.Callback.notifyPath()}, nil
+	case A2ACallbackAPI:
+		if cfg.Callback.APIURL == "" {
+			return nil, fmt.Errorf("A2A agent %s: callback mode %q needs callback.api_url", cfg.Name, A2ACallbackAPI)
+		}
+		return &pushController{a2aController: base, pushURL: strings.TrimRight(cfg.Callback.APIURL, "/") + cfg.Callback.notifyPath()}, nil
+	case A2ACallbackStream:
+		return &streamController{a2aController: base, sink: sink}, nil
+	case A2ACallbackPoll:
+		interval := cfg.Callback.Interval
+		if interval <= 0 {
+			interval = DefaultA2APollInterval
+		}
+		return &pollController{a2aController: base, sink: sink, interval: interval}, nil
+	default:
+		return nil, fmt.Errorf("A2A agent %s: unknown callback mode %q (want %s, %s, %s, %s or %s)",
+			cfg.Name, cfg.Callback.Mode, A2ACallbackAuto, A2ACallbackInProcess, A2ACallbackAPI, A2ACallbackStream, A2ACallbackPoll)
+	}
+}
+
+// pushController starts tasks with message/send and registers a push
+// notification URL per task, best-effort: a server that refuses the
+// registration still runs the task, it just reports by polling. In
+// in_process mode the URL is a loopback listener serving the host's webhook,
+// started lazily on the first task start and closed by Stop; in api mode it
+// is the api service's public URL and nothing listens locally.
+type pushController struct {
+	*a2aController
+	pushURL    string
+	notifyPath string
+	handler    http.Handler
+
+	mu  sync.Mutex
+	ln  net.Listener
+	srv *http.Server
+}
+
+// ensureListener starts the loopback webhook listener on first use and
+// returns the URL to register as push URL. Without a handler (api mode)
+// there is nothing to listen to.
+func (c *pushController) ensureListener(ctx context.Context) string {
+	if c.handler == nil || c.pushURL != "" {
+		return c.pushURL
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pushURL != "" {
+		return c.pushURL
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		c.logger.WarnContext(ctx, "A2A webhook listener failed; tasks run without callbacks", "error", err)
+		return ""
+	}
+	c.srv = &http.Server{Handler: c.handler}
+	go func() { _ = c.srv.Serve(ln) }()
+	c.ln = ln
+	c.pushURL = "http://" + ln.Addr().String() + c.notifyPath
+	c.logger.InfoContext(ctx, "A2A webhook listening", "url", c.pushURL)
+	return c.pushURL
+}
+
+// Stop implements common.Stopper: it closes the loopback listener, if one was
+// started.
+func (c *pushController) Stop(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.srv == nil {
+		return nil
+	}
+	return c.srv.Shutdown(ctx)
+}
+
+func (c *pushController) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
+	launch, err := c.a2aController.Start(ctx, name, ref, args)
+	if err != nil {
+		return nil, err
+	}
+	pushURL := c.ensureListener(ctx)
+	if pushURL == "" {
+		return launch, nil
+	}
+	if task, ok := launch.Response.(*a2a.Task); ok && task.ID != "" {
+		pctx, cancel := context.WithTimeout(ctx, c.timeout)
+		defer cancel()
+		if _, perr := c.client.SetTaskPushConfig(pctx, &a2a.TaskPushConfig{
+			TaskID: task.ID,
+			Config: a2a.PushConfig{URL: pushURL},
+		}); perr != nil {
+			c.logger.WarnContext(ctx, "push notification registration failed; the task runs without callbacks", "task", ref.ID, "error", perr)
+		}
+	}
+	return launch, nil
+}
+
+// pollController launches with message/send and then polls tasks/get on an
+// interval until the task reaches a terminal state — for remotes that neither
+// stream nor accept push registrations. It reports to the sink only when there
+// is something to say: a terminal state, an input-required ask, or a changed
+// status message; a steady state is not reported. Stop cancels the polling.
+type pollController struct {
+	*a2aController
+	sink     A2AStreamSink
+	interval time.Duration
+
+	mu     sync.Mutex
+	cancel context.CancelFunc
+}
+
+func (c *pollController) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
+	launch, err := c.a2aController.Start(ctx, name, ref, args)
+	if err != nil {
+		return nil, err
+	}
+	externalRef := launch.ExternalRef
+	// Seed the dedupe with the launch state, so the first poll does not
+	// re-report it.
+	lastState := a2a.TaskState("")
+	if task, ok := launch.Response.(*a2a.Task); ok {
+		lastState = task.Status.State
+	}
+	pctx, cancel := context.WithCancel(context.Background())
+	c.mu.Lock()
+	c.cancel = cancel
+	c.mu.Unlock()
+	go func() {
+		defer cancel()
+		ticker := time.NewTicker(c.interval)
+		defer ticker.Stop()
+		var lastMsg string
+		for {
+			select {
+			case <-pctx.Done():
+				return
+			case <-ticker.C:
+			}
+			task, err := c.client.GetTask(pctx, &a2a.TaskQueryParams{ID: a2a.TaskID(externalRef)})
+			if err != nil {
+				c.logger.WarnContext(pctx, "A2A poll failed", "task", ref.ID, "error", err)
+				continue
+			}
+			state := task.Status.State
+			msg := messageText(task.Status.Message)
+			// Report only a terminal state or a change — a new ask or a new
+			// notification message — not every steady tick.
+			if !state.Terminal() && state == lastState && msg == lastMsg {
+				continue
+			}
+			lastState, lastMsg = state, msg
+			c.sink(pctx, ref, &a2a.TaskStatusUpdateEvent{
+				TaskID:    task.ID,
+				ContextID: task.ContextID,
+				Status:    task.Status,
+				Final:     state.Terminal(),
+			})
+			if state.Terminal() {
+				return
+			}
+		}
+	}()
+	return launch, nil
+}
+
+// Stop implements common.Stopper: it cancels the polling goroutine.
+func (c *pollController) Stop(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cancel != nil {
+		c.cancel()
+	}
+	return nil
+}
+
+// messageText extracts the text parts of an A2A message.
+func messageText(m *a2a.Message) string {
+	if m == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, part := range m.Parts {
+		if tp, ok := part.(a2a.TextPart); ok {
+			b.WriteString(tp.Text)
+		}
+	}
+	return b.String()
+}
+
+// streamController starts tasks with message/stream and hands every event to
+// the sink in order until the final one; no callback URL is registered.
+type streamController struct {
+	*a2aController
+	sink A2AStreamSink
+}
+
+func (c *streamController) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
+	contextID, payload := a2aLaunchArgs(args)
+	params := &a2a.MessageSendParams{Message: &a2a.Message{
+		ID:        a2a.NewMessageID(),
+		Role:      a2a.MessageRoleUser,
+		ContextID: contextID,
+		Parts:     a2aParts(payload),
+	}}
+	// The server assigns the A2A task ID; Start waits for the first event
+	// so the launch can carry it as ExternalRef, and the stream runs on in
+	// the background, as the controller contract requires.
+	first := make(chan string, 1)
+	go func() {
+		sctx, cancel := context.WithTimeout(context.Background(), c.timeout*4)
+		defer cancel()
+		stream := c.client.SendStreamingMessage(sctx, params)
+		for ev, err := range stream {
+			if err != nil {
+				c.logger.WarnContext(sctx, "A2A stream ended with an error", "task", ref.ID, "error", err)
+				return
+			}
+			if task, ok := ev.(*a2a.Task); ok && task.ID != "" {
+				select {
+				case first <- string(task.ID):
+				default:
+				}
+			}
+			c.sink(sctx, ref, ev)
+			if final, ok := ev.(*a2a.TaskStatusUpdateEvent); ok && final.Final {
+				return
+			}
+		}
+	}()
+	c.logger.DebugContext(ctx, "A2A task started (streaming)", "task", ref.ID)
+	external := ref.ID
+	select {
+	case external = <-first:
+	case <-time.After(c.timeout):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return &common.TaskLaunch{ExternalRef: external}, nil
+}
 
 // A2ASource builds one remote A2A agent as a task source: the card's skills
 // as kinds named "<name>/<skill>", plus the controller that starts and
@@ -195,7 +536,10 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig, 
 	}
 	logger.InfoContext(ctx, "A2A agent card loaded", "skills", len(card.Skills), "endpoint", card.URL)
 
-	controller := &a2aController{client: client, timeout: timeout, logger: logger}
+	controller, err := NewA2AController(client, cfg, card, timeout, logger)
+	if err != nil {
+		return TaskSourceResult{}, err
+	}
 	return TaskSourceResult{Prefix: cfg.Name, Tasks: common.NewTaskSet(kinds), Controller: controller}, nil
 }
 
@@ -259,11 +603,13 @@ type a2aController struct {
 	logger  *slog.Logger
 }
 
-// Start sends the task's args as a message with our task ID as the A2A taskId
-// and the contextId from the launch envelope (empty starts a new context the
-// server generates), so conversations the model continues share one context.
-// The task object in the reply, when there is one, carries the server's own
-// ID, which becomes the launch's ExternalRef.
+// Start sends the task's args as a message with the contextId from the
+// launch envelope (empty starts a new context the server generates), so
+// conversations the model continues share one context. It deliberately sends
+// no A2A taskId: a server that does not know the ID refuses the message, and
+// the server assigns the task's ID itself — the task object in the reply
+// carries it and it becomes the launch's ExternalRef (our task ID is the
+// fallback when the reply is a bare message).
 func (c *a2aController) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
@@ -271,7 +617,6 @@ func (c *a2aController) Start(ctx context.Context, name string, ref common.TaskR
 	res, err := c.client.SendMessage(ctx, &a2a.MessageSendParams{Message: &a2a.Message{
 		ID:        a2a.NewMessageID(),
 		Role:      a2a.MessageRoleUser,
-		TaskID:    a2a.TaskID(ref.ID),
 		ContextID: contextID,
 		Parts:     a2aParts(payload),
 	}})

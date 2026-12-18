@@ -187,6 +187,7 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 		return ExitUsage
 	}
 	secrets := common.SecretStore(common.EnvSecretStore{})
+	webhookHandler := a2aWebhookHandler(ctx, h, persistor)
 	mcpServers, err := selectedMCPServers(cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
@@ -216,7 +217,7 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 			return ExitRun
 		}
-		src, err = selectTools(src, cfg.agentFile.Tools[s.Name])
+		src, err = selectTools(src, cfg.agentFile.Tools, cfg.agentFile.DeferredTools)
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 			return ExitUsage
@@ -227,14 +228,26 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 	}
 	var taskSrcs []agent.TaskSourceResult
 	for _, a := range a2aAgents {
+		callback, err := a2aCallback(a.Name, a.Callback)
+		if err != nil {
+			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
+			return ExitUsage
+		}
+		handler := webhookHandler
+		if callback.Mode != "" && callback.Mode != agent.A2ACallbackAuto && callback.Mode != agent.A2ACallbackInProcess {
+			handler = nil
+		}
 		src, err := agent.A2ASource(ctx, secrets, agent.A2AConfig{
 			Name: a.Name, BaseURL: a.BaseURL, AuthKey: a.AuthKey, Headers: a.Headers,
+			Callback:       callback,
+			WebhookHandler: handler,
+			StreamSink:     a2aStreamSink(persistor),
 		}, cardCache)
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 			return ExitRun
 		}
-		src, err = selectTasks(src, cfg.agentFile.Tasks[a.Name])
+		src, err = selectTasks(src, cfg.agentFile.Tasks)
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 			return ExitUsage
@@ -252,6 +265,7 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 	if len(tools.All()) > 0 {
 		agentOpts = append(agentOpts, agent.WithTools(tools))
 	}
+	defer stopControllers(ctx, taskSrcs)
 	taskSet, taskController, err := agent.CombineTaskSources(taskSrcs...)
 	if err != nil {
 		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)

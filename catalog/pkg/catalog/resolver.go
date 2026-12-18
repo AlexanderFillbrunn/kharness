@@ -35,6 +35,8 @@ type FileResolver struct {
 	mu      sync.Mutex
 	modTime time.Time
 	spec    *agent.AgentSpec
+
+	taskController common.TaskController
 }
 
 // NewFileResolver reads an agent definition from the file at path, building
@@ -44,6 +46,14 @@ type FileResolver struct {
 
 func NewFileResolver(path string, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *FileResolver {
 	return &FileResolver{path: path, tools: tools, skills: skills, tasks: tasks, models: models, catalog: modelCatalog, secrets: secrets, options: options}
+}
+
+// WithTaskController pairs the resolved task set with this controller, as the
+// WithTasks(set, controller) pair — for hosts whose tasks are the resolver's
+// own (devchat) instead of a source composite.
+func (f *FileResolver) WithTaskController(c common.TaskController) *FileResolver {
+	f.taskController = c
+	return f
 }
 
 // ResolveAgent returns the agent the settings file describes, reading it
@@ -65,7 +75,7 @@ func (f *FileResolver) ResolveAgent(ctx context.Context, _ string) (agent.AgentS
 		return agent.AgentSpec{}, err
 	}
 
-	spec, err := buildSpec(ctx, def, f.tools, f.skills, f.tasks, f.catalog, f.secrets, f.options...)
+	spec, err := buildSpec(ctx, def, f.tools, f.skills, f.tasks, f.catalog, f.secrets, f.taskController, f.options...)
 	if err != nil {
 		return agent.AgentSpec{}, fmt.Errorf("the agent in %s does not build: %w", f.path, err)
 	}
@@ -111,7 +121,7 @@ func (f *FileResolver) ResolveCompaction(ctx context.Context, _ string, sessionM
 
 // buildAgent turns a definition into the agent that runs it, using the
 // sources the process holds. Shared by FileResolver and CatalogResolver.
-func buildSpec(ctx context.Context, def AgentDefinition, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) (agent.AgentSpec, error) {
+func buildSpec(ctx context.Context, def AgentDefinition, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, modelCatalog ModelLookup, secrets common.SecretStore, taskController common.TaskController, options ...agent.AgentOption) (agent.AgentSpec, error) {
 	if def.Model == "" {
 		return agent.AgentSpec{}, errors.New("the definition names no model to ask")
 	}
@@ -132,7 +142,7 @@ func buildSpec(ctx context.Context, def AgentDefinition, tools agent.ToolResolve
 		if err != nil {
 			return agent.AgentSpec{}, err
 		}
-		opts = append(slices.Clone(opts), agent.WithTasks(selectedTasks, nil))
+		opts = append(slices.Clone(opts), agent.WithTasks(selectedTasks, taskController))
 	}
 	if len(def.Interrupts) > 0 {
 		opts = append(slices.Clone(opts), agent.WithInterrupts(def.Interrupts))

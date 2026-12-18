@@ -7,11 +7,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	apiproto "fillbrunn.ai/kube-agent/catalog/pkg/api"
 	"fillbrunn.ai/kube-agent/proto/pkg/common"
 	"fillbrunn.ai/kube-agent/proto/pkg/events"
 	"fillbrunn.ai/kube-agent/proto/pkg/history"
+	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
 	"fillbrunn.ai/kube-agent/proto/pkg/users"
 )
 
@@ -719,6 +721,51 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 
 // cancelTask records a task-addressed cancel. The run's guarded writes refuse
 // once the log shows it; the task's controller is reached through the run.
+// a2aNotify serves A2A push notifications at the api's public URL (callback
+// mode "api"): the notification's task ID is resolved against every
+// session's log by external ref, and the mapped event is appended there.
+func (s *Server) a2aNotify(w http.ResponseWriter, r *http.Request) {
+	sessions, err := s.Sessions.ListSessions(r.Context(), "")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resolve := func(externalRef string) (ingress.TaskResolution, error) {
+		for _, sess := range sessions {
+			_, all, err := s.Source.GetEventsForSession(r.Context(), sess.ID, common.ReadOptions{After: -1})
+			if err != nil {
+				continue
+			}
+			h, err := history.Replay(all)
+			if err != nil {
+				continue
+			}
+			var records []ingress.TaskRecord
+			for _, t := range h.TasksInOrder() {
+				records = append(records, ingress.TaskRecord{
+					InvokeID:    t.ID,
+					ExternalRef: t.ExternalRef,
+					Settled:     t.Status == events.TaskStatusSuccess || t.Status == events.TaskStatusFailed || t.Status == events.TaskStatusCancelled,
+				})
+			}
+			if res, err := ingress.ResolveTaskInSession(records, externalRef); err == nil {
+				return res, nil
+			}
+		}
+		return ingress.TaskResolution{}, ingress.ErrNoSuchTask
+	}
+	webhook := &ingress.A2AWebhook{
+		Resolve: resolve,
+		Append: func(ev *events.Event) error {
+			ev.ID = common.NewEventID()
+			ev.Timestamp = time.Now()
+			_, err := s.Persistor.Persist(r.Context(), ev)
+			return err
+		},
+	}
+	webhook.Handler().ServeHTTP(w, r)
+}
+
 func (s *Server) cancelTask(w http.ResponseWriter, r *http.Request) {
 	sess := s.sessionOr404(w, r, r.PathValue("sid"))
 	if sess == nil {

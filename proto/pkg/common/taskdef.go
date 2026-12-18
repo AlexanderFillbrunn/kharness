@@ -88,6 +88,14 @@ type TaskLaunch struct {
 //
 // Cancel and ProvideInput may be called for a task that has already finished.
 // An implementation that cannot find the task returns an error.
+// Stopper is the lifecycle half of a controller: Start launches tasks, but
+// a controller that holds resources — a loopback listener, an open stream —
+// also needs releasing. Hosts stop every controller implementing Stopper when
+// the run ends.
+type Stopper interface {
+	Stop(ctx context.Context) error
+}
+
 type TaskController interface {
 	// Start launches one kind of task, named as the model named it, and
 	// returns as soon as the work is under way. It is handed the reference

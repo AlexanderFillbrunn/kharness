@@ -156,6 +156,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/sessions/{sid}/tasks/{tid}/cancel", s.cancelTask)
 	mux.HandleFunc("POST /api/v1/sessions/{sid}/tasks/{tid}/input", s.provideTaskInput)
 
+	mux.HandleFunc("POST /a2a/notify", s.a2aNotify)
+
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})

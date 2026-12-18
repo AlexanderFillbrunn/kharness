@@ -47,8 +47,8 @@ kind plus the cancel/answer tools.
 The controller speaks A2A through the SDK's client (JSON-RPC transport,
 `message/send`, `tasks/cancel`). Each skill's tool takes an envelope
 `{contextId?, args}`: the controller sends the inner `args` as a message part
-(a data part when it is a JSON object) with **our task ID as the A2A
-`taskId`**, and `contextId` only when the model passed one. The context id
+(a data part when it is a JSON object) with **no `taskId`** (the server assigns one; a server that does not know
+an ID refuses it) and `contextId` only when the model passed one. The context id
 names the conversation at the remote agent: tasks sharing it share that
 agent's conversation state, so a follow-up task sees what earlier tasks in the
 conversation did. Omit it to start a new conversation (the agent assigns a

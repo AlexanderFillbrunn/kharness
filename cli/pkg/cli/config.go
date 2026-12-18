@@ -7,6 +7,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -19,19 +20,18 @@ const (
 
 // AgentFile is the agent config file: one agent per document.
 type AgentFile struct {
-	Name         string                   `yaml:"name"`
-	SystemPrompt string                   `yaml:"system_prompt"`
-	Model        string                   `yaml:"model"` // "<api>/<model>"
-	Tools        map[string][]ToolBinding `yaml:"tools"`
-	Tasks        map[string][]string      `yaml:"tasks"`
-	Interrupts   []InterruptSpec          `yaml:"interrupts"`
-	Compaction   map[string]any           `yaml:"compaction"`
-}
-
-// ToolBinding names one tool of a source.
-type ToolBinding struct {
-	Name     string `yaml:"name"`
-	Deferred bool   `yaml:"deferred,omitempty"`
+	Name         string `yaml:"name"`
+	SystemPrompt string `yaml:"system_prompt"`
+	Model        string `yaml:"model"` // "<api>/<model>"
+	// Tools binds tools as "<source>/<name>" refs; "<source>/*" takes the
+	// whole source. DeferredTools are the same refs, held back until the
+	// model activates them. Tasks binds task kinds the same way. A nil list
+	// selects every configured source.
+	Tools         []string        `yaml:"tools"`
+	DeferredTools []string        `yaml:"deferred_tools,omitempty"`
+	Tasks         []string        `yaml:"tasks"`
+	Interrupts    []InterruptSpec `yaml:"interrupts"`
+	Compaction    map[string]any  `yaml:"compaction"`
 }
 
 // InterruptSpec mirrors the agent core's interrupt shape.
@@ -49,6 +49,14 @@ type CLIFile struct {
 	// ModelSourcesRaw carries the raw model_sources document for
 	// catalog.ParseModelCatalog.
 	ModelSourcesRaw yaml.Node `yaml:"model_sources"`
+}
+
+// A2ACallbackConfig mirrors agent.A2ACallback's file shape.
+type A2ACallbackConfig struct {
+	Mode       string        `yaml:"mode,omitempty"`
+	APIURL     string        `yaml:"api_url,omitempty"`
+	Interval   time.Duration `yaml:"interval,omitempty"`
+	NotifyPath string        `yaml:"notify_path,omitempty"`
 }
 
 // MCPServer mirrors the agent's MCPServerConfig file shape: one MCP server
@@ -72,6 +80,9 @@ type A2AAgent struct {
 	BaseURL string            `yaml:"base_url"`
 	AuthKey string            `yaml:"auth_key,omitempty"`
 	Headers map[string]string `yaml:"headers,omitempty"`
+	// Callback selects how this agent reports task progress; empty means
+	// auto (from the agent card's capabilities).
+	Callback A2ACallbackConfig `yaml:"callback,omitempty"`
 }
 
 // loadYAML reads path into v when the file exists; a missing default file is

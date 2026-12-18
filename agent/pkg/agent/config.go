@@ -126,16 +126,6 @@ func WithTasks(tasks common.TaskSet, controller common.TaskController) AgentOpti
 	}
 }
 
-// WithAgentTaskController gives an agent a controller for running tasks
-// (cancel, provide input) when a run brings none of its own — for hosts that
-// build their task set elsewhere and have no source composite to pair.
-func WithAgentTaskController(controller common.TaskController) AgentOption {
-	return func(a *AgentLoop) error {
-		a.taskController = controller
-		return nil
-	}
-}
-
 // WithSkills gives an agent the skills its definition names. The model-facing
 // halves are derived once at NewAgentLoop: the catalog in the assembled system
 // prompt, and the load_skill tool, which NewAgentLoop folds into the tool
