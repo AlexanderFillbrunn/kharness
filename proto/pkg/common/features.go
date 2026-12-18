@@ -19,9 +19,7 @@ type Tool struct {
 
 	Annotations ToolAnnotations `json:"annotations,omitempty" yaml:"annotations,omitempty"`
 
-	// Dispatcher runs a call to this tool; only needed in this process, at
-	// the call site. It is the tool's bound view of its source's
-	// ToolController.
+	// Dispatcher runs a call to this tool.
 	Dispatcher ToolDispatcher `json:"-" yaml:"-"`
 }
 
