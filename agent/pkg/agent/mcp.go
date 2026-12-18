@@ -253,7 +253,7 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	tools := make([]*Tool, 0, len(provider.tools))
 	for _, meta := range provider.tools {
 		decl := toolFromMCP(meta)
-		decl.Controller = provider
+		decl.Dispatcher = common.BindToolController(provider.dispatch, meta.Name)
 		tools = append(tools, &decl)
 	}
 	return ToolSourceResult{Prefix: cfg.Name, Tools: NewToolSet(tools)}, nil
@@ -321,9 +321,9 @@ func (p *mcpToolProvider) Get(name string) (*mcp.Tool, bool) {
 // Invoke runs the remote tool. The returned error means the call could not be
 // made; a tool reporting its own failure returns an IsError outcome, the
 // distinction MCP draws and ToolRegistry.Invoke keeps.
-// Invoke implements common.ToolController: a call by full prefixed name goes
-// to the session under the name the server knows.
-func (p *mcpToolProvider) Invoke(ctx context.Context, name string, args any) (ToolOutcome, error) {
+// dispatch runs a call by full prefixed name: the prefix is stripped and the
+// call goes to the session under the name the server knows.
+func (p *mcpToolProvider) dispatch(ctx context.Context, name string, args any) (ToolOutcome, error) {
 	remote, ok := p.original(name)
 	if !ok {
 		return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)

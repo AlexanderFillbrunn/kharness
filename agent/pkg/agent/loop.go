@@ -61,10 +61,10 @@ func (a *AgentLoop) invokeTool(ctx context.Context, name string, args any) (Tool
 	if !ok {
 		return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)
 	}
-	if t.Controller == nil {
-		return ToolOutcome{}, fmt.Errorf("no controller for tool %s", name)
+	if t.Dispatcher == nil {
+		return ToolOutcome{}, fmt.Errorf("no dispatcher for tool %s", name)
 	}
-	return t.Controller.Invoke(ctx, name, args)
+	return t.Dispatcher.Invoke(ctx, args)
 }
 
 type AgentLoop struct {

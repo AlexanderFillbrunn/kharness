@@ -69,8 +69,8 @@ func bashTool(cwd string) (*agent.Tool, func(ctx context.Context, args any) (age
 		}
 		return agent.ToolOutcome{Result: []mcp.Content{&mcp.TextContent{Text: output}}}, nil
 	}
-	decl.Controller = common.ToolControllerFunc(func(ctx context.Context, _ string, args any) (agent.ToolOutcome, error) {
+	decl.Dispatcher = common.BindToolController(func(ctx context.Context, _ string, args any) (agent.ToolOutcome, error) {
 		return invoke(ctx, args)
-	})
+	}, decl.Name)
 	return decl, invoke
 }

@@ -19,23 +19,38 @@ type Tool struct {
 
 	Annotations ToolAnnotations `json:"annotations,omitempty" yaml:"annotations,omitempty"`
 
-	// Controller runs a call to this tool; only needed in this process, at
-	// the call site.
-	Controller ToolController `json:"-" yaml:"-"`
+	// Dispatcher runs a call to this tool; only needed in this process, at
+	// the call site. It is the tool's bound view of its source's
+	// ToolController.
+	Dispatcher ToolDispatcher `json:"-" yaml:"-"`
 }
 
-// ToolController runs a tool call by the tool's full name. It is the
-// tool-side counterpart of TaskController.
+// ToolController runs tool calls of one source, addressed by the full
+// "<source>/<name>" the model called — the tool-side counterpart of
+// TaskController, whose Start takes the kind name the same way.
 type ToolController interface {
 	Invoke(ctx context.Context, name string, args any) (ToolOutcome, error)
 }
 
-// ToolControllerFunc adapts a function to ToolController.
-type ToolControllerFunc func(ctx context.Context, name string, args any) (ToolOutcome, error)
+// ToolDispatcher is a ToolController bound to one tool's name: the name is
+// not an argument, so a dispatcher reached through a tool cannot be invoked
+// under a different name.
+type ToolDispatcher interface {
+	Invoke(ctx context.Context, args any) (ToolOutcome, error)
+}
 
-// Invoke implements ToolController.
-func (f ToolControllerFunc) Invoke(ctx context.Context, name string, args any) (ToolOutcome, error) {
-	return f(ctx, name, args)
+// BindToolController binds a source's dispatch function to one tool's name.
+func BindToolController(dispatch func(ctx context.Context, name string, args any) (ToolOutcome, error), name string) ToolDispatcher {
+	return dispatcherFunc(func(ctx context.Context, args any) (ToolOutcome, error) {
+		return dispatch(ctx, name, args)
+	})
+}
+
+type dispatcherFunc func(ctx context.Context, args any) (ToolOutcome, error)
+
+// Invoke implements ToolDispatcher.
+func (f dispatcherFunc) Invoke(ctx context.Context, args any) (ToolOutcome, error) {
+	return f(ctx, args)
 }
 
 // GetName implements Named.

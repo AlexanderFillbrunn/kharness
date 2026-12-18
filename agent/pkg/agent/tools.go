@@ -105,13 +105,13 @@ func NewToolRegistry() *ToolRegistry {
 func (r *ToolRegistry) RegisterTool(tool *mcp.Tool, handler mcp.ToolHandler) error {
 	decl := toolFromMCP(tool)
 	name := decl.Name
-	decl.Controller = common.ToolControllerFunc(func(ctx context.Context, _ string, args any) (ToolOutcome, error) {
-		h, ok := r.handlers[name]
+	decl.Dispatcher = common.BindToolController(func(ctx context.Context, n string, args any) (ToolOutcome, error) {
+		h, ok := r.handlers[n]
 		if !ok {
-			return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)
+			return ToolOutcome{}, fmt.Errorf("tool not registered: %s", n)
 		}
-		return invokeHandler(name, h)(ctx, args)
-	})
+		return invokeHandler(n, h)(ctx, args)
+	}, name)
 	if err := r.b.Add(&decl); err != nil {
 		return err
 	}

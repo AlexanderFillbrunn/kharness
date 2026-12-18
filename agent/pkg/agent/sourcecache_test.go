@@ -148,7 +148,7 @@ func TestMCPToolListIsCachedAndSessionIsLazy(t *testing.T) {
 	}
 
 	// A call on the cached source connects lazily and works.
-	outcome, err := src2.Tools.All()[0].Controller.Invoke(context.Background(), src2.Tools.All()[0].Name, map[string]any{})
+	outcome, err := src2.Tools.All()[0].Dispatcher.Invoke(context.Background(), map[string]any{})
 	if err != nil || outcome.IsError {
 		t.Fatalf("Invoke on cached source: outcome=%+v err=%v", outcome, err)
 	}

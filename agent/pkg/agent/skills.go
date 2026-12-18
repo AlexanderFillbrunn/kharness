@@ -50,7 +50,7 @@ func loadSkillTool(skills SkillSet) *Tool {
 	for _, sk := range all {
 		byName[sk.Name] = sk
 	}
-	decl.Controller = common.ToolControllerFunc(func(ctx context.Context, _ string, args any) (ToolOutcome, error) {
+	decl.Dispatcher = common.BindToolController(func(ctx context.Context, _ string, args any) (ToolOutcome, error) {
 		skillName, ok := stringArg(args, "name")
 		if !ok {
 			return ToolOutcome{Result: "no skill name was given", IsError: true}, nil
@@ -66,7 +66,7 @@ func loadSkillTool(skills SkillSet) *Tool {
 			return ToolOutcome{Result: fmt.Sprintf("skill %q could not be loaded: %s", skillName, err), IsError: true}, nil
 		}
 		return ToolOutcome{Result: content}, nil
-	})
+	}, LoadSkillToolName)
 	return &decl
 }
 
