@@ -124,8 +124,8 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig, 
 	// is, a stale one is re-fetched and only kept if the fetch fails.
 	var card *a2a.AgentCard
 	fresh := false
+	key := cacheKey(baseURL, cfg.AuthKey)
 	if cache != nil {
-		key := baseURL + "|" + cfg.AuthKey
 		card, fresh = cache.Get(key)
 		if fresh {
 			logger.InfoContext(ctx, "A2A agent card served from cache", "endpoint", baseURL)
@@ -148,7 +148,7 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig, 
 				return TaskSourceResult{}, fmt.Errorf("fetch card of A2A agent %s: %w", cfg.Name, err)
 			}
 		} else if cache != nil {
-			cache.Set(baseURL+"|"+cfg.AuthKey, card)
+			cache.Set(key, card)
 		}
 	}
 	if card.URL == "" {

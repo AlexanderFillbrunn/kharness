@@ -129,6 +129,9 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // connectMCP dials the server and lists its tools once.
+// cacheKey keys a source's cached metadata by endpoint and auth-key name.
+func cacheKey(endpoint, authKey string) string { return endpoint + "|" + authKey }
+
 func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig, cache *common.TTLCache[[]*mcp.Tool]) (ToolSourceResult, error) {
 	// The build-time gate: the handshake and the initial listing run under
 	// the building actor's token, so a missing credential or an unreachable
@@ -177,8 +180,8 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	// as is, a stale one is re-listed and only kept if that fails.
 	var listed *mcp.ListToolsResult
 	fresh := false
+	key := cacheKey(cfg.Endpoint, cfg.AuthKey)
 	if cacheable {
-		key := cfg.Endpoint + "|" + cfg.AuthKey
 		var tools []*mcp.Tool
 		tools, fresh = cache.Get(key)
 		if fresh {
@@ -218,7 +221,7 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 				listed = fresh
 				provider.session = session
 				if cacheable {
-					cache.Set(cfg.Endpoint+"|"+cfg.AuthKey, listed.Tools)
+					cache.Set(key, listed.Tools)
 				}
 			}
 		}
