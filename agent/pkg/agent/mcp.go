@@ -176,13 +176,12 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	// listed holds the cached tool list, fresh or stale: a fresh one is used
 	// as is, a stale one is re-listed and only kept if that fails.
 	var listed *mcp.ListToolsResult
-	connect := true
+	fresh := false
 	if cacheable {
 		key := cfg.Endpoint + "|" + cfg.AuthKey
-		var fresh bool
-		tools, fresh := cache.Get(key)
+		var tools []*mcp.Tool
+		tools, fresh = cache.Get(key)
 		if fresh {
-			connect = false
 			listed = &mcp.ListToolsResult{Tools: tools}
 			logger.InfoContext(ctx, "MCP tool list served from cache", "endpoint", cfg.Endpoint)
 		} else if tools != nil {
@@ -198,7 +197,7 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 		prefix:    cfg.Name + "/",
 		logger:    logger,
 	}
-	if connect {
+	if !fresh {
 		session, err := client.Connect(ctx, transport, nil)
 		if err != nil {
 			if listed != nil {
