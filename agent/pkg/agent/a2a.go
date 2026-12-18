@@ -258,9 +258,10 @@ func (c *pushController) Start(ctx context.Context, name string, ref common.Task
 }
 
 // pollController launches with message/send and then polls tasks/get on an
-// interval until the task reaches a terminal state, handing each update to
-// the sink — for remotes that neither stream nor accept push registrations.
-// Stop cancels the polling.
+// interval until the task reaches a terminal state — for remotes that neither
+// stream nor accept push registrations. It reports to the sink only when there
+// is something to say: a terminal state, an input-required ask, or a changed
+// status message; a steady state is not reported. Stop cancels the polling.
 type pollController struct {
 	*a2aController
 	sink     A2AStreamSink
@@ -276,6 +277,12 @@ func (c *pollController) Start(ctx context.Context, name string, ref common.Task
 		return nil, err
 	}
 	externalRef := launch.ExternalRef
+	// Seed the dedupe with the launch state, so the first poll does not
+	// re-report it.
+	lastState := a2a.TaskState("")
+	if task, ok := launch.Response.(*a2a.Task); ok {
+		lastState = task.Status.State
+	}
 	pctx, cancel := context.WithCancel(context.Background())
 	c.mu.Lock()
 	c.cancel = cancel
@@ -284,6 +291,7 @@ func (c *pollController) Start(ctx context.Context, name string, ref common.Task
 		defer cancel()
 		ticker := time.NewTicker(c.interval)
 		defer ticker.Stop()
+		var lastMsg string
 		for {
 			select {
 			case <-pctx.Done():
@@ -295,13 +303,21 @@ func (c *pollController) Start(ctx context.Context, name string, ref common.Task
 				c.logger.WarnContext(pctx, "A2A poll failed", "task", ref.ID, "error", err)
 				continue
 			}
+			state := task.Status.State
+			msg := messageText(task.Status.Message)
+			// Report only a terminal state or a change — a new ask or a new
+			// notification message — not every steady tick.
+			if !state.Terminal() && state == lastState && msg == lastMsg {
+				continue
+			}
+			lastState, lastMsg = state, msg
 			c.sink(pctx, ref, &a2a.TaskStatusUpdateEvent{
 				TaskID:    task.ID,
 				ContextID: task.ContextID,
 				Status:    task.Status,
-				Final:     task.Status.State.Terminal(),
+				Final:     state.Terminal(),
 			})
-			if task.Status.State.Terminal() {
+			if state.Terminal() {
 				return
 			}
 		}
@@ -317,6 +333,20 @@ func (c *pollController) Stop(context.Context) error {
 		c.cancel()
 	}
 	return nil
+}
+
+// messageText extracts the text parts of an A2A message.
+func messageText(m *a2a.Message) string {
+	if m == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, part := range m.Parts {
+		if tp, ok := part.(a2a.TextPart); ok {
+			b.WriteString(tp.Text)
+		}
+	}
+	return b.String()
 }
 
 // streamController starts tasks with message/stream and hands every event to

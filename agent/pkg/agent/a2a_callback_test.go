@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -276,5 +277,93 @@ func TestAutoModeHonorsOverridesAtTheFactory(t *testing.T) {
 	poll, ok := c.(*pollController)
 	if !ok || poll.interval != 7*time.Second {
 		t.Errorf("auto+bare card = %T, want pollController with the configured interval", c)
+	}
+}
+
+func TestPollControllerReportsOnlyTerminalAskOrNewMessage(t *testing.T) {
+	fx := newA2AFixture(t)
+	// submitted at launch; working (first change), working (steady, no report), working with a new message
+	// (notification), input-required (ask), input-required (no repeat),
+	// completed (terminal).
+	fx.getStates = []string{"working", "working", "working", "input-required", "input-required", "completed"}
+	fx.getMsgs = []string{"", "", "halfway there", "", "", ""}
+	client := testA2AClient(t, fx.server.URL)
+
+	var mu sync.Mutex
+	var got []string
+	sink := func(_ context.Context, _ common.TaskRef, ev a2a.Event) {
+		if e, ok := ev.(*a2a.TaskStatusUpdateEvent); ok {
+			mu.Lock()
+			got = append(got, string(e.Status.State)+"|"+messageText(e.Status.Message))
+			mu.Unlock()
+		}
+	}
+	c := &pollController{a2aController: &a2aController{client: client, timeout: 2 * time.Second, logger: slog.Default()}, sink: sink, interval: time.Millisecond}
+	if _, err := c.Start(context.Background(), "remote/research", common.TaskRef{SessionID: "s", ID: "task-9"}, map[string]any{"args": map[string]any{}}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n >= 3 && got[n-1] == "completed|" {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	_ = c.Stop(context.Background())
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"working|", "working|halfway there", "input-required|", "completed|"}
+	if fmt.Sprintf("%v", got) != fmt.Sprintf("%v", want) {
+		t.Errorf("sink saw %v, want %v (steady ticks suppressed)", got, want)
+	}
+}
+
+// Auto mode end to end through A2ASource: a card without capabilities yields
+// the poll controller, a task starts, and the terminal poll reaches the sink.
+func TestA2AAutoModePollsThroughTheSource(t *testing.T) {
+	fx := newA2AFixture(t)
+	fx.getStates = []string{"working", "completed"}
+	var mu sync.Mutex
+	var got []string
+	sink := func(_ context.Context, _ common.TaskRef, ev a2a.Event) {
+		if e, ok := ev.(*a2a.TaskStatusUpdateEvent); ok {
+			mu.Lock()
+			got = append(got, string(e.Status.State))
+			mu.Unlock()
+		}
+	}
+	src, err := A2ASource(context.Background(), testSecrets{}, A2AConfig{
+		Name: "remote", BaseURL: fx.server.URL, StreamSink: sink,
+		Callback: A2ACallback{Mode: A2ACallbackAuto, Interval: time.Millisecond},
+	}, nil)
+	if err != nil {
+		t.Fatalf("A2ASource: %v", err)
+	}
+	if _, ok := src.Controller.(*pollController); !ok {
+		t.Fatalf("auto with a bare card = %T, want *pollController", src.Controller)
+	}
+	if _, err := src.Controller.Start(context.Background(), "remote/research", common.TaskRef{SessionID: "s", ID: "task-11"}, map[string]any{"args": map[string]any{}}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		done := len(got) > 0 && got[len(got)-1] == "completed"
+		mu.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if s, ok := src.Controller.(common.Stopper); ok {
+		_ = s.Stop(context.Background())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) == 0 || got[len(got)-1] != "completed" {
+		t.Errorf("sink saw %v, want a terminal completed", got)
 	}
 }

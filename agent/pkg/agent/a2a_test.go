@@ -30,6 +30,9 @@ type a2aFixture struct {
 	auth      string
 	auths     []string
 	tenant    string
+	getStates []string // scripted states for tasks/get, last one repeats
+	getMsgs   []string // optional status message per tasks/get
+	getCount  int
 }
 
 func newA2AFixture(t *testing.T) *a2aFixture {
@@ -139,9 +142,28 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 		case "tasks/pushNotificationConfig/set":
 			result = params
 		case "tasks/get":
+			state := "completed"
+			f.mu.Lock()
+			f.getCount++
+			i := f.getCount - 1
+			if len(f.getStates) > 0 {
+				if i >= len(f.getStates) {
+					i = len(f.getStates) - 1
+				}
+				state = f.getStates[i]
+			}
+			msg := ""
+			if len(f.getMsgs) > 0 {
+				msg = f.getMsgs[min(i, len(f.getMsgs)-1)]
+			}
+			f.mu.Unlock()
+			st := map[string]any{"state": state}
+			if msg != "" {
+				st["message"] = map[string]any{"role": "agent", "parts": []any{map[string]any{"kind": "text", "text": msg}}}
+			}
 			result = map[string]any{
 				"kind": "task", "id": "srv-task-1", "contextId": "ctx-1",
-				"status": map[string]any{"state": "completed"},
+				"status": st,
 			}
 		default:
 			result = map[string]any{}
