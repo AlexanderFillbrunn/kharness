@@ -261,10 +261,11 @@ func TestA2AStartsRemoteTasks(t *testing.T) {
 	calls := append([]string(nil), fx.calls...)
 	fx.mu.Unlock()
 	// The run had no controller of its own, so the agent's source stood in
-	// without a session binding: the taskId is ours, no contextId is sent, and
+	// without a session binding: no taskId is sent (the server assigns one and
+	// the reply's task ID became the ExternalRef), no contextId is sent, and
 	// the parts carry the envelope's inner args only.
-	if send["taskId"] != invokes[0].ID {
-		t.Errorf("message/send carried taskId=%v, want our task id %s", send["taskId"], invokes[0].ID)
+	if _, ok := send["taskId"]; ok {
+		t.Errorf("message/send carried taskId=%v, want none: the server assigns the task ID", send["taskId"])
 	}
 	if _, ok := send["contextId"]; ok {
 		t.Errorf("message/send carried contextId=%v, want none: the server generates a new context", send["contextId"])

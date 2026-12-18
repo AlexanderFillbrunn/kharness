@@ -376,12 +376,13 @@ func (c *streamController) Start(ctx context.Context, name string, ref common.Ta
 	params := &a2a.MessageSendParams{Message: &a2a.Message{
 		ID:        a2a.NewMessageID(),
 		Role:      a2a.MessageRoleUser,
-		TaskID:    a2a.TaskID(ref.ID),
 		ContextID: contextID,
 		Parts:     a2aParts(payload),
 	}}
-	// The stream runs in the background; Start returns as soon as the work
-	// is under way, as a controller contract requires.
+	// The server assigns the A2A task ID; Start waits for the first event
+	// so the launch can carry it as ExternalRef, and the stream runs on in
+	// the background, as the controller contract requires.
+	first := make(chan string, 1)
 	go func() {
 		sctx, cancel := context.WithTimeout(context.Background(), c.timeout*4)
 		defer cancel()
@@ -391,6 +392,12 @@ func (c *streamController) Start(ctx context.Context, name string, ref common.Ta
 				c.logger.WarnContext(sctx, "A2A stream ended with an error", "task", ref.ID, "error", err)
 				return
 			}
+			if task, ok := ev.(*a2a.Task); ok && task.ID != "" {
+				select {
+				case first <- string(task.ID):
+				default:
+				}
+			}
 			c.sink(sctx, ref, ev)
 			if final, ok := ev.(*a2a.TaskStatusUpdateEvent); ok && final.Final {
 				return
@@ -398,7 +405,14 @@ func (c *streamController) Start(ctx context.Context, name string, ref common.Ta
 		}
 	}()
 	c.logger.DebugContext(ctx, "A2A task started (streaming)", "task", ref.ID)
-	return &common.TaskLaunch{ExternalRef: ref.ID}, nil
+	external := ref.ID
+	select {
+	case external = <-first:
+	case <-time.After(c.timeout):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return &common.TaskLaunch{ExternalRef: external}, nil
 }
 
 // A2ASource builds one remote A2A agent as a task source: the card's skills
@@ -589,11 +603,13 @@ type a2aController struct {
 	logger  *slog.Logger
 }
 
-// Start sends the task's args as a message with our task ID as the A2A taskId
-// and the contextId from the launch envelope (empty starts a new context the
-// server generates), so conversations the model continues share one context.
-// The task object in the reply, when there is one, carries the server's own
-// ID, which becomes the launch's ExternalRef.
+// Start sends the task's args as a message with the contextId from the
+// launch envelope (empty starts a new context the server generates), so
+// conversations the model continues share one context. It deliberately sends
+// no A2A taskId: a server that does not know the ID refuses the message, and
+// the server assigns the task's ID itself — the task object in the reply
+// carries it and it becomes the launch's ExternalRef (our task ID is the
+// fallback when the reply is a bare message).
 func (c *a2aController) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
@@ -601,7 +617,6 @@ func (c *a2aController) Start(ctx context.Context, name string, ref common.TaskR
 	res, err := c.client.SendMessage(ctx, &a2a.MessageSendParams{Message: &a2a.Message{
 		ID:        a2a.NewMessageID(),
 		Role:      a2a.MessageRoleUser,
-		TaskID:    a2a.TaskID(ref.ID),
 		ContextID: contextID,
 		Parts:     a2aParts(payload),
 	}})
