@@ -249,3 +249,32 @@ func TestPushControllerStartsListenerLazilyAndStopsIt(t *testing.T) {
 		t.Error("listener still serving after Stop")
 	}
 }
+
+func TestAutoModeHonorsOverridesAtTheFactory(t *testing.T) {
+	fx := newA2AFixture(t)
+	client := testA2AClient(t, fx.server.URL)
+	logger := slog.Default()
+	pushCard := &a2a.AgentCard{Capabilities: a2a.AgentCapabilities{PushNotifications: true}}
+
+	// auto + push card + api_url: api mode, push URL derived from api_url.
+	cfg := A2AConfig{Name: "remote", Callback: A2ACallback{Mode: A2ACallbackAuto, APIURL: "https://api.example.com"}}
+	c, err := NewA2AController(client, cfg, pushCard, time.Second, logger)
+	if err != nil {
+		t.Fatalf("auto+api_url: %v", err)
+	}
+	pc, ok := c.(*pushController)
+	if !ok || pc.pushURL != "https://api.example.com/a2a/notify" {
+		t.Errorf("auto+api_url = %T %+v, want pushController with the api URL", c, pc)
+	}
+
+	// auto + bare card + interval: poll mode with the configured interval.
+	cfg = A2AConfig{Name: "remote", Callback: A2ACallback{Mode: A2ACallbackAuto, Interval: 7 * time.Second}}
+	c, err = NewA2AController(client, cfg, &a2a.AgentCard{}, time.Second, logger)
+	if err != nil {
+		t.Fatalf("auto+poll: %v", err)
+	}
+	poll, ok := c.(*pollController)
+	if !ok || poll.interval != 7*time.Second {
+		t.Errorf("auto+bare card = %T, want pollController with the configured interval", c)
+	}
+}
