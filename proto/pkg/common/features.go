@@ -37,8 +37,8 @@ type ToolDispatcher interface {
 	Invoke(ctx context.Context, args any) (ToolOutcome, error)
 }
 
-// BindToolController binds a source's dispatch function to one tool's name.
-func BindToolController(dispatch func(ctx context.Context, name string, args any) (ToolOutcome, error), name string) ToolDispatcher {
+// BindDispatcher binds a source's dispatch function to one tool's name.
+func BindDispatcher(dispatch func(ctx context.Context, name string, args any) (ToolOutcome, error), name string) ToolDispatcher {
 	return dispatcherFunc(func(ctx context.Context, args any) (ToolOutcome, error) {
 		return dispatch(ctx, name, args)
 	})

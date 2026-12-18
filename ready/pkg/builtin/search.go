@@ -114,7 +114,7 @@ func grepTool(cwd string) (*agent.Tool, func(ctx context.Context, args any) (age
 		}
 		return agent.ToolOutcome{Result: []mcp.Content{&mcp.TextContent{Text: result}}}, nil
 	}
-	decl.Dispatcher = common.BindToolController(func(ctx context.Context, _ string, args any) (agent.ToolOutcome, error) {
+	decl.Dispatcher = common.BindDispatcher(func(ctx context.Context, _ string, args any) (agent.ToolOutcome, error) {
 		return invoke(ctx, args)
 	}, decl.Name)
 	return decl, invoke
@@ -171,7 +171,7 @@ func findTool(cwd string) (*agent.Tool, func(ctx context.Context, args any) (age
 		}
 		return agent.ToolOutcome{Result: []mcp.Content{&mcp.TextContent{Text: strings.Join(found, "\n")}}}, nil
 	}
-	decl.Dispatcher = common.BindToolController(func(ctx context.Context, _ string, args any) (agent.ToolOutcome, error) {
+	decl.Dispatcher = common.BindDispatcher(func(ctx context.Context, _ string, args any) (agent.ToolOutcome, error) {
 		return invoke(ctx, args)
 	}, decl.Name)
 	return decl, invoke
@@ -233,7 +233,7 @@ func lsTool(cwd string) (*agent.Tool, func(ctx context.Context, args any) (agent
 		}
 		return agent.ToolOutcome{Result: []mcp.Content{&mcp.TextContent{Text: out.String()}}}, nil
 	}
-	decl.Dispatcher = common.BindToolController(func(ctx context.Context, _ string, args any) (agent.ToolOutcome, error) {
+	decl.Dispatcher = common.BindDispatcher(func(ctx context.Context, _ string, args any) (agent.ToolOutcome, error) {
 		return invoke(ctx, args)
 	}, decl.Name)
 	return decl, invoke

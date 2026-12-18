@@ -42,7 +42,7 @@ func writeTool(cwd string) (*agent.Tool, func(ctx context.Context, args any) (ag
 		}
 		return agent.ToolOutcome{Result: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("Successfully wrote to %s", path)}}}, nil
 	}
-	decl.Dispatcher = common.BindToolController(func(ctx context.Context, _ string, args any) (agent.ToolOutcome, error) {
+	decl.Dispatcher = common.BindDispatcher(func(ctx context.Context, _ string, args any) (agent.ToolOutcome, error) {
 		return invoke(ctx, args)
 	}, decl.Name)
 	return decl, invoke

@@ -105,7 +105,7 @@ func NewToolRegistry() *ToolRegistry {
 func (r *ToolRegistry) RegisterTool(tool *mcp.Tool, handler mcp.ToolHandler) error {
 	decl := toolFromMCP(tool)
 	name := decl.Name
-	decl.Dispatcher = common.BindToolController(func(ctx context.Context, n string, args any) (ToolOutcome, error) {
+	decl.Dispatcher = common.BindDispatcher(func(ctx context.Context, n string, args any) (ToolOutcome, error) {
 		h, ok := r.handlers[n]
 		if !ok {
 			return ToolOutcome{}, fmt.Errorf("tool not registered: %s", n)

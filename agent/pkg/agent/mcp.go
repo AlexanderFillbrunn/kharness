@@ -253,7 +253,7 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	tools := make([]*Tool, 0, len(provider.tools))
 	for _, meta := range provider.tools {
 		decl := toolFromMCP(meta)
-		decl.Dispatcher = common.BindToolController(provider.dispatch, meta.Name)
+		decl.Dispatcher = common.BindDispatcher(provider.dispatch, meta.Name)
 		tools = append(tools, &decl)
 	}
 	return ToolSourceResult{Prefix: cfg.Name, Tools: NewToolSet(tools)}, nil
