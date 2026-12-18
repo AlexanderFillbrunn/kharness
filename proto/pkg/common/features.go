@@ -5,7 +5,7 @@ import "context"
 // Tool is one tool's declaration — free of any provider SDK type, the agent
 // converts to the wire form when it materializes a request's tool list, and a
 // bridge converts from the wire form at connect. It carries no behavior: a
-// call runs through the ToolController of the source that declared the tool.
+// call runs through the tool's Dispatcher.
 type Tool struct {
 	Name        string         `json:"name" yaml:"name"`
 	Description string         `json:"description,omitempty" yaml:"description,omitempty"`
@@ -23,16 +23,9 @@ type Tool struct {
 	Dispatcher ToolDispatcher `json:"-" yaml:"-"`
 }
 
-// ToolController runs tool calls of one source, addressed by the full
-// "<source>/<name>" the model called — the tool-side counterpart of
-// TaskController, whose Start takes the kind name the same way.
-type ToolController interface {
-	Invoke(ctx context.Context, name string, args any) (ToolOutcome, error)
-}
-
-// ToolDispatcher is a ToolController bound to one tool's name: the name is
-// not an argument, so a dispatcher reached through a tool cannot be invoked
-// under a different name.
+// ToolDispatcher runs a call to one tool. It is bound to that tool's name by
+// its source — the name is not an argument, so a dispatcher reached through a
+// tool cannot be invoked under a different name.
 type ToolDispatcher interface {
 	Invoke(ctx context.Context, args any) (ToolOutcome, error)
 }
