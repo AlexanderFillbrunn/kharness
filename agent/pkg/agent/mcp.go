@@ -35,6 +35,12 @@ type MCPServerConfig struct {
 	// Transport is set.
 	Endpoint string `yaml:"endpoint"`
 
+	// Command and Args run a local stdio server; the CLI builds the
+	// CommandTransport from them. They also key the tool-list cache, so a
+	// cached list is only served for the same command line.
+	Command string   `yaml:"command"`
+	Args    []string `yaml:"args"`
+
 	// Transport is an optional custom transport (stdio, SSE, in-memory), for
 	// servers that are not streamable-HTTP or for tests.
 	Transport mcp.Transport `yaml:"-"`
@@ -132,6 +138,15 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // cacheKey keys a source's cached metadata by endpoint and auth-key name.
 func cacheKey(endpoint, authKey string) string { return endpoint + "|" + authKey }
 
+// mcpCacheKey keys an MCP server's cached tool list: by endpoint for remote
+// servers, by the full command line for stdio ones.
+func mcpCacheKey(cfg MCPServerConfig) string {
+	if cfg.Endpoint != "" {
+		return cacheKey(cfg.Endpoint, cfg.AuthKey)
+	}
+	return cacheKey("stdio:"+cfg.Command+" "+strings.Join(cfg.Args, " "), cfg.AuthKey)
+}
+
 func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerConfig, cache *common.TTLCache[[]*mcp.Tool]) (ToolSourceResult, error) {
 	// The build-time gate: the handshake and the initial listing run under
 	// the building actor's token, so a missing credential or an unreachable
@@ -173,14 +188,14 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	// Only endpoint-based servers are cacheable; a custom transport (stdio,
-	// in-memory) is always connected directly.
-	cacheable := cache != nil && cfg.Transport == nil && cfg.Endpoint != ""
+	// Remote (endpoint) and stdio (command) servers are cacheable; a custom
+	// Transport (SSE, in-memory, tests) is always connected directly.
+	cacheable := cache != nil && cfg.Transport == nil && (cfg.Endpoint != "" || cfg.Command != "")
 	// listed holds the cached tool list, fresh or stale: a fresh one is used
 	// as is, a stale one is re-listed and only kept if that fails.
 	var listed *mcp.ListToolsResult
 	fresh := false
-	key := cacheKey(cfg.Endpoint, cfg.AuthKey)
+	key := mcpCacheKey(cfg)
 	if cacheable {
 		var tools []*mcp.Tool
 		tools, fresh = cache.Get(key)

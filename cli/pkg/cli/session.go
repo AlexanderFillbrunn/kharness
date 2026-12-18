@@ -210,6 +210,7 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 		}
 		src, err := agent.MCPServerSource(ctx, secrets, agent.MCPServerConfig{
 			Name: s.Name, Endpoint: s.URL, Transport: transport, AuthKey: s.AuthKey, Headers: s.Headers,
+			Command: s.Command, Args: s.Args,
 		}, toolCache)
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
