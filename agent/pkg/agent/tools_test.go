@@ -18,7 +18,7 @@ func invokeReg(t *testing.T, r *ToolRegistry, name string, args any) (ToolOutcom
 	if !ok {
 		return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)
 	}
-	return tool.Invoke(context.Background(), args)
+	return tool.Dispatcher.Invoke(context.Background(), args)
 }
 
 // regTools returns a registry's tools as the slice NewAgentLoop takes.

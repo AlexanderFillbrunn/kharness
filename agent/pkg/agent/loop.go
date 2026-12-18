@@ -54,19 +54,24 @@ func (a *AgentLoop) getTask(name string) (common.Task, bool) {
 	return a.tasks.Get(name)
 }
 
-// invokeTool runs one of the agent's tools by name.
+// invokeTool runs one of the agent's tools by name, through the tool's own
+// controller.
 func (a *AgentLoop) invokeTool(ctx context.Context, name string, args any) (ToolOutcome, error) {
 	t, ok := a.getTool(name)
 	if !ok {
 		return ToolOutcome{}, fmt.Errorf("tool not registered: %s", name)
 	}
-	return t.Invoke(ctx, args)
+	if t.Dispatcher == nil {
+		return ToolOutcome{}, fmt.Errorf("no dispatcher for tool %s", name)
+	}
+	return t.Dispatcher.Invoke(ctx, args)
 }
 
 type AgentLoop struct {
 	config *AgentConfig
 
-	// tools is the set of tools the agent can execute.
+	// tools is the set of tools the agent can execute; each tool carries the
+	// controller that runs its calls.
 	tools ToolSet
 
 	// The model is not held here: it is resolved per run by the worker, with
