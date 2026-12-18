@@ -138,6 +138,11 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 			}
 		case "tasks/pushNotificationConfig/set":
 			result = params
+		case "tasks/get":
+			result = map[string]any{
+				"kind": "task", "id": "srv-task-1", "contextId": "ctx-1",
+				"status": map[string]any{"state": "completed"},
+			}
 		default:
 			result = map[string]any{}
 		}

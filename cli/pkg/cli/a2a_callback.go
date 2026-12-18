@@ -15,28 +15,24 @@ import (
 	"fillbrunn.ai/kube-agent/proto/pkg/ingress"
 )
 
-// a2aCallback validates the a2a_callback config and returns the agent-side
-// callback. An unknown mode is a usage error.
-func a2aCallback(cfg A2ACallbackConfig) (agent.A2ACallback, error) {
-	out := agent.A2ACallback{Mode: cfg.Mode, APIURL: cfg.APIURL}
+// a2aCallback validates one agent's callback config and returns the
+// agent-side callback. An unknown mode is a usage error.
+func a2aCallback(agentName string, cfg A2ACallbackConfig) (agent.A2ACallback, error) {
+	out := agent.A2ACallback{Mode: cfg.Mode, APIURL: cfg.APIURL, Interval: cfg.Interval}
 	switch out.Mode {
-	case "", agent.A2ACallbackInProcess, agent.A2ACallbackAPI, agent.A2ACallbackStream:
+	case "", agent.A2ACallbackAuto, agent.A2ACallbackInProcess, agent.A2ACallbackAPI, agent.A2ACallbackStream, agent.A2ACallbackPoll:
 		return out, nil
 	default:
-		return agent.A2ACallback{}, fmt.Errorf("a2a_callback.mode %q is unknown (want %s, %s or %s)",
-			cfg.Mode, agent.A2ACallbackInProcess, agent.A2ACallbackAPI, agent.A2ACallbackStream)
+		return agent.A2ACallback{}, fmt.Errorf("a2a agent %s: callback.mode %q is unknown (want %s, %s, %s, %s or %s)",
+			agentName, cfg.Mode, agent.A2ACallbackAuto, agent.A2ACallbackInProcess, agent.A2ACallbackAPI, agent.A2ACallbackStream, agent.A2ACallbackPoll)
 	}
 }
 
-// a2aWebhookHandler builds the HTTP handler for A2A push notifications in
-// in_process mode; in api and stream mode it returns nil — the controller
-// then registers the api's public URL or streams, and nothing listens here.
-// The pushController starts a loopback listener for the handler lazily, on
-// the first task start, and closes it on Stop.
-func a2aWebhookHandler(ctx context.Context, callback agent.A2ACallback, h *history.History, persistor common.EventPersistor) http.Handler {
-	if callback.Mode != "" && callback.Mode != agent.A2ACallbackInProcess {
-		return nil
-	}
+// a2aWebhookHandler builds the HTTP handler for A2A push notifications. The
+// pushController of an in_process-mode agent starts a loopback listener for
+// it lazily, on the first task start, and closes it on Stop; other modes
+// never use it.
+func a2aWebhookHandler(ctx context.Context, h *history.History, persistor common.EventPersistor) http.Handler {
 	resolve := func(externalRef string) (ingress.TaskResolution, error) {
 		var records []ingress.TaskRecord
 		for _, t := range h.TasksInOrder() {

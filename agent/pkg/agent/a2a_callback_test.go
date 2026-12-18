@@ -34,20 +34,30 @@ func TestNewA2AControllerModes(t *testing.T) {
 	logger := slog.Default()
 	cfg := A2AConfig{Name: "remote"}
 
-	c, err := NewA2AController(client, cfg, time.Second, logger)
+	// No mode and no card capabilities: auto resolves to poll.
+	c, err := NewA2AController(client, cfg, nil, time.Second, logger)
 	if err != nil {
 		t.Fatalf("default mode: %v", err)
 	}
+	if _, ok := c.(*pollController); !ok {
+		t.Errorf("auto with a bare card = %T, want *pollController", c)
+	}
+	// A card advertising push notifications resolves to the push controller.
+	pushCard := &a2a.AgentCard{Capabilities: a2a.AgentCapabilities{PushNotifications: true}}
+	c, err = NewA2AController(client, cfg, pushCard, time.Second, logger)
+	if err != nil {
+		t.Fatalf("auto with push card: %v", err)
+	}
 	if _, ok := c.(*pushController); !ok {
-		t.Errorf("default mode controller = %T, want *pushController", c)
+		t.Errorf("auto with push card = %T, want *pushController", c)
 	}
 
 	cfg.Callback = A2ACallback{Mode: A2ACallbackAPI}
-	if _, err := NewA2AController(client, cfg, time.Second, logger); err == nil {
+	if _, err := NewA2AController(client, cfg, nil, time.Second, logger); err == nil {
 		t.Error("api mode without api_url was accepted")
 	}
 	cfg.Callback.APIURL = "https://api.example.com"
-	c, err = NewA2AController(client, cfg, time.Second, logger)
+	c, err = NewA2AController(client, cfg, nil, time.Second, logger)
 	if err != nil {
 		t.Fatalf("api mode: %v", err)
 	}
@@ -57,7 +67,7 @@ func TestNewA2AControllerModes(t *testing.T) {
 	}
 
 	cfg.Callback = A2ACallback{Mode: A2ACallbackStream, APIURL: ""}
-	c, err = NewA2AController(client, cfg, time.Second, logger)
+	c, err = NewA2AController(client, cfg, nil, time.Second, logger)
 	if err != nil {
 		t.Fatalf("stream mode: %v", err)
 	}
@@ -66,7 +76,7 @@ func TestNewA2AControllerModes(t *testing.T) {
 	}
 
 	cfg.Callback = A2ACallback{Mode: "carrier-pigeon"}
-	if _, err := NewA2AController(client, cfg, time.Second, logger); err == nil {
+	if _, err := NewA2AController(client, cfg, nil, time.Second, logger); err == nil {
 		t.Error("unknown mode was accepted")
 	}
 }
@@ -131,10 +141,69 @@ func TestStreamControllerDeliversEventsToTheSink(t *testing.T) {
 	}
 }
 
+func TestCallbackModeAutoResolvesFromCardCapabilities(t *testing.T) {
+	stream := &a2a.AgentCard{Capabilities: a2a.AgentCapabilities{Streaming: true}}
+	push := &a2a.AgentCard{Capabilities: a2a.AgentCapabilities{PushNotifications: true}}
+	bare := &a2a.AgentCard{}
+	cb := A2ACallback{}
+	if got := cb.resolve(stream); got != A2ACallbackStream {
+		t.Errorf("streaming card → %q, want stream", got)
+	}
+	if got := cb.resolve(push); got != A2ACallbackInProcess {
+		t.Errorf("push card → %q, want in_process", got)
+	}
+	if got := (A2ACallback{APIURL: "https://api.example.com"}).resolve(push); got != A2ACallbackAPI {
+		t.Errorf("push card + api_url → %q, want api", got)
+	}
+	if got := cb.resolve(bare); got != A2ACallbackPoll {
+		t.Errorf("bare card → %q, want poll", got)
+	}
+	if got := (A2ACallback{Mode: A2ACallbackStream}).resolve(bare); got != A2ACallbackStream {
+		t.Errorf("explicit stream overrides bare card → %q, want stream", got)
+	}
+}
+
+func TestPollControllerPollsUntilTerminal(t *testing.T) {
+	fx := newA2AFixture(t)
+	client := testA2AClient(t, fx.server.URL)
+
+	var mu sync.Mutex
+	var states []string
+	sink := func(_ context.Context, _ common.TaskRef, ev a2a.Event) {
+		if e, ok := ev.(*a2a.TaskStatusUpdateEvent); ok {
+			mu.Lock()
+			states = append(states, string(e.Status.State))
+			mu.Unlock()
+		}
+	}
+	c := &pollController{a2aController: &a2aController{client: client, timeout: 2 * time.Second, logger: slog.Default()}, sink: sink, interval: time.Millisecond}
+	if _, err := c.Start(context.Background(), "remote/research", common.TaskRef{SessionID: "s", ID: "task-7"}, map[string]any{"args": map[string]any{}}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(states)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(states) == 0 || states[len(states)-1] != "completed" {
+		t.Errorf("sink saw %v, want a terminal completed", states)
+	}
+	if err := c.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+}
+
 func TestPushControllerStartsListenerLazilyAndStopsIt(t *testing.T) {
 	fx := newA2AFixture(t)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) })
-	cfg := A2AConfig{Name: "remote", BaseURL: fx.server.URL, WebhookHandler: handler}
+	cfg := A2AConfig{Name: "remote", BaseURL: fx.server.URL, WebhookHandler: handler, Callback: A2ACallback{Mode: A2ACallbackInProcess}}
 	src, err := A2ASource(context.Background(), testSecrets{}, cfg, nil)
 	if err != nil {
 		t.Fatalf("A2ASource: %v", err)

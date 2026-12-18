@@ -7,6 +7,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -46,9 +47,6 @@ type InterruptSpec struct {
 type CLIFile struct {
 	MCPServers []MCPServer `yaml:"mcp_servers"`
 	A2AAgents  []A2AAgent  `yaml:"a2a_agents"`
-	// A2ACallback selects how remote A2A agents report task progress:
-	// in_process (default, loopback webhook), api (public api_url) or stream.
-	A2ACallback A2ACallbackConfig `yaml:"a2a_callback,omitempty"`
 	// ModelSourcesRaw carries the raw model_sources document for
 	// catalog.ParseModelCatalog.
 	ModelSourcesRaw yaml.Node `yaml:"model_sources"`
@@ -56,8 +54,9 @@ type CLIFile struct {
 
 // A2ACallbackConfig mirrors agent.A2ACallback's file shape.
 type A2ACallbackConfig struct {
-	Mode   string `yaml:"mode,omitempty"`
-	APIURL string `yaml:"api_url,omitempty"`
+	Mode     string        `yaml:"mode,omitempty"`
+	APIURL   string        `yaml:"api_url,omitempty"`
+	Interval time.Duration `yaml:"interval,omitempty"`
 }
 
 // MCPServer mirrors the agent's MCPServerConfig file shape: one MCP server
@@ -81,6 +80,9 @@ type A2AAgent struct {
 	BaseURL string            `yaml:"base_url"`
 	AuthKey string            `yaml:"auth_key,omitempty"`
 	Headers map[string]string `yaml:"headers,omitempty"`
+	// Callback selects how this agent reports task progress; empty means
+	// auto (from the agent card's capabilities).
+	Callback A2ACallbackConfig `yaml:"callback,omitempty"`
 }
 
 // loadYAML reads path into v when the file exists; a missing default file is
