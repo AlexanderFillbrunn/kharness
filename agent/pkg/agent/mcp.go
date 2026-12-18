@@ -173,15 +173,21 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 	// Only endpoint-based servers are cacheable; a custom transport (stdio,
 	// in-memory) is always connected directly.
 	cacheable := cache != nil && cfg.Transport == nil && cfg.Endpoint != ""
+	// listed holds the cached tool list, fresh or stale: a fresh one is used
+	// as is, a stale one is re-listed and only kept if that fails.
 	var listed *mcp.ListToolsResult
-	var staleTools []*mcp.Tool
+	connect := true
 	if cacheable {
 		key := cfg.Endpoint + "|" + cfg.AuthKey
-		if cached, fresh := cache.Get(key); fresh {
-			listed = &mcp.ListToolsResult{Tools: cached}
+		var fresh bool
+		tools, fresh := cache.Get(key)
+		if fresh {
+			connect = false
+			listed = &mcp.ListToolsResult{Tools: tools}
 			logger.InfoContext(ctx, "MCP tool list served from cache", "endpoint", cfg.Endpoint)
-		} else if cache.Has(key) {
-			staleTools = cached
+		} else if tools != nil {
+			listed = &mcp.ListToolsResult{Tools: tools}
+			logger.WarnContext(ctx, "cached MCP tool list is stale, re-listing", "endpoint", cfg.Endpoint)
 		}
 	}
 
@@ -192,26 +198,25 @@ func connectMCP(ctx context.Context, secrets common.SecretStore, cfg MCPServerCo
 		prefix:    cfg.Name + "/",
 		logger:    logger,
 	}
-	if listed == nil {
+	if connect {
 		session, err := client.Connect(ctx, transport, nil)
 		if err != nil {
-			if staleTools != nil {
+			if listed != nil {
 				logger.WarnContext(ctx, "MCP server unreachable, serving the stale cached tool list", "error", err)
-				listed = &mcp.ListToolsResult{Tools: staleTools}
 			} else {
 				return ToolSourceResult{}, fmt.Errorf("connect MCP server %s: %w", cfg.Name, err)
 			}
 		} else {
-			listed, err = session.ListTools(ctx, nil)
+			fresh, err := session.ListTools(ctx, nil)
 			if err != nil {
 				_ = session.Close()
-				if staleTools != nil {
+				if listed != nil {
 					logger.WarnContext(ctx, "list tools failed, serving the stale cached tool list", "error", err)
-					listed = &mcp.ListToolsResult{Tools: staleTools}
 				} else {
 					return ToolSourceResult{}, fmt.Errorf("list tools of MCP server %s: %w", cfg.Name, err)
 				}
 			} else {
+				listed = fresh
 				provider.session = session
 				if cacheable {
 					cache.Set(cfg.Endpoint+"|"+cfg.AuthKey, listed.Tools)

@@ -120,18 +120,22 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig, 
 	defer cancel()
 	baseURL := strings.TrimRight(cfg.BaseURL, "/")
 
+	// card holds the cached card, fresh or stale: a fresh one is used as
+	// is, a stale one is re-fetched and only kept if the fetch fails.
 	var card *a2a.AgentCard
-	var staleCard *a2a.AgentCard
+	fetch := true
 	if cache != nil {
 		key := baseURL + "|" + cfg.AuthKey
-		if cached, fresh := cache.Get(key); fresh {
-			card = cached
+		var fresh bool
+		card, fresh = cache.Get(key)
+		if fresh {
+			fetch = false
 			logger.InfoContext(ctx, "A2A agent card served from cache", "endpoint", baseURL)
-		} else if cache.Has(key) {
-			staleCard = cached
+		} else if card != nil {
+			logger.WarnContext(ctx, "cached A2A agent card is stale, re-fetching", "endpoint", baseURL)
 		}
 	}
-	if card == nil {
+	if fetch {
 		resolver := agentcard.NewResolver(httpClient)
 		var err error
 		card, err = resolver.Resolve(ctx, baseURL)
@@ -140,9 +144,8 @@ func connectA2A(ctx context.Context, secrets common.SecretStore, cfg A2AConfig, 
 			card, err = resolver.Resolve(ctx, baseURL, agentcard.WithPath("/.well-known/agent.json"))
 		}
 		if err != nil {
-			if staleCard != nil {
+			if card != nil {
 				logger.WarnContext(ctx, "card fetch failed, serving the stale cached card", "error", err)
-				card = staleCard
 			} else {
 				return TaskSourceResult{}, fmt.Errorf("fetch card of A2A agent %s: %w", cfg.Name, err)
 			}
