@@ -367,3 +367,45 @@ func TestA2AAutoModePollsThroughTheSource(t *testing.T) {
 		t.Errorf("sink saw %v, want a terminal completed", got)
 	}
 }
+
+func TestNotifyPathIsConfigurable(t *testing.T) {
+	fx := newA2AFixture(t)
+	client := testA2AClient(t, fx.server.URL)
+	logger := slog.Default()
+
+	// api mode: the full callback URL is api_url + notify_path.
+	cfg := A2AConfig{Name: "remote", Callback: A2ACallback{Mode: A2ACallbackAPI, APIURL: "https://api.example.com/", NotifyPath: "/hook"}}
+	c, err := NewA2AController(client, cfg, nil, time.Second, logger)
+	if err != nil {
+		t.Fatalf("api mode: %v", err)
+	}
+	if pc := c.(*pushController); pc.pushURL != "https://api.example.com/hook" {
+		t.Errorf("push URL = %q, want https://api.example.com/hook", pc.pushURL)
+	}
+
+	// in_process mode: the lazy listener serves the configured path.
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) })
+	cfg = A2AConfig{Name: "remote", BaseURL: fx.server.URL, WebhookHandler: handler,
+		Callback: A2ACallback{Mode: A2ACallbackInProcess, NotifyPath: "/hook"}}
+	src, err := A2ASource(context.Background(), testSecrets{}, cfg, nil)
+	if err != nil {
+		t.Fatalf("A2ASource: %v", err)
+	}
+	pc := src.Controller.(*pushController)
+	if _, err := src.Controller.Start(context.Background(), "remote/research", common.TaskRef{SessionID: "s", ID: "task-1"}, map[string]any{"args": map[string]any{}}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if !strings.HasSuffix(pc.pushURL, "/hook") {
+		t.Errorf("listener URL = %q, want it to end in /hook", pc.pushURL)
+	}
+	resp, err := http.Post(pc.pushURL, "application/json", strings.NewReader(`{}`))
+	if err != nil || resp.StatusCode != http.StatusAccepted {
+		t.Errorf("POST %s = %v %v, want 202", pc.pushURL, resp, err)
+	}
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if s, ok := src.Controller.(common.Stopper); ok {
+		_ = s.Stop(context.Background())
+	}
+}

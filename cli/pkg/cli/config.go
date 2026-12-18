@@ -53,9 +53,10 @@ type CLIFile struct {
 
 // A2ACallbackConfig mirrors agent.A2ACallback's file shape.
 type A2ACallbackConfig struct {
-	Mode     string        `yaml:"mode,omitempty"`
-	APIURL   string        `yaml:"api_url,omitempty"`
-	Interval time.Duration `yaml:"interval,omitempty"`
+	Mode       string        `yaml:"mode,omitempty"`
+	APIURL     string        `yaml:"api_url,omitempty"`
+	Interval   time.Duration `yaml:"interval,omitempty"`
+	NotifyPath string        `yaml:"notify_path,omitempty"`
 }
 
 // MCPServer mirrors the agent's MCPServerConfig file shape: one MCP server

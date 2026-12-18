@@ -18,7 +18,7 @@ import (
 // a2aCallback validates one agent's callback config and returns the
 // agent-side callback. An unknown mode is a usage error.
 func a2aCallback(agentName string, cfg A2ACallbackConfig) (agent.A2ACallback, error) {
-	out := agent.A2ACallback{Mode: cfg.Mode, APIURL: cfg.APIURL, Interval: cfg.Interval}
+	out := agent.A2ACallback{Mode: cfg.Mode, APIURL: cfg.APIURL, Interval: cfg.Interval, NotifyPath: cfg.NotifyPath}
 	switch out.Mode {
 	case "", agent.A2ACallbackAuto, agent.A2ACallbackInProcess, agent.A2ACallbackAPI, agent.A2ACallbackStream, agent.A2ACallbackPoll:
 		return out, nil

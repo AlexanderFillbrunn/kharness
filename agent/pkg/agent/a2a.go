@@ -113,6 +113,17 @@ const (
 // state when no interval is configured.
 const DefaultA2APollInterval = 2 * time.Second
 
+// DefaultA2ANotifyPath is the webhook path push modes register and serve.
+const DefaultA2ANotifyPath = "/a2a/notify"
+
+// notifyPath returns the configured webhook path, defaulted.
+func (c A2ACallback) notifyPath() string {
+	if c.NotifyPath == "" {
+		return DefaultA2ANotifyPath
+	}
+	return c.NotifyPath
+}
+
 // A2ACallback configures the callback mode of one remote agent.
 type A2ACallback struct {
 	// Mode is one of auto | in_process | api | stream | poll; empty and
@@ -123,6 +134,9 @@ type A2ACallback struct {
 	// Interval is how often poll mode asks for task state; zero means
 	// DefaultA2APollInterval.
 	Interval time.Duration `yaml:"interval,omitempty"`
+	// NotifyPath is the webhook path push modes register and serve; zero
+	// means DefaultA2ANotifyPath ("/a2a/notify").
+	NotifyPath string `yaml:"notify_path,omitempty"`
 }
 
 // resolve picks the effective mode: an explicit mode wins; auto (the
@@ -163,12 +177,12 @@ func NewA2AController(client *a2aclient.Client, cfg A2AConfig, card *a2a.AgentCa
 	}
 	switch mode := cfg.Callback.resolve(card); mode {
 	case A2ACallbackInProcess:
-		return &pushController{a2aController: base, handler: cfg.WebhookHandler}, nil
+		return &pushController{a2aController: base, handler: cfg.WebhookHandler, notifyPath: cfg.Callback.notifyPath()}, nil
 	case A2ACallbackAPI:
 		if cfg.Callback.APIURL == "" {
 			return nil, fmt.Errorf("A2A agent %s: callback mode %q needs callback.api_url", cfg.Name, A2ACallbackAPI)
 		}
-		return &pushController{a2aController: base, pushURL: strings.TrimRight(cfg.Callback.APIURL, "/") + "/a2a/notify"}, nil
+		return &pushController{a2aController: base, pushURL: strings.TrimRight(cfg.Callback.APIURL, "/") + cfg.Callback.notifyPath()}, nil
 	case A2ACallbackStream:
 		return &streamController{a2aController: base, sink: sink}, nil
 	case A2ACallbackPoll:
@@ -191,8 +205,9 @@ func NewA2AController(client *a2aclient.Client, cfg A2AConfig, card *a2a.AgentCa
 // is the api service's public URL and nothing listens locally.
 type pushController struct {
 	*a2aController
-	pushURL string
-	handler http.Handler
+	pushURL    string
+	notifyPath string
+	handler    http.Handler
 
 	mu  sync.Mutex
 	ln  net.Listener
@@ -219,7 +234,7 @@ func (c *pushController) ensureListener(ctx context.Context) string {
 	c.srv = &http.Server{Handler: c.handler}
 	go func() { _ = c.srv.Serve(ln) }()
 	c.ln = ln
-	c.pushURL = "http://" + ln.Addr().String() + "/a2a/notify"
+	c.pushURL = "http://" + ln.Addr().String() + c.notifyPath
 	c.logger.InfoContext(ctx, "A2A webhook listening", "url", c.pushURL)
 	return c.pushURL
 }
