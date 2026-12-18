@@ -20,19 +20,18 @@ const (
 
 // AgentFile is the agent config file: one agent per document.
 type AgentFile struct {
-	Name         string                   `yaml:"name"`
-	SystemPrompt string                   `yaml:"system_prompt"`
-	Model        string                   `yaml:"model"` // "<api>/<model>"
-	Tools        map[string][]ToolBinding `yaml:"tools"`
-	Tasks        map[string][]string      `yaml:"tasks"`
-	Interrupts   []InterruptSpec          `yaml:"interrupts"`
-	Compaction   map[string]any           `yaml:"compaction"`
-}
-
-// ToolBinding names one tool of a source.
-type ToolBinding struct {
-	Name     string `yaml:"name"`
-	Deferred bool   `yaml:"deferred,omitempty"`
+	Name         string `yaml:"name"`
+	SystemPrompt string `yaml:"system_prompt"`
+	Model        string `yaml:"model"` // "<api>/<model>"
+	// Tools binds tools as "<source>/<name>" refs; "<source>/*" takes the
+	// whole source. DeferredTools are the same refs, held back until the
+	// model activates them. Tasks binds task kinds the same way. A nil list
+	// selects every configured source.
+	Tools         []string        `yaml:"tools"`
+	DeferredTools []string        `yaml:"deferred_tools,omitempty"`
+	Tasks         []string        `yaml:"tasks"`
+	Interrupts    []InterruptSpec `yaml:"interrupts"`
+	Compaction    map[string]any  `yaml:"compaction"`
 }
 
 // InterruptSpec mirrors the agent core's interrupt shape.

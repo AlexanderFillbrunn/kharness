@@ -217,7 +217,7 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 			return ExitRun
 		}
-		src, err = selectTools(src, cfg.agentFile.Tools[s.Name])
+		src, err = selectTools(src, cfg.agentFile.Tools, cfg.agentFile.DeferredTools)
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 			return ExitUsage
@@ -247,7 +247,7 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 			return ExitRun
 		}
-		src, err = selectTasks(src, cfg.agentFile.Tasks[a.Name])
+		src, err = selectTasks(src, cfg.agentFile.Tasks)
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 			return ExitUsage

@@ -36,13 +36,29 @@ func validateSourceNames(cliFile *CLIFile) error {
 	return nil
 }
 
+// refsOf returns the source names the flat "<source>/<name>" ref lists name.
+func refsOf(refs []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, ref := range refs {
+		src, _, err := common.SplitRef(ref)
+		if err != nil {
+			return nil, err
+		}
+		out[src] = true
+	}
+	return out, nil
+}
+
 // selectedMCPServers returns the MCP servers the agent definition selects:
 // with no tools bindings every configured server is selected; otherwise only
-// the names the bindings map keys, and an unknown key is an error.
+// the sources the refs name, and an unknown source is an error.
 func selectedMCPServers(cfg *effective) ([]MCPServer, error) {
-	bindings := cfg.agentFile.Tools
-	if bindings == nil {
+	if cfg.agentFile.Tools == nil && cfg.agentFile.DeferredTools == nil {
 		return cfg.cliFile.MCPServers, nil
+	}
+	named, err := refsOf(append(append([]string(nil), cfg.agentFile.Tools...), cfg.agentFile.DeferredTools...))
+	if err != nil {
+		return nil, err
 	}
 	known := map[string]bool{}
 	for _, s := range cfg.cliFile.MCPServers {
@@ -50,11 +66,11 @@ func selectedMCPServers(cfg *effective) ([]MCPServer, error) {
 	}
 	var out []MCPServer
 	for _, s := range cfg.cliFile.MCPServers {
-		if _, ok := bindings[s.Name]; ok {
+		if named[s.Name] {
 			out = append(out, s)
 		}
 	}
-	for name := range bindings {
+	for name := range named {
 		if !known[name] {
 			return nil, fmt.Errorf("tools binding names unknown source %q", name)
 		}
@@ -64,9 +80,12 @@ func selectedMCPServers(cfg *effective) ([]MCPServer, error) {
 
 // selectedA2AAgents is selectedMCPServers for the tasks bindings.
 func selectedA2AAgents(cfg *effective) ([]A2AAgent, error) {
-	bindings := cfg.agentFile.Tasks
-	if bindings == nil {
+	if cfg.agentFile.Tasks == nil {
 		return cfg.cliFile.A2AAgents, nil
+	}
+	named, err := refsOf(cfg.agentFile.Tasks)
+	if err != nil {
+		return nil, err
 	}
 	known := map[string]bool{}
 	for _, a := range cfg.cliFile.A2AAgents {
@@ -74,11 +93,11 @@ func selectedA2AAgents(cfg *effective) ([]A2AAgent, error) {
 	}
 	var out []A2AAgent
 	for _, a := range cfg.cliFile.A2AAgents {
-		if _, ok := bindings[a.Name]; ok {
+		if named[a.Name] {
 			out = append(out, a)
 		}
 	}
-	for name := range bindings {
+	for name := range named {
 		if !known[name] {
 			return nil, fmt.Errorf("tasks binding names unknown source %q", name)
 		}
@@ -86,31 +105,46 @@ func selectedA2AAgents(cfg *effective) ([]A2AAgent, error) {
 	return out, nil
 }
 
-// selectTools filters one MCP source's tools down to the names its binding
-// lists; a "*" entry keeps the whole source. An unknown tool name is an error.
-func selectTools(src agent.ToolSourceResult, bindings []ToolBinding) (agent.ToolSourceResult, error) {
-	if bindings == nil {
-		return src, nil
+// selectTools filters one source's tools down to the names its refs list;
+// a "<source>/*" ref keeps the whole source. Refs of other sources are
+// ignored here. An unknown tool name is an error.
+func selectTools(src agent.ToolSourceResult, refs, deferredRefs []string) (agent.ToolSourceResult, error) {
+	keep, deferred, err := refNames(refs, src.Prefix)
+	if err != nil {
+		return agent.ToolSourceResult{}, err
 	}
-	keep := map[string]bool{}
-	for _, b := range bindings {
-		if b.Name == "*" {
-			return src, nil
-		}
-		keep[b.Name] = true
+	d, _, err := refNames(deferredRefs, src.Prefix)
+	if err != nil {
+		return agent.ToolSourceResult{}, err
+	}
+	for name := range d {
+		deferred[name] = true
+	}
+	if keep == nil {
+		keep = map[string]bool{"*": true}
 	}
 	all := src.Tools.All()
 	var out []*agent.Tool
 	for _, t := range all {
 		bare := t.Name[len(src.Prefix)+1:]
-		if keep[bare] {
-			out = append(out, t)
+		if keep["*"] || keep[bare] {
+			cp := *t
+			if deferred[bare] {
+				cp.Deferred = true
+			}
+			out = append(out, &cp)
 			delete(keep, bare)
+			delete(deferred, bare)
 		}
 	}
-	if len(keep) > 0 {
+	if len(keep) > 0 && !keep["*"] {
 		for name := range keep {
-			return src, fmt.Errorf("tools binding names unknown tool %q of source %q", name, src.Prefix)
+			return agent.ToolSourceResult{}, fmt.Errorf("tools binding names unknown tool %q of source %q", name, src.Prefix)
+		}
+	}
+	if len(deferred) > 0 {
+		for name := range deferred {
+			return agent.ToolSourceResult{}, fmt.Errorf("deferred_tools binding names unknown tool %q of source %q", name, src.Prefix)
 		}
 	}
 	if len(out) == 0 {
@@ -119,29 +153,46 @@ func selectTools(src agent.ToolSourceResult, bindings []ToolBinding) (agent.Tool
 	return agent.ToolSourceResult{Prefix: src.Prefix, Tools: agent.NewToolSet(out)}, nil
 }
 
-// selectTasks is selectTools for task kinds, keyed by bare skill name.
-func selectTasks(src agent.TaskSourceResult, names []string) (agent.TaskSourceResult, error) {
-	if names == nil {
-		return src, nil
+// refNames splits the refs of one source into bare names; a nil refs list
+// means nil (the caller treats that as "all").
+func refNames(refs []string, prefix string) (map[string]bool, map[string]bool, error) {
+	if refs == nil {
+		return nil, nil, nil
 	}
 	keep := map[string]bool{}
-	for _, n := range names {
-		if n == "*" {
-			return src, nil
+	for _, ref := range refs {
+		src, name, err := common.SplitRef(ref)
+		if err != nil {
+			return nil, nil, err
 		}
-		keep[n] = true
+		if src != prefix {
+			continue
+		}
+		keep[name] = true
+	}
+	return keep, map[string]bool{}, nil
+}
+
+// selectTasks is selectTools for task kinds, without the deferred mark.
+func selectTasks(src agent.TaskSourceResult, refs []string) (agent.TaskSourceResult, error) {
+	keep, _, err := refNames(refs, src.Prefix)
+	if err != nil {
+		return agent.TaskSourceResult{}, err
+	}
+	if keep == nil {
+		keep = map[string]bool{"*": true}
 	}
 	var out []common.Task
 	for _, m := range src.Tasks.All() {
 		bare := m.Name[len(src.Prefix)+1:]
-		if keep[bare] {
+		if keep["*"] || keep[bare] {
 			out = append(out, m)
 			delete(keep, bare)
 		}
 	}
-	if len(keep) > 0 {
+	if len(keep) > 0 && !keep["*"] {
 		for name := range keep {
-			return src, fmt.Errorf("tasks binding names unknown skill %q of source %q", name, src.Prefix)
+			return agent.TaskSourceResult{}, fmt.Errorf("tasks binding names unknown kind %q of source %q", name, src.Prefix)
 		}
 	}
 	if len(out) == 0 {
