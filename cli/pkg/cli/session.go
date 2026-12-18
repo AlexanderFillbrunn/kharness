@@ -192,10 +192,7 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 		return ExitUsage
 	}
-	webhook, webhookCleanup := startA2AWebhook(ctx, callback, h, persistor, stderr)
-	if webhookCleanup != nil {
-		defer webhookCleanup()
-	}
+	webhookHandler := a2aWebhookHandler(ctx, callback, h, persistor)
 	mcpServers, err := selectedMCPServers(cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
@@ -238,9 +235,9 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 	for _, a := range a2aAgents {
 		src, err := agent.A2ASource(ctx, secrets, agent.A2AConfig{
 			Name: a.Name, BaseURL: a.BaseURL, AuthKey: a.AuthKey, Headers: a.Headers,
-			Callback:   callback,
-			WebhookURL: webhook,
-			StreamSink: a2aStreamSink(persistor),
+			Callback:       callback,
+			WebhookHandler: webhookHandler,
+			StreamSink:     a2aStreamSink(persistor),
 		}, cardCache)
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
@@ -264,6 +261,7 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 	if len(tools.All()) > 0 {
 		agentOpts = append(agentOpts, agent.WithTools(tools))
 	}
+	defer stopControllers(ctx, taskSrcs)
 	taskSet, taskController, err := agent.CombineTaskSources(taskSrcs...)
 	if err != nil {
 		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)

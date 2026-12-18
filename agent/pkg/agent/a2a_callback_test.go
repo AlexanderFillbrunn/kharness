@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"log/slog"
+	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -36,8 +38,8 @@ func TestNewA2AControllerModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("default mode: %v", err)
 	}
-	if _, ok := c.(*webhookController); !ok {
-		t.Errorf("default mode controller = %T, want *webhookController", c)
+	if _, ok := c.(*pushController); !ok {
+		t.Errorf("default mode controller = %T, want *pushController", c)
 	}
 
 	cfg.Callback = A2ACallback{Mode: A2ACallbackAPI}
@@ -49,7 +51,7 @@ func TestNewA2AControllerModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("api mode: %v", err)
 	}
-	wc, ok := c.(*webhookController)
+	wc, ok := c.(*pushController)
 	if !ok || wc.pushURL != "https://api.example.com/a2a/notify" {
 		t.Errorf("api mode push URL = %v (%T)", wc, c)
 	}
@@ -71,7 +73,7 @@ func TestNewA2AControllerModes(t *testing.T) {
 
 func TestWebhookControllerRegistersPushURLPerTask(t *testing.T) {
 	fx := newA2AFixture(t)
-	cfg := A2AConfig{Name: "remote", BaseURL: fx.server.URL, WebhookURL: "http://127.0.0.1:9/a2a/notify"}
+	cfg := A2AConfig{Name: "remote", BaseURL: fx.server.URL, Callback: A2ACallback{Mode: A2ACallbackAPI, APIURL: "http://127.0.0.1:9"}}
 	src, err := A2ASource(context.Background(), testSecrets{}, cfg, nil)
 	if err != nil {
 		t.Fatalf("A2ASource: %v", err)
@@ -126,5 +128,55 @@ func TestStreamControllerDeliversEventsToTheSink(t *testing.T) {
 	defer mu.Unlock()
 	if len(got) != 2 || got[0] != "working" || got[1] != "completed" {
 		t.Errorf("sink saw %v, want [working completed] in order", got)
+	}
+}
+
+func TestPushControllerStartsListenerLazilyAndStopsIt(t *testing.T) {
+	fx := newA2AFixture(t)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) })
+	cfg := A2AConfig{Name: "remote", BaseURL: fx.server.URL, WebhookHandler: handler}
+	src, err := A2ASource(context.Background(), testSecrets{}, cfg, nil)
+	if err != nil {
+		t.Fatalf("A2ASource: %v", err)
+	}
+	pc, ok := src.Controller.(*pushController)
+	if !ok {
+		t.Fatalf("controller = %T, want *pushController", src.Controller)
+	}
+	if pc.pushURL != "" {
+		t.Fatal("listener started before any task")
+	}
+	if _, err := src.Controller.Start(context.Background(), "remote/research", common.TaskRef{SessionID: "s", ID: "task-1"}, map[string]any{"args": map[string]any{}}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if pc.pushURL == "" || !strings.HasPrefix(pc.pushURL, "http://127.0.0.1:") {
+		t.Fatalf("after Start, push URL = %q, want a loopback URL", pc.pushURL)
+	}
+	fx.mu.Lock()
+	registered := fx.pushURL
+	fx.mu.Unlock()
+	if registered != pc.pushURL {
+		t.Errorf("registered push URL = %q, want the listener's %q", registered, pc.pushURL)
+	}
+	// The listener actually serves the webhook.
+	resp, err := http.Post(pc.pushURL, "application/json", strings.NewReader(`{"id":"srv-task-1","status":{"state":"working"}}`))
+	if err != nil || resp.StatusCode != http.StatusAccepted {
+		t.Errorf("webhook POST = %v %v, want 202", resp, err)
+	}
+	if resp != nil {
+		resp.Body.Close()
+	}
+	stopper, ok := src.Controller.(common.Stopper)
+	if !ok {
+		t.Fatal("pushController does not implement common.Stopper")
+	}
+	if err := stopper.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if err := stopper.Stop(context.Background()); err != nil {
+		t.Fatalf("second Stop: %v", err)
+	}
+	if _, err := http.Post(pc.pushURL, "application/json", strings.NewReader(`{}`)); err == nil {
+		t.Error("listener still serving after Stop")
 	}
 }

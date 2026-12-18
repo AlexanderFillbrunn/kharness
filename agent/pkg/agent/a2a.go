@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/a2aproject/a2a-go/a2a"
@@ -45,10 +47,10 @@ type A2AConfig struct {
 	// Callback selects how the remote agent reports task progress back.
 	Callback A2ACallback `yaml:"callback,omitempty"`
 
-	// WebhookURL is where this host receives A2A push notifications: the
-	// loopback listener's URL in in_process mode, the api service's public
-	// URL in api mode. Empty in stream mode (no callback URL at all).
-	WebhookURL string `yaml:"-"`
+	// WebhookHandler serves A2A push notifications in in_process mode. The
+	// controller starts a loopback listener for it lazily, on the first task
+	// start, and Stop closes it. Nil in api and stream mode.
+	WebhookHandler http.Handler `yaml:"-"`
 
 	// StreamSink receives every event of a streamed task, in order, until
 	// the final one. Required in stream mode; a nil sink logs and drops.
@@ -112,19 +114,20 @@ type A2ACallback struct {
 type A2AStreamSink func(ctx context.Context, ref common.TaskRef, ev a2a.Event)
 
 // NewA2AController returns the controller for one connected remote agent,
-// chosen by cfg.Callback.Mode: webhookController for in_process and api
-// (push URL = cfg.WebhookURL, or cfg.Callback.APIURL+"/a2a/notify" in api
-// mode), streamController for stream. An unknown mode is an error.
+// chosen by cfg.Callback.Mode: pushController for in_process and api
+// (in_process serves cfg.WebhookHandler on a loopback listener started
+// lazily; api registers cfg.Callback.APIURL+"/a2a/notify"), streamController
+// for stream. An unknown mode is an error.
 func NewA2AController(client *a2aclient.Client, cfg A2AConfig, timeout time.Duration, logger *slog.Logger) (common.TaskController, error) {
 	base := &a2aController{client: client, timeout: timeout, logger: logger}
 	switch cfg.Callback.Mode {
 	case "", A2ACallbackInProcess:
-		return &webhookController{a2aController: base, pushURL: cfg.WebhookURL}, nil
+		return &pushController{a2aController: base, handler: cfg.WebhookHandler}, nil
 	case A2ACallbackAPI:
 		if cfg.Callback.APIURL == "" {
 			return nil, fmt.Errorf("A2A agent %s: callback mode %q needs callback.api_url", cfg.Name, A2ACallbackAPI)
 		}
-		return &webhookController{a2aController: base, pushURL: strings.TrimRight(cfg.Callback.APIURL, "/") + "/a2a/notify"}, nil
+		return &pushController{a2aController: base, pushURL: strings.TrimRight(cfg.Callback.APIURL, "/") + "/a2a/notify"}, nil
 	case A2ACallbackStream:
 		sink := cfg.StreamSink
 		if sink == nil {
@@ -137,20 +140,65 @@ func NewA2AController(client *a2aclient.Client, cfg A2AConfig, timeout time.Dura
 	}
 }
 
-// webhookController starts tasks with message/send and registers the host's
-// webhook as the task's push notification URL, best-effort: a server that
-// refuses the registration still runs the task, it just reports by polling.
-type webhookController struct {
+// pushController starts tasks with message/send and registers a push
+// notification URL per task, best-effort: a server that refuses the
+// registration still runs the task, it just reports by polling. In
+// in_process mode the URL is a loopback listener serving the host's webhook,
+// started lazily on the first task start and closed by Stop; in api mode it
+// is the api service's public URL and nothing listens locally.
+type pushController struct {
 	*a2aController
 	pushURL string
+	handler http.Handler
+
+	mu  sync.Mutex
+	ln  net.Listener
+	srv *http.Server
 }
 
-func (c *webhookController) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
+// ensureListener starts the loopback webhook listener on first use and
+// returns the URL to register as push URL. Without a handler (api mode)
+// there is nothing to listen to.
+func (c *pushController) ensureListener(ctx context.Context) string {
+	if c.handler == nil || c.pushURL != "" {
+		return c.pushURL
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pushURL != "" {
+		return c.pushURL
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		c.logger.WarnContext(ctx, "A2A webhook listener failed; tasks run without callbacks", "error", err)
+		return ""
+	}
+	c.srv = &http.Server{Handler: c.handler}
+	go func() { _ = c.srv.Serve(ln) }()
+	c.ln = ln
+	c.pushURL = "http://" + ln.Addr().String() + "/a2a/notify"
+	c.logger.InfoContext(ctx, "A2A webhook listening", "url", c.pushURL)
+	return c.pushURL
+}
+
+// Stop implements common.Stopper: it closes the loopback listener, if one was
+// started.
+func (c *pushController) Stop(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.srv == nil {
+		return nil
+	}
+	return c.srv.Shutdown(ctx)
+}
+
+func (c *pushController) Start(ctx context.Context, name string, ref common.TaskRef, args any) (*common.TaskLaunch, error) {
 	launch, err := c.a2aController.Start(ctx, name, ref, args)
 	if err != nil {
 		return nil, err
 	}
-	if c.pushURL == "" {
+	pushURL := c.ensureListener(ctx)
+	if pushURL == "" {
 		return launch, nil
 	}
 	if task, ok := launch.Response.(*a2a.Task); ok && task.ID != "" {
@@ -158,7 +206,7 @@ func (c *webhookController) Start(ctx context.Context, name string, ref common.T
 		defer cancel()
 		if _, perr := c.client.SetTaskPushConfig(pctx, &a2a.TaskPushConfig{
 			TaskID: task.ID,
-			Config: a2a.PushConfig{URL: c.pushURL},
+			Config: a2a.PushConfig{URL: pushURL},
 		}); perr != nil {
 			c.logger.WarnContext(ctx, "push notification registration failed; the task runs without callbacks", "task", ref.ID, "error", perr)
 		}

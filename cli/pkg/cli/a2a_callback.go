@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"time"
 
@@ -30,12 +28,14 @@ func a2aCallback(cfg A2ACallbackConfig) (agent.A2ACallback, error) {
 	}
 }
 
-// startA2AWebhook serves the A2A push-notification webhook on a loopback
-// listener in in_process mode and returns its URL; in api and stream mode no
-// listener is started and the URL is empty. The cleanup stops the listener.
-func startA2AWebhook(ctx context.Context, callback agent.A2ACallback, h *history.History, persistor common.EventPersistor, stderr io.Writer) (string, func()) {
+// a2aWebhookHandler builds the HTTP handler for A2A push notifications in
+// in_process mode; in api and stream mode it returns nil — the controller
+// then registers the api's public URL or streams, and nothing listens here.
+// The pushController starts a loopback listener for the handler lazily, on
+// the first task start, and closes it on Stop.
+func a2aWebhookHandler(ctx context.Context, callback agent.A2ACallback, h *history.History, persistor common.EventPersistor) http.Handler {
 	if callback.Mode != "" && callback.Mode != agent.A2ACallbackInProcess {
-		return "", nil
+		return nil
 	}
 	resolve := func(externalRef string) (ingress.TaskResolution, error) {
 		var records []ingress.TaskRecord
@@ -54,15 +54,17 @@ func startA2AWebhook(ctx context.Context, callback agent.A2ACallback, h *history
 		_, err := persistor.Persist(ctx, ev)
 		return err
 	}
-	webhook := &ingress.A2AWebhook{Resolve: resolve, Append: appendEv}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		fmt.Fprintf(stderr, "kharness-cli: a2a webhook listener: %v\n", err)
-		return "", nil
+	return (&ingress.A2AWebhook{Resolve: resolve, Append: appendEv}).Handler()
+}
+
+// stopControllers stops every task-source controller that holds resources
+// (loopback listeners, open streams).
+func stopControllers(ctx context.Context, srcs []agent.TaskSourceResult) {
+	for _, src := range srcs {
+		if s, ok := src.Controller.(common.Stopper); ok {
+			_ = s.Stop(ctx)
+		}
 	}
-	srv := &http.Server{Handler: webhook.Handler()}
-	go func() { _ = srv.Serve(ln) }()
-	return "http://" + ln.Addr().String() + "/a2a/notify", func() { _ = srv.Close() }
 }
 
 // a2aStreamSink reports a streamed A2A event in-process by appending the
