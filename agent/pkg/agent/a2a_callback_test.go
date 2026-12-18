@@ -72,7 +72,7 @@ func TestNewA2AControllerModes(t *testing.T) {
 func TestWebhookControllerRegistersPushURLPerTask(t *testing.T) {
 	fx := newA2AFixture(t)
 	cfg := A2AConfig{Name: "remote", BaseURL: fx.server.URL, WebhookURL: "http://127.0.0.1:9/a2a/notify"}
-	src, err := A2ASource(context.Background(), testSecrets{}, cfg)
+	src, err := A2ASource(context.Background(), testSecrets{}, cfg, nil)
 	if err != nil {
 		t.Fatalf("A2ASource: %v", err)
 	}
