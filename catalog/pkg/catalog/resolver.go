@@ -43,6 +43,7 @@ type FileResolver struct {
 // its agent from the tool sources, the skill sets, the task sources, the
 // model resolver, the model catalog, the secret store and the options given,
 // which are the parts a file cannot supply.
+
 func NewFileResolver(path string, tools agent.ToolResolver, skills agent.SkillResolver, tasks agent.TaskResolver, models agent.ModelResolver, modelCatalog ModelLookup, secrets common.SecretStore, options ...agent.AgentOption) *FileResolver {
 	return &FileResolver{path: path, tools: tools, skills: skills, tasks: tasks, models: models, catalog: modelCatalog, secrets: secrets, options: options}
 }

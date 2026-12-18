@@ -389,7 +389,7 @@ func TestAskUserToolInterruptsTheTurn(t *testing.T) {
 	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(agent.AgentSpec{
 		Config: &agent.AgentConfig{SystemPrompt: "be terse"},
 		Options: []agent.AgentOption{
-			agent.WithTools(regTools(t, registry)),
+			agent.WithTools(toolSetOf(t, registry)),
 			agent.WithInterrupts([]agent.InterruptSpec{{
 				Name:          "ask_user",
 				Description:   "Ask the user one or more questions",
@@ -735,7 +735,7 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 	worker, err := agent.NewArcWorker(persistor, store, agent.NewFixedResolver(agent.AgentSpec{
 		Config: &agent.AgentConfig{SystemPrompt: "be terse"},
 		Options: []agent.AgentOption{
-			agent.WithTools(regTools(t, registry)),
+			agent.WithTools(toolSetOf(t, registry)),
 			agent.WithInterrupts([]agent.InterruptSpec{{
 				Name:          "ask_user",
 				Description:   "Ask the user",
@@ -838,3 +838,12 @@ func TestAnswerFormSubmitIsAnsweredAtOnce(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func toolSetOf(t *testing.T, r *agent.ToolRegistry) agent.ToolSet {
+	t.Helper()
+	tools, err := r.All(context.Background())
+	if err != nil {
+		t.Fatalf("registry.All: %v", err)
+	}
+	return agent.NewToolSet(tools)
+}

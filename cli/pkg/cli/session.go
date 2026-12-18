@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/a2aproject/a2a-go/a2a"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"io"
 	"strings"
 	"time"
@@ -204,6 +206,10 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 		fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 		return ExitUsage
 	}
+	// One cache per run for fetched source metadata: repeat builds in this
+	// process serve A2A cards and MCP tool lists from them.
+	cardCache := common.NewTTLCache[*a2a.AgentCard](0)
+	toolCache := common.NewTTLCache[[]*mcp.Tool](0)
 	var toolSrcs []agent.ToolSourceResult
 	for _, s := range mcpServers {
 		transport, err := mcpTransport(s)
@@ -213,7 +219,8 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 		}
 		src, err := agent.MCPServerSource(ctx, secrets, agent.MCPServerConfig{
 			Name: s.Name, Endpoint: s.URL, Transport: transport, AuthKey: s.AuthKey, Headers: s.Headers,
-		})
+			Command: s.Command, Args: s.Args,
+		}, toolCache)
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 			return ExitRun
@@ -234,7 +241,7 @@ func runSession(ctx context.Context, cfg *effective, stdout, stderr io.Writer) i
 			Callback:   callback,
 			WebhookURL: webhook,
 			StreamSink: a2aStreamSink(persistor),
-		})
+		}, cardCache)
 		if err != nil {
 			fmt.Fprintf(stderr, "kharness-cli: %v\n", err)
 			return ExitRun

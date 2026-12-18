@@ -2,9 +2,10 @@ package common
 
 import "context"
 
-// Tool is one tool: its declaration — free of any provider SDK type, the
-// agent converts to the wire form when it materializes a request's tool list,
-// and a bridge converts from the wire form at connect — and how a call runs.
+// Tool is one tool's declaration — free of any provider SDK type, the agent
+// converts to the wire form when it materializes a request's tool list, and a
+// bridge converts from the wire form at connect. It carries no behavior: a
+// call runs through the tool's Dispatcher.
 type Tool struct {
 	Name        string         `json:"name" yaml:"name"`
 	Description string         `json:"description,omitempty" yaml:"description,omitempty"`
@@ -18,8 +19,29 @@ type Tool struct {
 
 	Annotations ToolAnnotations `json:"annotations,omitempty" yaml:"annotations,omitempty"`
 
-	// Invoke runs the call; only needed in this process, at the call site.
-	Invoke func(ctx context.Context, args any) (ToolOutcome, error) `json:"-" yaml:"-"`
+	// Dispatcher runs a call to this tool.
+	Dispatcher ToolDispatcher `json:"-" yaml:"-"`
+}
+
+// ToolDispatcher runs a call to one tool. It is bound to that tool's name by
+// its source — the name is not an argument, so a dispatcher reached through a
+// tool cannot be invoked under a different name.
+type ToolDispatcher interface {
+	Invoke(ctx context.Context, args any) (ToolOutcome, error)
+}
+
+// BindDispatcher binds a source's dispatch function to one tool's name.
+func BindDispatcher(dispatch func(ctx context.Context, name string, args any) (ToolOutcome, error), name string) ToolDispatcher {
+	return dispatcherFunc(func(ctx context.Context, args any) (ToolOutcome, error) {
+		return dispatch(ctx, name, args)
+	})
+}
+
+type dispatcherFunc func(ctx context.Context, args any) (ToolOutcome, error)
+
+// Invoke implements ToolDispatcher.
+func (f dispatcherFunc) Invoke(ctx context.Context, args any) (ToolOutcome, error) {
+	return f(ctx, args)
 }
 
 // GetName implements Named.

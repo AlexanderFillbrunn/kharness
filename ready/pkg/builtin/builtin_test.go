@@ -23,7 +23,7 @@ func invoke(t *testing.T, r agent.ToolResolver, name string, args map[string]any
 	if err != nil {
 		t.Fatalf("resolve %s: %v", name, err)
 	}
-	outcome, err := tool.Invoke(context.Background(), args)
+	outcome, err := tool.Dispatcher.Invoke(context.Background(), args)
 	if err != nil {
 		t.Fatalf("invoke %s: %v", name, err)
 	}
