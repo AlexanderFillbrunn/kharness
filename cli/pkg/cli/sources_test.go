@@ -109,6 +109,14 @@ func TestSelectToolsDeferredRefs(t *testing.T) {
 	if _, err := selectTools(src, []string{"jira/*"}, []string{"jira/nosuch"}); err == nil {
 		t.Error("an unknown deferred tool was accepted")
 	}
+	// A tool in both lists is deferred: the deferred mark wins.
+	out, err = selectTools(src, []string{"jira/search"}, []string{"jira/search"})
+	if err != nil {
+		t.Fatalf("selectTools: %v", err)
+	}
+	if tools := out.Tools.All(); len(tools) != 1 || !tools[0].Deferred {
+		t.Errorf("tool in both lists = %v, want one deferred tool", toolNamesOf(tools))
+	}
 }
 
 func toolNamesOf(tools []*agent.Tool) []string {
